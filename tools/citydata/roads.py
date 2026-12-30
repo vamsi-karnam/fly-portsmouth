@@ -401,7 +401,7 @@ def signal_groups(points: np.ndarray) -> np.ndarray:
 
 
 def traffic(edges: list[Edge]) -> None:
-    """Daily flow in hundreds. Roads near a count point of the same road take its count; others take the mean of near ratios."""
+    """Daily flow in hundreds. Each road takes the usual flow of its class, moved up or down by the weighted mean of the count points around it."""
     file = RAW / "dft" / "aadf_portsmouth_2025.json"
     counts = json.loads(file.read_text("utf-8"))["data"]
     xy = np.array([[c["easting"] - 463000, 100000 - c["northing"]] for c in counts], float)

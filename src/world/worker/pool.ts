@@ -1,4 +1,5 @@
 /** A small group of workers with one shared list of jobs. The most urgent job always goes first. */
+import { WAITS } from '../../core/again';
 import type { Reply, Request, TaskName, Tasks } from './protocol';
 
 interface Job {
@@ -13,6 +14,9 @@ interface Slot {
   busy: number;
   /** The worker has the shared city data and can take normal jobs. */
   open: boolean;
+  /** Messages before the first answer. When the file of the worker is lost on the way, the next one gets them again. */
+  unheard: Request[] | null;
+  tries: number;
 }
 
 export class WorkerPool {
@@ -25,11 +29,28 @@ export class WorkerPool {
 
   constructor(count: number) {
     for (let i = 0; i < count; i++) {
-      const slot: Slot = { worker: new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }), busy: 0, open: false };
-      slot.worker.onmessage = (event: MessageEvent<Reply>) => this.done(event.data);
-      slot.worker.onerror = (event) => console.error('City worker failed:', event.message);
+      const slot: Slot = { worker: this.hire(() => slot), busy: 0, open: false, unheard: [], tries: 0 };
       this.slots.push(slot);
     }
+  }
+
+  private hire(slotOf: () => Slot): Worker {
+    const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (event: MessageEvent<Reply>) => {
+      slotOf().unheard = null;
+      this.done(event.data);
+    };
+    worker.onerror = (event) => {
+      const slot = slotOf();
+      const wait = WAITS[slot.tries++];
+      if (!slot.unheard || wait === undefined) return console.error('City worker failed:', event.message);
+      worker.terminate();
+      setTimeout(() => {
+        slot.worker = this.hire(slotOf);
+        for (const request of slot.unheard ?? []) slot.worker.postMessage(request);
+      }, wait);
+    };
+    return worker;
   }
 
   get size(): number {
@@ -91,7 +112,9 @@ export class WorkerPool {
   private post(slot: Slot, request: Omit<Request, 'id'>, resolve: (value: never) => void, counted: boolean): void {
     const id = this.next++;
     this.waiting.set(id, { slot: counted ? slot : null, resolve, task: request.task });
-    slot.worker.postMessage({ ...request, id });
+    const message = { ...request, id } as Request;
+    slot.unheard?.push(message);
+    slot.worker.postMessage(message);
   }
 
   private done(reply: Reply): void {

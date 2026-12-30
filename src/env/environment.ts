@@ -104,7 +104,8 @@ export class Environment implements GameSystem, EnvironmentState {
       this.shift = this.warp.from + (this.warp.to - this.warp.from) * k;
       if (this.warp.t >= 1) {
         // A whole number of days ahead looks the same as today, so live mode drops the extra days.
-        this.shift = this.warp.live ? 0 : this.warp.to % (7 * DAY);
+        // The rest falls by whole weeks, so it stays the same weekday. A test date stays where it is.
+        this.shift = this.warp.live ? 0 : this.frozen !== null ? this.warp.to : this.warp.to % (7 * DAY);
         this.warp = null;
       }
     }

@@ -83,18 +83,21 @@ you will find out about. Start opens the menu and Select opens the map.
 |---|---|
 | Building outlines, streets, parks, shops, bus stops | OpenStreetMap |
 | Heights of the ground, roofs and trees | Environment Agency laser survey (LiDAR) |
-| Weather | Live from Open-Meteo, or a 10-year monthly average when it is not available |
+| Weather | Live from Open-Meteo, or typical weather for the month from 10 years of records |
 | Sea level | Live from the tide gauge in Portsmouth, or a tide model fitted to it |
 | Sun, moon, sunrise and sunset | Calculated for Portsmouth |
-| Gosport ferry, hovercraft, and the boats to the Isle of Wight and Hayling Island | Their published timetables for winter 2026/27 |
+| Gosport ferry, hovercraft, and the boats to the Isle of Wight and Hayling Island | The published timetables, read in December 2026 |
 | How many vehicles of each type | Department for Transport counts for 2025 |
 
 The city has about 75,000 buildings, 26,000 trees and 881 km of streets, in less than 2 MB of data.
 
-Some things are estimates. About 45,000 houses, mostly in the long terraces, have no outline in the open map, so their
+Some things are estimates. About 45,600 houses, mostly in the long terraces, have no outline in the open map, so their
 outlines come from the laser survey. Windows, doors, colours and the backs of buildings are a best guess from the type and age of a building. Traffic
 light times are invented. The naval ships, cargo ships, tugs and yachts are typical for the harbour, not real movements.
 Please do not use the game for navigation or to catch a ferry.
+
+**[DIGITAL-TWIN.md](DIGITAL-TWIN.md) explains everything that comes from real life and how it works:** the clock, sun, tides and
+weather, the number of vehicles and people, the boat timetables, the animals and the sounds.
 
 ## Run it on your computer
 

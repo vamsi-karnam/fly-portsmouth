@@ -7,7 +7,7 @@ import { landRings, settle, SHEET, scaleRange, toScreen, toWorld, zoomAt, type V
 import { clockText, distanceText, isPhone } from '../src/ui/numbers';
 import { IDEAS, lightNow } from '../src/ui/photo-ideas';
 import { applyLook, cssOf, LENS, lensAt, lensShare, LOOKS, pictureOn, sheetIn } from '../src/ui/photo-look';
-import { cropAround, inFrame, Look, LOOK_SECONDS, type Sight } from '../src/ui/postcard-rule';
+import { cropAround, fits, inFrame, Look, LOOK_SECONDS, type Sight } from '../src/ui/postcard-rule';
 import { COMBO_MAX, COMBO_SECONDS, Score, wordsFor } from '../src/ui/score';
 import { defaultProgress, defaultSettings, readSave, SAVE_VERSION } from '../src/ui/store';
 import { sunTimes } from '../src/ui/sun-times';
@@ -159,6 +159,14 @@ describe('postcards', () => {
       expect(c.x + c.w).toBeLessThanOrEqual(w + 1e-6);
       expect(c.y + c.h).toBeLessThanOrEqual(h + 1e-6);
     }
+  });
+  it('knows when a landmark is too near the edge or too large for the cut', () => {
+    const cut = (w: number, h: number, x: number, y: number, size: number): boolean => fits(cropAround(w, h, x, y, size), x, y, size);
+    expect(cut(1920, 1080, 960, 540, 500)).toBe(true);
+    expect(cut(1920, 1080, 1000, 500, 900)).toBe(true);
+    expect(cut(1920, 1080, 1880, 540, 700)).toBe(false);
+    expect(cut(390, 844, 60, 420, 200)).toBe(false);
+    expect(cut(390, 844, 195, 420, 800)).toBe(false);
   });
 });
 

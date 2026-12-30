@@ -2,6 +2,7 @@
  * The large panels: menu, map, help, sources, postcards, challenges. Each is a <dialog>, so the browser keeps the focus inside,
  * hides the rest from screen readers and gives the back gesture on phones. Their code loads when it is first needed.
  */
+import { again } from '../core/again';
 import type { GameEvents } from '../core/events';
 import { h, iconButton } from './dom';
 import type { Ui } from './ui';
@@ -69,7 +70,7 @@ export class Panels {
     }
     try {
       let entry = this.ready.get(name);
-      if (!entry) this.ready.set(name, (entry = this.build(name, (await LOAD[name]())(this.ui))));
+      if (!entry) this.ready.set(name, (entry = this.build(name, (await again(LOAD[name]))(this.ui))));
       if (this.current) this.places.set(this.current, document.activeElement);
       this.hideTop();
       this.stack = [...this.stack.filter((n) => n !== name), name];

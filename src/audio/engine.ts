@@ -69,10 +69,14 @@ export class Engine {
     this.sea = new Sea(audio, this.bank, this.quiet, mixer.beds, ctx, rng);
     this.vehicles = new Vehicles(audio, this.bank, this.shots, mixer.world, hrtf, small ? 8 : 14, ctx);
     this.ambience = new Ambience(audio, this.bank, this.quiet, this.bells, this.gulls, this.sea, murmur, mixer.beds, mixer.world, hrtf, ctx, rng);
-    void this.gulls.pack.load();
-    void this.voices.packs[0]!.load();
     // Things that must react at once are made first.
     this.bank.want('crunch-0', 'gulp', 'splash-0', 'splat-0', 'city-hum', 'sea-bed', 'engine-petrol', 'tyres', 'horn-car-0', 'horn-car-1', 'postcard', 'shutter', 'challenge-start', 'clock-swish');
+  }
+
+  /** The recordings and the first voices are downloads, so they wait until the player starts. */
+  fetch(): void {
+    void this.gulls.pack.load();
+    void this.voices.packs[0]!.load();
   }
 
   private listen(): void {

@@ -124,6 +124,7 @@ export async function render(city: CityStore, seconds: number, quality: 'low' | 
   const audio = new OfflineAudioContext(2, Math.round(44100 * seconds), 44100);
   const stage = new Stage(city, quality, seed);
   stage.engine.connect(audio);
+  stage.engine.fetch();
   stage.engine.mixer!.volume(0.8);
   stage.engine.mixer!.run(true);
   const buses = ['flight', 'beds', 'world', 'voices'] as const;

@@ -1,0 +1,413 @@
+# How real is this Portsmouth?
+
+Fly Portsmouth is a game about a hungry gull, but the city below the gull is a copy of a real one. This page lists what the game takes from real life, where each part comes from, how it works, and where the copying stops and the guessing starts.
+
+A copy of a real place that follows the real clock is often called a digital twin. This one is a modest example. It has two live connections, the weather and the sea level. It calculates the sun, the moon and the tide. It follows published boat timetables and official traffic counts. The rest is mapped, measured from the air, or estimated by rules.
+
+Please do not use it for navigation, to catch a ferry, or to plan anything that matters.
+
+## Everything at a glance
+
+The third column uses six words:
+
+- **Live**: your browser asks for it while you play.
+- **Measured**: somebody measured or mapped the real thing.
+- **Calculated**: it follows from known laws, such as the movement of the sun.
+- **Published**: an operator or an authority printed it.
+- **Modelled**: a rule or a formula makes a reasonable estimate.
+- **Invented**: made up to look right.
+
+| Thing | Source | Kind |
+|---|---|---|
+| Streets, parks, coast, crossings, bus stops | OpenStreetMap, 30 December 2026 | Measured |
+| Building outlines | OpenStreetMap; laser survey where the map has none | Measured, and modelled |
+| Heights of ground, roofs and trees | Environment Agency laser surveys | Measured |
+| Building types, colours, windows, shop fronts | Rules based on the map and the survey | Modelled |
+| Sea bed below low water | Simple depth model | Modelled |
+| Clock, sun, moon, sunrise, sunset | Astronomical formulas for Portsmouth | Calculated |
+| Weather, temperature, wind, visibility | Open-Meteo | Live |
+| Weather when the live feed is missing | Ten-year monthly averages | Modelled from measurements |
+| Sea level | Portsmouth tide gauge and a tide model fitted to it | Live, and calculated |
+| Waves | Formula driven by the wind | Modelled |
+| Number and mix of vehicles on main roads | Department for Transport counts, 2025 | Published |
+| Traffic by hour of the day | Typical UK city pattern | Modelled |
+| Traffic signal positions | OpenStreetMap | Measured |
+| Traffic signal timings | None | Invented |
+| Number of people on foot | Rules based on places, hour and weather | Modelled |
+| Gosport, Hayling and Isle of Wight boats, hovercraft | Timetables of the operators | Published |
+| Large ferries to France, Spain and the Channel Islands | A typical January week | Published, simplified |
+| Naval ships, cargo ships, tugs, fishing boats, yachts | Typical habits of the harbour | Invented |
+| Yachts in the marinas | Mapped pontoons, filled by rule | Modelled |
+| Birds and fish | Typical places and seasons | Modelled |
+| Landmarks | Built by hand from maps, surveys and public facts | Measured, and modelled |
+| Gull calls | Recordings of real herring gulls | Measured |
+| All other sounds, and all voices | Made by code, and by a speech model | Invented |
+
+## The city
+
+**What is real.** The streets, parks, coast, bus stops and about 29,400 building outlines come from OpenStreetMap, the free map that volunteers make. The copy was taken on 30 December 2026. Heights come from LiDAR ("light detection and ranging"), which is a laser survey from an aircraft. The Environment Agency publishes it with one measurement for each metre. Ground and buildings use the 2022 edition; trees and roof brightness use the 2020 national survey.
+
+**Scale.** One unit in the game is one metre. There is no squeezing or stretching, so a flight from the Spinnaker Tower to Eastney covers the real distance.
+
+| Part | How it is made |
+|---|---|
+| Ground | One height every 10 metres in the city, every 100 metres outside it. The survey was flown near low water, so the beaches and mud flats are real too. |
+| Mapped buildings | 29,442 outlines from OpenStreetMap. The survey gives each its height and the roof shape: flat, gabled, hipped, pyramid or lean-to. |
+| Unmapped buildings | 45,576 outlines from the survey. The map has gaps in the terraces of Fratton, Milton, Stamshaw and Copnor. A program walks along each street, finds the wall behind the pavement and cuts the row into houses. The rows are real; the exact party walls are estimates, good to about a metre. |
+| Trees | 26,000, of which about 3,500 are mapped. The rest are tree tops taller than 3 metres in the survey, with street and park trees first. Woods are filled in by the game. |
+| Streets | 881 km, with mapped one-way directions, lanes and speed limits where they are tagged. |
+| Street furniture | Bus stops, benches, post boxes, bike bays, flagpoles and similar items stand where they are mapped. |
+| Neighbours | Gosport, Portchester and the edge of Hayling Island are 9,614 plain boxes with heights from the survey. The Isle of Wight is a smooth shape through a few known hills. |
+
+**What is estimated.** Nobody checked single houses. The type of a building, its colour, windows, doors and shop front follow rules: map tags first, then size, height, neighbours, nearby shops and district. Dark roofs are dark because the laser saw less light come back. Old Portsmouth, the Owen villas, the white sea front and the red Victorian terraces have their own colours.
+
+**What is changed on purpose.** Some streets behind the sea walls are lower than the highest tide. They are raised to at least 2.7 metres above map zero, so that the game does not flood them. Businesses have no names, so the game shows no real brands.
+
+**Where to look:** [city/README.md](city/README.md), [terrain.py](tools/citydata/terrain.py), [footprints.py](tools/citydata/footprints.py), [roofs.py](tools/citydata/roofs.py), [classify.py](tools/citydata/classify.py), [trees.py](tools/citydata/trees.py), [outside.py](tools/citydata/outside.py), [far.py](tools/citydata/far.py)
+
+## Time, sun and moon
+
+**The clock is the real one.** The game shows the time in Portsmouth, with British Summer Time, wherever you are in the world. You can move the clock. It always runs forward to the hour you choose, in about six seconds, so the sun never goes backwards.
+
+**The sun and moon are calculated.** Standard astronomical formulas give their position in the sky for latitude 50.796 north and longitude 1.108 west. The sun is right to about 0.02 degrees and the moon to about half a degree, which is its own width. The part of the moon that is lit is also calculated, so a full moon in the game is a full moon outside.
+
+Two examples from the game's own calculation, in local clock time:
+
+| Day | Sunrise | Sunset |
+|---|---|---|
+| 30 December 2026 | 08:07 | 16:07 |
+| 21 June 2027 | 04:51 | 21:22 |
+
+No internet connection is needed for any of this.
+
+**What is simplified.** The moon is drawn a little larger than in nature. The stars are scattered by a formula and do not form the real constellations, but they do turn around the celestial pole once in 23 hours 56 minutes, as they should.
+
+**Where to look:** [sky-maths.ts](src/env/sky-maths.ts), [environment.ts](src/env/environment.ts), [sun-times.ts](src/ui/sun-times.ts), [sky.ts](src/world/render/sky.ts)
+
+## Day and night
+
+Everything here follows from the height of the sun above or below the horizon.
+
+| Sun height | What happens |
+|---|---|
+| Above +6 degrees | Full daylight |
+| +6 to -9 degrees | Daylight fades out through dusk, or in through dawn |
+| About +2.5 to -3.5 degrees | The street lamps come on. Under thick cloud they start earlier, under a clear sky later. |
+| -6 to -14 degrees | The stars appear, if there are gaps in the cloud |
+
+- **Sky colours** come from a table for each sun height. It was made by eye from photographs of the Solent, so it is a painting and not a measurement.
+- **Moonlight** is brighter when more of the moon is lit, and it casts the shadows at night.
+- **Street lamps**, about 21,000 of them, stand along the streets that the map marks as lit. Their positions are a rule, one about every 28 to 35 metres, not a survey.
+- **House windows** go dark between about 21:30 and 02:30, and light up again from about 06:00. A few stay lit all night.
+- **Shops** in six cases out of ten close between about 17:30 and 18:45. The others, like food places and pubs, stay bright until 21:00 to 23:45. These are not real opening hours.
+
+**Where to look:** [environment.ts](src/env/environment.ts), [atmosphere.ts](src/world/atmosphere.ts), [prepare.ts](src/world/build/prepare.ts), [facade-glsl.ts](src/world/render/facade-glsl.ts)
+
+## Weather and temperature
+
+**Live weather.** Your browser asks [Open-Meteo](https://open-meteo.com/), a free weather service, for the conditions in Portsmouth. It asks when the game starts and every 15 minutes after that. The answer has the current values, an hourly forecast of three days, and the day before.
+
+| Value | What it does in the game |
+|---|---|
+| Weather type | Clear, cloudy, overcast, fog, drizzle, rain, snow or thunder |
+| Temperature | Coats or T-shirts, people on the beach, café tables in use, number of cyclists |
+| Cloud cover | Clouds, strength of the sun, when the lamps come on |
+| Rain and snow (mm or cm per hour) | Number of drops or flakes, umbrellas, wet streets, puddles, white roofs |
+| Visibility | Thickness of the haze. Below 1,500 metres it becomes low fog, and ships sound their horns more often. |
+| Wind speed, direction and gusts | Waves, flags, clouds, moored boats, the flight of the gull |
+
+Changes fade in over 12 to 20 seconds. Streets get wet within about half a minute of rain and need about three minutes to dry, which is much faster than in reality.
+
+**The wind helps you fly.** Wind that meets a sea wall or a tall building must go up, and the gull can ride on it, as real gulls do. On sunny days warm air also rises over land in slow columns. The gull feels only about a third of the sideways push of the real wind, because the full force would be no fun.
+
+**When you move the clock,** the game uses the forecast for that hour, if there is one.
+
+**When live data is missing,** the last answer is kept in the browser and used for up to 12 hours. After that, the game makes typical weather for the month from ten years of records, 2016 to 2025. The records come from ERA5, a European reconstruction of past weather. The start screen then says "typical for the month" and not "Live in Portsmouth".
+
+| Month | Mean temperature | Hours with rain | Mean wind |
+|---|---|---|---|
+| January | 5.8 °C | 13 % | 5.0 m/s |
+| April | 9.6 °C | 10 % | 4.4 m/s |
+| July | 18.1 °C | 10 % | 4.2 m/s |
+| October | 13.0 °C | 15 % | 4.8 m/s |
+| December | 7.6 °C | 16 % | 5.3 m/s |
+
+The typical weather changes in blocks of three hours, and it is warmest at about 15:00. It is made from the date, so all players without live data see the same day. It never contains snow, fog or thunder.
+
+**Seasons.** Leaves turn from late September, fall in November and return in April, on the same dates each year. In winter the grass is duller. Lying snow appears only when live weather reports snow.
+
+**What is simplified.** One value counts for the whole city. Lightning strikes at random during a thunderstorm and does not follow real strikes.
+
+**Where to look:** [live.ts](src/env/live.ts), [climate.ts](src/env/climate.ts), [weather.ts](src/world/render/weather.ts), [lift.ts](src/bird/lift.ts)
+
+## Sea level, tides and waves
+
+**The sea in the game rises and falls with the real one.** Two things work together:
+
+1. **A tide model.** The tide is a sum of regular waves caused by the moon and the sun. The game uses seven of them. The largest has a period of 12 hours and 25 minutes and moves the sea about 1.4 metres up and down from the middle. The seven waves were fitted to 21 days of readings from the tide gauge at Portsmouth in December 2026. The typical error was 0.19 metres, mostly caused by the weather.
+2. **The live gauge.** The browser reads the latest value of the same Environment Agency gauge (number E71839), which reports every 15 minutes. The difference between the gauge and the model is the push of wind and air pressure, called surge. The game adds it, and lets it fade over about a day when you move the clock.
+
+Without the gauge the model works alone, so the times of high and low water stay about right. Heights are in metres above Ordnance Datum, the zero of British maps. In 2027 the model runs from about -1.9 to +2.4 metres.
+
+**What the tide does.** It covers and uncovers beaches and mud flats, and leaves wet sand and weed behind. Pontoons, buoys and boats go up and down. People on the beach keep above the water. Fish bite more on a rising tide.
+
+**Waves** depend on the wind, not on a wave buoy. Eight wave trains, 11 to 25 metres long, move at the correct speed for deep water. They grow with the wind and get smaller in shallow water. There is no swell from the open sea.
+
+**The sea bed** is a model below the low-water line, because the laser cannot look through water. The channels are deep enough for the ships, but the depths are not those of a chart.
+
+**Where to look:** [sky-maths.ts](src/env/sky-maths.ts) (`tideAt`), [environment.ts](src/env/environment.ts), [water.ts](src/world/water.ts), [terrain.py](tools/citydata/terrain.py)
+
+## Traffic
+
+**What is real.** The Department for Transport (DfT) publishes how many vehicles pass certain points on an average day. The game uses all 57 points in Portsmouth for 2025. The DfT counted 15 of them that year and estimated the other 42 from earlier counts and trends. The busiest is on the A27, with about 134,000 vehicles a day.
+
+**From counts to streets.** Each class of road has a usual daily flow. The nearby count points then move it up or down.
+
+| Road class | Usual flow, vehicles per day |
+|---|---|
+| Motorway | 60,000 |
+| Trunk road | 40,000 |
+| Primary (A road) | 17,000 |
+| Secondary (B road) | 11,000 |
+| Tertiary | 6,500 |
+| Residential street | 900 |
+
+Residential streets always keep the usual value, because no official count covers them. To keep quiet streets from looking empty, the game treats every small street as if it had at least 500 vehicles a day, and every larger road as if it had at least 3,000.
+
+**Hour by hour.** A table spreads the daily flow over 24 hours. It is a typical UK city pattern, not a Portsmouth count.
+
+| | Busiest hour | Share of the day | Quietest hour |
+|---|---|---|---|
+| Monday to Friday | 17:00 to 18:00, with a second peak from 07:00 to 09:00 | 8.0 % | 02:00 to 03:00 |
+| Saturday and Sunday | 12:00 to 13:00 | 7.9 % | 03:00 to 04:00 |
+
+**Vehicle density.** The number of vehicles on a road follows from the flow and the speed:
+
+> vehicles on the road = vehicles per hour x time that each one needs for the road
+
+The game assumes 70 % of the speed limit as the average speed. For example, a road with 20,000 vehicles a day carries 1,600 in the busiest hour. At a limit of 30 mph, one kilometre of it then holds about 47 vehicles. The game adds a fifth to this and three more vehicles, so that quiet streets are not empty, and it removes some when a jam builds up.
+
+Your device cannot draw a whole city of cars, so vehicles exist only around the gull. This is the real limit in busy places:
+
+| Picture quality | Moving vehicles | People | Distance from the gull |
+|---|---|---|---|
+| Low | up to 18 | up to 26 | 170 m |
+| Medium | up to 32 | up to 48 | 240 m |
+| High | up to 52 | up to 80 | 320 m |
+
+**Types of vehicle.** On main roads the mix follows the counts:
+
+| Type | DfT counts, 2025 | In the game, main roads |
+|---|---|---|
+| Cars and taxis | 80.0 % | about 79 % |
+| Vans and ambulances | 14.8 % | about 15 % |
+| Lorries | 2.9 % | 2.9 % |
+| Buses | 0.7 % | about 1 % |
+| Motorcycles | 0.8 % | 0.8 % |
+| Bicycles | 0.8 % | about 1.1 %, with e-bikes |
+| E-scooters | not counted | 0.4 % |
+
+Side streets have more bicycles and scooters and no lorries or buses. This part is a guess. Rain, cold and darkness keep cyclists at home. At night there are no buses and more taxis. Vehicles have real sizes, such as 10.9 metres for a double-decker bus, and typical British paint colours.
+
+**How they drive.** They keep to the left and follow each other with the Intelligent Driver Model, a well-known formula from traffic research (Treiber, Hennecke and Helbing, 2000). They respect speed limits, one-way streets, bus lanes, signals and zebra crossings.
+
+**Parked cars** fill 74 % of the street spaces by day and 94 % at night. Car parks work the other way: 20 % at night and 70 % by day. These shares are estimates.
+
+**What is simplified.** No car has a destination: at each junction it picks a road, and busy roads are more likely. Buses do not follow real routes. There are no live jams, roadworks or closures. Trains do not run.
+
+**Where to look:** [roads.py](tools/citydata/roads.py), [demand.ts](src/life/sim/demand.ts), [kinds.ts](src/life/sim/kinds.ts), [traffic.ts](src/life/sim/traffic.ts), [network.ts](src/life/sim/network.ts), [parking.ts](src/life/sim/parking.ts), [quality.ts](src/core/quality.ts)
+
+## Traffic signals
+
+The signals stand where OpenStreetMap has them, and they use the British order: red, red and amber, green, amber, red. Their timings are invented, because no open source for them was found.
+
+- Green lasts between 8 and 27 seconds, longer when more vehicles come. Amber lasts 3 seconds, red and amber 2.
+- Roads that face each other get green together.
+- People press the button and wait. The green figure lasts 7 seconds, and the crossing beeps.
+- About a third of the separate crossings are pelicans, with a flashing amber light. Which ones is a guess.
+
+**Where to look:** [signals.ts](src/life/sim/signals.ts)
+
+## People
+
+**This part is an estimate.** The game uses no census, no mobile phone data and no footfall counters. It does not know how many people live in a street. It knows what is there, and it knows the hour and the weather. The number of people follows from those.
+
+**Step 1: the place.** Every 20 metres of pavement, footpath and promenade has a score for five kinds of life: shops, evening, sea front, station and homes. A pedestrian street starts high and an ordinary street low. Each mapped place then adds to the ways around it.
+
+| Place | Adds mostly to | Reach |
+|---|---|---|
+| Shop | shops | 34 m |
+| Pub | evening | 40 m |
+| Attraction | sea front | 70 m |
+| Bandstand | sea front | 80 m |
+| Station or ferry terminal | station | 120 m |
+
+**Step 2: the hour.** Each kind of life has its own table for working days and for weekends. The busiest hours are:
+
+| Kind of life | Working day | Weekend |
+|---|---|---|
+| Shops | 12:00 to 13:00 | 12:00 to 14:00 |
+| Evening places | 19:00 to 20:00 | 20:00 to 21:00 |
+| Sea front | 12:00 to 14:00, and 16:00 to 18:00 | 12:00 to 15:00 |
+| Stations | 17:00 to 18:00, and 08:00 to 09:00 | 10:00 to 17:00 |
+| Homes | 15:00 to 16:00, and 08:00 to 09:00 | 11:00 to 13:00 |
+
+**Step 3: the weather.** Heavy rain removes half to four fifths of the people. The sea front reacts most: at 4 °C it has about 40 % of the people of a 21 °C day, and cloud and strong wind reduce it further.
+
+**Population density.** A score of 1 at the busiest time means about 12 people walking on each kilometre. An ordinary residential street scores 0.4, so at most about 5 people for each kilometre. A pedestrian shopping street starts at about 26 and gets more from each shop. People who sit, queue or wait come on top. As with vehicles, only the surroundings of the gull are filled, up to the limits in the table above.
+
+**What they do.** They walk at 1.2 to 1.55 metres per second; older people walk more slowly and runners faster. They wait at bus stops, queue for food, sit outside pubs, push prams, walk dogs, use wheelchairs and fish from the sea walls. Groups appear on the beach only from 13 °C, and it is full from 21 °C.
+
+**What they wear.** The share of people in coats depends on how cold it feels, with wind and darkness included. Above about 15.5 °C hardly anybody wears one, in rain at least 70 % do. Near the naval base about one person in six is a sailor by day, and more at night. On Saturday afternoons many people near Fratton Park wear royal blue. The game has no fixture list, so every Saturday is treated as a match day.
+
+**Where to look:** [demand.ts](src/life/sim/demand.ts), [walkways.ts](src/life/sim/walkways.ts), [people.ts](src/life/sim/people.ts), [spots.ts](src/life/sim/spots.ts), [person.ts](src/life/sim/person.ts)
+
+## Boats and ferries
+
+**Scheduled boats leave by the clock.** If the Gosport ferry leaves at 08:07 in the timetable, it leaves at 08:07 in the game. The position of every planned boat follows only from the date and the time, so two players see the same boat in the same place. The timetables were read on 30 December 2026. The sheet of the Gosport ferry is from January 2022 and was still the current one on that day. The timetables are part of the game and are not live, so delays and cancellations do not show.
+
+| Service | Days | Departures from the Portsmouth side | First and last | Crossing |
+|---|---|---|---|---|
+| Harbour ferry to Gosport | Every day | 74, about every 15 minutes | 05:37 to 00:00 | 4 min |
+| Hovercraft, Southsea to Ryde | Mon to Fri | 17, every 30 to 60 minutes | 06:50 to 18:45 | about 10 min |
+| | Sat | 12, about hourly | 08:00 to 18:45 | |
+| | Sun | 11, about hourly | 08:30 to 18:45 | |
+| Fast catamaran, Harbour station to Ryde Pier | Mon to Fri | 17, about hourly | 05:10 to 22:45 | about 21 min |
+| | Sat and Sun | 15, about hourly | 07:15 to 22:45 | |
+| Car ferry to Fishbourne | Mon to Sat | 17, day and night | 03:00 to 23:59 | about 44 min |
+| | Sun | 16, day and night | 03:00 to 23:59 | |
+| Hayling ferry, from Eastney | Mon to Sat | 14, every 30 to 60 minutes | 07:55 to 18:00 | 3 min |
+| | Sun | 13, every 20 to 60 minutes | 09:00 to 18:00 | |
+| Large ferries to France, Spain and the Channel Islands | Every day | 3 or 4 | 07:45 to 23:00 | sail out of sight |
+
+The return trips have their own published times. None of these boats runs on 25 December.
+
+**Different seasons:**
+
+- **Catamaran:** 21 departures on Saturdays and Sundays from 24 July to 29 August, and a Christmas timetable from 21 December to 3 January.
+- **Car ferry:** 24 departures on Mondays and Fridays from 22 March to 26 September, and 19 a day from 29 December to 3 January.
+- **Hovercraft:** 13 departures on working days from 26 to 31 December, and none on 1 January. The operator publishes no summer times that we have, so the game uses the winter times all year.
+- **Hayling ferry:** the winter times are used all year.
+- **Not included:** the special hours of the Gosport ferry around Christmas and New Year, and the extra catamaran trips on bank holidays.
+
+**What is only typical for the large ferries.** The times come from one week in January 2027. The game has one berth for them, so some ships of a busy day are missing. The ships have no names and are general models.
+
+**How the boats move.** The routes follow the ferry lines in OpenStreetMap, moved slightly to fit the quays. The game knows how many boats each service needs, and it gives every departure a boat that is really there: three car ferries, two catamarans, one hovercraft, one harbour ferry at work with two spare. The harbour rules apply: about ten knots inside the harbour, big ships keep to the right of the main channel, and boats under 20 metres use the small boat channel. A smaller boat waits for a bigger one, so it can leave a little late. Two large ships never meet in the narrow entrance.
+
+**Other boats are invented**, with habits that suit the harbour. They change with the date, and they show no real movements.
+
+| Boat | Habit in the game |
+|---|---|
+| Naval ship | Goes out on about two of three working days, seldom at weekends: out in the morning, back in the afternoon |
+| Cargo ship | Calls on six days out of ten |
+| Tug | Meets each big ship at the entrance |
+| Harbour patrol | Nine rounds a day |
+| Fishing boats | Two boats from the Camber, six trips a day in total |
+| Cruising yachts | Four; most days from April to October, seldom in winter |
+| Sailing yachts in the Solent | Up to ten. None at night, in fog, in heavy rain, or in wind above 15 m/s. Fewer on cold days and on working days. |
+
+**Where to look:** [timetable.ts](src/life/sim/timetable.ts), [boats.ts](src/life/sim/boats.ts), [lines.ts](src/life/sim/lines.ts)
+
+## Marinas and moorings
+
+The pontoons are mapped, the boats are not. A program goes along each pontoon and puts a boat wherever there is room, with enough water and a free way out. About three quarters of the places are in use, a little more in Port Solent. This gives about 2,300 moored boats between 6 and 19 metres long:
+
+| Marina | Boats in the game |
+|---|---|
+| Haslar Marina | 840 |
+| Gosport Marina | 462 |
+| Port Solent | 411 |
+| Royal Clarence Marina | 264 |
+| Southsea Marina | 203 |
+
+The numbers come from the game, not from the marinas. Port Solent has more motor boats, the others mostly sailing yachts. About one boat in sixteen has a light on at night. The boats float with the tide and stand on the mud where it dries out. Another 48 yachts lie on moorings in the upper harbour and in Langstone Harbour, and they swing with the wind.
+
+The small jetties in Port Solent are on no map, so their places are estimates.
+
+**Where to look:** [berths.ts](src/world/render/berths.ts), [decks.ts](src/world/render/decks.ts), [boats.ts](src/life/sim/boats.ts)
+
+## Wildlife
+
+The animals are placed by habit and season. No bird counts or survey data are used.
+
+| Animal | Where and when |
+|---|---|
+| Herring gulls | On beaches, roofs and lamps. They face into the wind, and they follow fishing boats. |
+| Pigeons | Near people, on pavements and squares |
+| Brent geese | October to March, on Southsea Common, Canoe Lake, Milton Common and Farlington Marshes. The real ones fly in from the Arctic for the winter. |
+| Swans | On Canoe Lake: 14 in winter, 6 in summer |
+| Starlings | In a dancing cloud over the two piers at dusk, October to March |
+| Cormorants | On posts in the water, drying their wings |
+| Songbirds | Only heard. Loudest around sunrise in spring, with robins in winter. |
+| Fish | Mullet and bass in the harbours; mackerel, bass and sand eels outside in summer. More of them at dawn, at dusk and on a rising tide. |
+
+**Your gull** is a herring gull at life size: 62 cm long with a wingspan of 1.42 metres. From October to February it has the streaked head of a winter adult. It flies faster than a real gull, so that the city does not take all day to cross.
+
+The trained hawk that comes for a very naughty gull is a joke.
+
+**Where to look:** [wildlife.ts](src/life/sim/wildlife.ts), [shoals.ts](src/life/sim/shoals.ts), [town.ts](src/audio/town.ts), [src/bird/](src/bird)
+
+## Landmarks and lights
+
+The game has 44 landmarks, each with a postcard, a fact and a link to an official or informative page. The facts were checked on 30 December 2026. The models are made by hand in code, with positions and outlines from the map and heights from the survey.
+
+- **The Spinnaker Tower** is 170 metres high. Its shape follows the three-dimensional parts that mappers measured. At night the game always lights it in purple.
+- **The Guildhall** changes its colours after dark, as its real lamps can. The game goes through purple, magenta, blue, teal and amber in just under seven minutes. The order and the timing are invented.
+- **HMS Victory** is shown with her full masts and rigging. The real ship is under repair until 2033: she has been under scaffolding since 2021, and her masts came down in 2026.
+- **The grey ships in the naval base** show only the general shape of their kind. They are not real ships, and the game does not know which ships are in port.
+
+**Where to look:** [catalogue.ts](src/landmarks/catalogue.ts), [models/](src/landmarks/models), [glow.ts](src/landmarks/glow.ts), [hues.ts](src/landmarks/hues.ts)
+
+## Sound and voices
+
+**The gull calls are real.** They come from two public domain recordings of herring gulls, made in the USA in 1998 and 1999. The voices come from a speech model, and everything else is made by code.
+
+Many sounds still follow real life:
+
+- **Thunder** comes after the flash, at the speed of sound: about three seconds for each kilometre.
+- **The sea** sounds different on shingle, sand, mud and walls. It is louder on open shores and with wind from the sea.
+- **The Guildhall clock** strikes the quarters and the hours with the Westminster chimes.
+- **Church bells** ring at four churches before Sunday service, from 09:30, and on Saturday at 14:00, as for a wedding. The bells change places in the way English ringers do it. The times are invented.
+- **Rigging** taps against the masts in the marinas, faster in more wind.
+- **The hum of the city** is loudest near the roads with the most traffic, and it follows the rush hours.
+
+**The voices are synthetic.** A speech model made 100 short lines in ten voices, from written descriptions such as "a dock worker from Portsmouth". Most have a southern English accent, close to Estuary English. There is also a refined lady from Southsea, an angler with a slight Hampshire burr and an Italian tourist. No real person was recorded or copied, and the accents are the best attempt of the model. A local ear will hear that.
+
+**Where to look:** [ambience.ts](src/audio/ambience.ts), [sea.ts](src/audio/sea.ts), [lines.json](tools/audio/lines.json), [CREDITS.md](public/audio/CREDITS.md)
+
+## What is not real
+
+In short, these things are invented or missing:
+
+- **No live positions.** No boat, bus, train, aircraft or car in the game shows where a real one is now.
+- **No real people.** Nobody is counted, tracked or copied.
+- **No events.** Football fixtures, concerts, races, road closures and ship visits are unknown to the game.
+- **Traffic signal timings, opening hours and bell times** are plausible but made up.
+- **House fronts** are guesses. Your own front door probably has the wrong colour.
+- **Inside** of buildings there is nothing.
+- **Outside the city boundary** there is only scenery. A strong wind turns the gull back.
+- **The gull** flies too fast, never gets tired and has a very good digestion.
+
+## How fresh the data is, and how to update it
+
+| Data | State | How it changes |
+|---|---|---|
+| Weather | Live, every 15 minutes | By itself |
+| Tide gauge | Live, every 15 minutes | By itself |
+| Sun, moon, tide model | Calculated for any date | Never needs an update. A longer series of gauge readings would improve the tide model ([sky-maths.ts](src/env/sky-maths.ts)). |
+| Map | 30 December 2026 | Download it again and rebuild the city |
+| Laser survey | 2022, and 2020 for trees | Rebuild when a new edition appears. Newer buildings have a usual height for their type. |
+| Traffic counts | 2025 | Change the year in [download_counts.py](tools/citydata/download_counts.py) and rebuild |
+| Boat timetables | Read on 30 December 2026 | Edit the tables in [timetable.ts](src/life/sim/timetable.ts) by hand. This is the part that ages fastest. |
+| Average weather | 2016 to 2025 | Edit the table in [climate.ts](src/env/climate.ts) |
+| Landmark facts | 30 December 2026 | Edit [catalogue.ts](src/landmarks/catalogue.ts) |
+
+The commands for a rebuild of the city are in [city/README.md](city/README.md#how-to-build-it-again). A rebuild needs Python, about 5 GB of disk space and up to half an hour. If you improve the map in [OpenStreetMap](https://www.openstreetmap.org/), your change can reach the game with the next rebuild, and every other user of the map gets it too.
+
+Local knowledge is very welcome. If a street, a boat or an accent is wrong, please open an [issue](https://github.com/vamsi-karnam/fly-portsmouth/issues).
+
+## Sources and licences
+
+The main sources are OpenStreetMap contributors, the Environment Agency, the Department for Transport, Open-Meteo, the Copernicus Climate Change Service and the timetables of the boat operators. The full list, with the required credits and licences, is in [DATA-LICENCES.md](DATA-LICENCES.md). The sound credits are in [CREDITS.md](public/audio/CREDITS.md).
+
+This project is not official. No organisation that it shows or names has made, approved or supported it.

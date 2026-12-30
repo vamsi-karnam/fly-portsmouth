@@ -1,6 +1,6 @@
 /**
- * The Westminster quarters, in semitones above the hour bell. The Guildhall clock plays them, and the crowd at Fratton Park
- * sings them as the Pompey Chimes. The tune is from 1793 and in the public domain.
+ * The Westminster quarters, in semitones above the hour bell. The Guildhall clock plays them. (The crowd at
+ * Fratton Park sings the same tune as the Pompey Chimes, but not in this game.) The tune is from 1793 and in the public domain.
  */
 const [C, B, A, E] = [16, 14, 12, 7] as const;
 const CHANGES = [[C, B, A, E], [A, C, B, E], [A, B, C, A], [C, A, B, E], [E, B, C, A]] as const;

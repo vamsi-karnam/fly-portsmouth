@@ -56,6 +56,10 @@ export interface Crop {
   h: number;
 }
 
+/** True when the cut shows the point near its middle and most of the wanted height. The card itself hides the left and right end. */
+export const fits = (c: Crop, cx: number, cy: number, size: number): boolean =>
+  c.h > size * 0.75 && Math.abs(cx - c.x - c.w / 2) < c.w * 0.14 && Math.abs(cy - c.y - c.h / 2) < c.h * 0.2;
+
 /** Part of a picture (width x height) around a point, with sides of 3 to 2, moved so that it stays inside. */
 export function cropAround(width: number, height: number, cx: number, cy: number, size: number): Crop {
   const h = Math.min(size, height, (width * 2) / 3);

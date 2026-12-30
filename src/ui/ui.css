@@ -488,10 +488,10 @@
   .ui:has(.new-card.on, .result-card.on) .bottom { right: calc(var(--right) + min(31rem, 60vw) + 1rem); }
 }
 @media (max-width: 640px) {
-  /* In the air the card stays small and high up, away from the fingers. */
+  /* In the air the card stays small and high up, away from the fingers. The buttons beside it stay free. */
   .ui:has(.new-card.on) .place { visibility: hidden; }
-  .new-card { top: calc(var(--top) + 6rem); right: 50%; bottom: auto; transform: translate(50%, -2rem) rotate(2deg); }
-  .new-card.on { transform: translate(50%, 0) rotate(-.6deg); }
+  .new-card { top: calc(var(--top) + 6rem); left: var(--left); right: calc(var(--right) + var(--size) + .8rem); bottom: auto; width: auto; max-width: 26rem; transform: translateY(-2rem) rotate(2deg); }
+  .new-card.on { transform: rotate(-.6deg); }
   .new-card .postcard { grid-template-columns: 38% 1fr; padding: .4rem; font-size: .84rem; }
   .new-card .postcard-front { min-height: 7rem; }
   .new-card .postcard-back { margin-left: .4rem; padding: 0 .2rem 0 .5rem; border-left: 0; }

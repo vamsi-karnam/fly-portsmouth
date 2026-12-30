@@ -13,6 +13,8 @@ const REST = 4;
 
 type Position = { readonly x: number; readonly y: number; readonly z: number };
 
+const open = (): AudioContext => new AudioContext({ latencyHint: 'interactive' });
+
 export class Audio implements GameSystem, AudioApi {
   readonly name = 'audio';
   private audio: AudioContext | null = null;
@@ -23,6 +25,7 @@ export class Audio implements GameSystem, AudioApi {
   private level = 0.8;
   private restIn: ReturnType<typeof setTimeout> | undefined;
   private broken = false;
+  private device: AudioContext | null = null;
 
   init(ctx: GameContext): void {
     this.game = ctx;
@@ -33,6 +36,26 @@ export class Audio implements GameSystem, AudioApi {
       if (document.hidden) void this.audio?.suspend().catch(() => undefined);
       else if (this.audio && !ctx.paused) this.unlock();
     });
+    setTimeout(() => this.prepare());
+  }
+
+  /**
+   * Opening the sound hardware and building all the nodes takes 0.3 seconds. This happens behind the loading screen, in two
+   * steps, so the first wing beat does not stop the picture. The browser keeps it silent until the player starts.
+   */
+  private prepare(): void {
+    const attempt = (work: () => void) => {
+      // A failure here is no problem: unlock() tries again and reports it.
+      try {
+        if (!this.audio && !this.broken) work();
+      } catch {}
+    };
+    attempt(() => void (this.device ??= open()));
+    setTimeout(() => attempt(() => {
+      this.audio = this.build();
+      // Some browsers let it run at once. The title does not need it.
+      if (this.game?.paused) this.rest();
+    }));
   }
 
   get muted(): boolean {
@@ -59,6 +82,7 @@ export class Audio implements GameSystem, AudioApi {
     if (this.broken) return;
     try {
       this.audio ??= this.build();
+      this.engine!.fetch();
       this.wake();
     } catch (error) {
       this.stop(error);
@@ -77,7 +101,7 @@ export class Audio implements GameSystem, AudioApi {
   }
 
   private build(): AudioContext {
-    const audio = new AudioContext({ latencyHint: 'interactive' });
+    const audio = (this.device ??= open());
     this.engine!.connect(audio);
     // A browser that still waits for a gesture, or a phone after a call, gets another chance with the next touch.
     const again = () => {

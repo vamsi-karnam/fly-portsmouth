@@ -5,7 +5,7 @@ import { lampView } from '../landmarks/material';
 import { pointScale } from '../world/render/glow';
 import { clamp, h, iconButton, pad } from './dom';
 import { postcard } from './postcard';
-import { cropAround, Look, type Sight } from './postcard-rule';
+import { cropAround, fits, Look, type Sight } from './postcard-rule';
 import { sightRadius } from './travel';
 import type { Ui } from './ui';
 
@@ -15,8 +15,10 @@ const STEP = 0.25;
 const STAY = 8;
 const REST = 5;
 const WIDTH = 540;
-/** A landmark whose picture is lower than this share of the screen gets a long lens. That happens only with the forts out at sea. */
+/** A landmark whose picture is lower than this share of the screen gets a long lens, for example the forts out at sea. */
 const SMALL = 0.2;
+/** The gull is nearer to the camera than this, metres. */
+const GULL = 9;
 
 interface Target {
   l: LandmarkInfo;
@@ -133,13 +135,14 @@ export class Postcards {
     const metres = Math.max((t.y1 - t.y0) * 1.25 + 15, t.l.radius * 0.32);
     const size = (metres / camera.position.distanceTo(this.at.set(t.l.x, t.y0, t.l.z))) * focus;
     const small = size < source.height * SMALL;
-    const c = small
-      ? cropAround(source.width, source.height, source.width / 2, source.height / 2, source.height)
-      : cropAround(source.width, source.height, cx, cy, clamp(size, source.height * 0.32, source.height));
+    const cut = cropAround(source.width, source.height, cx, cy, clamp(size, source.height * 0.32, source.height));
+    // A place at the edge, or one that is too large for an upright phone, gets a picture of its own too.
+    const lens = small || !fits(cut, cx, cy, size);
+    const c = lens ? cropAround(source.width, source.height, source.width / 2, source.height / 2, source.height) : cut;
     const out = h('canvas', { width: WIDTH, height: (WIDTH * 2) / 3 });
     try {
       // On an upright phone the picture is only a part of the height of the screen.
-      if (small) this.longLens(t, (metres * 0.65 * source.height) / c.h);
+      if (lens) this.longLens(t, (metres * (small ? 0.65 : 1) * source.height) / c.h);
       const g = out.getContext('2d')!;
       g.imageSmoothingQuality = 'high';
       g.drawImage(source, c.x, c.y, c.w, c.h, 0, 0, out.width, out.height);
@@ -148,7 +151,7 @@ export class Postcards {
       return null;
     } finally {
       // The browser has not shown this frame yet, so the player never sees the other picture.
-      if (small) renderer.render(scene, camera);
+      if (lens) renderer.render(scene, camera);
     }
   }
 
@@ -157,7 +160,7 @@ export class Postcards {
     const { camera, renderer, scene } = this.ui.ctx;
     const aim = this.at.set(t.l.x, t.y0 + (t.y1 - t.y0) * 0.55, t.l.z);
     const distance = camera.position.distanceTo(aim);
-    const lens = new PerspectiveCamera((Math.atan(metres / 2 / distance) * 360) / Math.PI, camera.aspect, distance * 0.03, camera.far);
+    const lens = new PerspectiveCamera((Math.atan(metres / 2 / distance) * 360) / Math.PI, camera.aspect, Math.max(GULL, distance * 0.03), camera.far);
     // The near limit of the lens leaves out the gull and the boat that it stands on. From a little higher, a wave is not in the way either.
     lens.position.copy(camera.position).y += Math.min(4, distance * 0.004);
     lens.lookAt(aim);

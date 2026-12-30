@@ -1,5 +1,6 @@
 import { ACESFilmicToneMapping, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer, PCFShadowMap } from 'three';
 import { Bird } from './bird';
+import { again } from './core/again';
 import { CityStore } from './core/city';
 import type { GameContext, GameSystem } from './core/contracts';
 import { EventBus } from './core/events';
@@ -27,7 +28,7 @@ async function main(): Promise<void> {
   const city = new CityStore();
   // The city data and the code of the larger systems arrive at the same time, in files of their own.
   const [{ Life }, { Audio }, { Landmarks }] = await Promise.all([
-    import('./life'), import('./audio'), import('./landmarks'), city.loadBase((done, total) => progress((done / total) * 0.6)),
+    again(() => import('./life')), again(() => import('./audio')), again(() => import('./landmarks')), city.loadBase((done, total) => progress((done / total) * 0.6)),
   ]);
   const events = new EventBus();
   const env = new Environment(options);

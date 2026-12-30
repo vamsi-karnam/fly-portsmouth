@@ -34,5 +34,10 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
 
+class Server(ThreadingHTTPServer):
+    # The normal queue of 5 refuses files when two browsers start at the same time.
+    request_queue_size = 256
+
+
 print(f"http://127.0.0.1:{a.port}/ serves {a.dir}", flush=True)
-ThreadingHTTPServer(("127.0.0.1", a.port), partial(Handler, directory=a.dir)).serve_forever()
+Server(("127.0.0.1", a.port), partial(Handler, directory=a.dir)).serve_forever()

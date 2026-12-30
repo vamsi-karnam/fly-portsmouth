@@ -1,7 +1,27 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+
+/** Link previews need full addresses. Netlify gives the address of the site to each build in URL; other builds leave the tags out. */
+const preview = (site = process.env.URL): Plugin => ({
+  name: 'link-preview',
+  transformIndexHtml() {
+    if (!site || !/^https:\/\/[\w.-]+\/?$/.test(site)) return [];
+    const root = site.replace(/\/$/, '');
+    const tag = (key: 'property' | 'name', name: string, content: string) => ({ tag: 'meta', attrs: { [key]: name, content }, injectTo: 'head' as const });
+    return [
+      { tag: 'link', attrs: { rel: 'canonical', href: `${root}/` }, injectTo: 'head' },
+      tag('property', 'og:url', `${root}/`),
+      tag('property', 'og:image', `${root}/share.jpg`),
+      tag('property', 'og:image:width', '1200'),
+      tag('property', 'og:image:height', '630'),
+      tag('property', 'og:image:alt', 'A herring gull flies past the Spinnaker Tower at sunset'),
+      tag('name', 'twitter:card', 'summary_large_image'),
+    ];
+  },
+});
 
 export default defineConfig({
   base: './',
+  plugins: [preview()],
   build: {
     target: 'es2022',
     assetsInlineLimit: 0,

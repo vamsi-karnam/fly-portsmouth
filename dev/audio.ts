@@ -48,6 +48,7 @@ async function open(): Promise<Stage> {
   const s = (stage = new Stage(await city, 'high'));
   const audio = new AudioContext();
   s.engine.connect(audio);
+  s.engine.fetch();
   s.engine.mixer!.volume(Number($<HTMLInputElement>('volume').value));
   s.engine.mixer!.run(true);
   s.env.wind.set(0.6, 0, -0.6);

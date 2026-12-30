@@ -2,6 +2,8 @@
  * Reader for the ".fpb" container (Fly Portsmouth binary). See docs/data-format.md.
  * File = gzip( "FPB1" | uint32 headerLength | JSON header | padding to 4 | sections ).
  */
+import { again } from './again';
+
 export type Column = Int8Array | Uint8Array | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array;
 
 const TYPES = {
@@ -42,10 +44,12 @@ export function parseContainer<M>(raw: ArrayBuffer): Container<M> {
   };
 }
 
-export async function loadContainer<M>(url: string): Promise<Container<M>> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-  return parseContainer<M>(await gunzip(await response.arrayBuffer()));
+export function loadContainer<M>(url: string): Promise<Container<M>> {
+  return again(async () => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+    return parseContainer<M>(await gunzip(await response.arrayBuffer()));
+  });
 }
 
 /** Lines or rings stored as: first point absolute (decimetres), then int16 deltas. Output is in metres. */
