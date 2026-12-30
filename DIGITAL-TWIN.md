@@ -294,9 +294,16 @@ The return trips have their own published times. None of these boats runs on 25 
 
 - **Catamaran:** 21 departures on Saturdays and Sundays from 24 July to 29 August, and a Christmas timetable from 21 December to 3 January.
 - **Car ferry:** 24 departures on Mondays and Fridays from 22 March to 26 September, and 19 a day from 29 December to 3 January.
-- **Hovercraft:** 13 departures on working days from 26 to 31 December, and none on 1 January. The operator publishes no summer times that we have, so the game uses the winter times all year.
+- **Hovercraft:** 13 departures on working days from 26 to 31 December, and none on 1 January. The winter times are used all year, see the known limits below.
 - **Hayling ferry:** the winter times are used all year.
-- **Not included:** the special hours of the Gosport ferry around Christmas and New Year, and the extra catamaran trips on bank holidays.
+- **Not included:** the extra catamaran trips on bank holidays, and the holiday hours of the Gosport ferry, see below.
+
+**Known limits, accepted for this version.** Two parts of the timetables differ from reality. They are recorded here on purpose and are not open faults:
+
+1. **The hovercraft keeps its winter timetable in summer.** On 30 December 2026 we found published times for the winter only. From spring to autumn the real hovercraft can leave at other times than the one in the game.
+2. **The Gosport ferry has no holiday timetable.** Around Christmas and New Year the real ferry runs to special hours. The game uses the normal timetable on these days, with one exception: on 25 December no ferry runs.
+
+Anyone with reliable times for these days can add them in [timetable.ts](src/life/sim/timetable.ts).
 
 **What is only typical for the large ferries.** The times come from one week in January 2027. The game has one berth for them, so some ships of a busy day are missing. The ships have no names and are general models.
 
