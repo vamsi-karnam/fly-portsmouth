@@ -210,6 +210,11 @@ lmNight = vec3(0.0);
     vec3 glass = lmGlass(vec3(0.05, 0.07, 0.085), cell, nrm, eye);
     base = mix(base, mix(glass, vec3(0.4), post * near), band);
     lmNight += warm * lit * band * (1.0 - post) * 0.65;
+  } else if (kind == 16) {
+    // One window of a craft: dark glass by day, like the boats that sail. Each cell has its own light.
+    float rim = pow(1.0 - clamp(abs(dot(nrm, eye)), 0.0, 1.0), 3.0);
+    base = mix(vec3(0.012, 0.017, 0.022), vec3(0.5, 0.6, 0.7), 0.04 + 0.4 * rim);
+    lmNight += warm * lit * 0.65;
   } else if (kind == 6) {
     // Boards: v runs across the boards.
     float seam = 1.0 - lmBand(f.y, 0.07, 1.0, fw.y);

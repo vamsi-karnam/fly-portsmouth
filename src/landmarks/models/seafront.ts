@@ -1,5 +1,5 @@
 /** Southsea sea front, from Clarence Pier to Canoe Lake. */
-import { BRICK, BULBS, GLASS, Kit, METAL, PLATES, RIBBON, SASH, STONE, TILES, mix, type Model, type P2, type P3 } from '../kit';
+import { BRICK, BULBS, GLASS, Kit, METAL, PANE, PLATES, RIBBON, SASH, STONE, TILES, mix, type Model, type P2, type P3 } from '../kit';
 import {
   arch, barrel, battlements, cannon, columns, COOL, COPPER, digits, figure, flagpole, GOLD, jetty, lampPost, lion, NAVY, shift, tent, unionFlag, WARM, WHITE,
 } from '../parts';
@@ -165,33 +165,56 @@ function clarencePier(b: Kit): void {
 
 // ---------------------------------------------------------------- Hovercraft terminal
 const HOV = { x: 531.3, z: 1210.7 };
+/** Sister of the craft that sails: src/life/draw/boat-shapes.ts has the same shapes and colours. */
 function hovercraft(b: Kit): void {
   const { hi } = b;
-  const label = 'Hovercraft';
-  // Bow along -z. The rubber skirt is fat and black, the cabin is white with a blue band.
+  const label = 'Hovercraft', hull = 0xf1f2ee, blue = 0x23509c, grey = 0xb9bfc0;
+  // Bow along -z. The rubber skirt is fat and black, the cabin is white with a blue line.
   const oval = (w: number, l: number, y: number): P3[] => Kit.ring(0, 0, 1, hi ? 24 : 12).map(([x, z]) => {
     const e = (v: number) => Math.sign(v) * Math.abs(v) ** 0.6;
     return [e(x) * w, y, e(z) * l];
   });
-  b.paint(0x17191c).loft([oval(5, 11, 0), oval(6.1, 12, 0.6), oval(6.2, 12.1, 1.3), oval(5.6, 11.5, 1.9)], { smooth: true });
-  b.paint(0x1f4fa3).loft([oval(5.6, 11.5, 1.9), oval(5.8, 11.7, 2.35)]).paint(WHITE).loft([oval(5.8, 11.7, 2.35), oval(5.5, 11.3, 2.7)]).cap(Kit.ring(0, 0, 5.4, hi ? 24 : 12, 11.2), 2.7);
+  const deck = oval(5.45, 11.25, 2.7);
+  b.paint(0x17191c).loft([oval(5.1, 11, 0), oval(6.1, 11.9, 0.6), oval(6.15, 12, 1.35), oval(5.6, 11.5, 1.9)], { smooth: true });
+  b.paint(blue).loft([oval(5.6, 11.5, 1.9), oval(5.8, 11.7, 2.35)]).paint(hull).loft([oval(5.8, 11.7, 2.35), deck]);
+  // The deck must have the points of its rim. A plain ellipse leaves holes at the corners.
+  b.cap(deck.map(([x, , z]): P2 => [x, z]), 2.7);
   b.block([[-5.4, 11], [5.4, 11], [5.4, -9.6], [-5.4, -9.6]], 0, 2.7, label);
-  b.solid(label).light(0xfff0d0, 0.6).paint(0xf4f5f3, PLATES, 3, 2);
-  wedge(b, 0, -1.2, 2.7, 5, [4.4, 8], [4, 7]);
-  b.solid(null).paint(0x2a4d8c, RIBBON, 1.5, 1.1);
-  wedge(b, 0, -1.2, 3.5, 4.5, [4.4, 7.95], [4.25, 7.5]);
-  b.solid(label).paint(0xf4f5f3, RIBBON, 1.1, 1.5);
-  wedge(b, 0, -4.4, 5, 6.9, [1.9, 2], [1.5, 1.6]);
-  b.solid(null).dark();
-  b.paint(0xdfe3e4).cyl(0, 6.9, -4, 0.12, 2.4, 5).box(0, 8.6, -4, 1.8, 0.15, 0.3).lamp(0, 9.5, -4, 5, 0xffa020);
+
+  const cut = (z: number, w: number, top: number): P3[] => [[w, 2.7, z], [w * 0.96, top - 0.4, z], [w * 0.82, top, z], [-w * 0.82, top, z], [-w * 0.96, top - 0.4, z], [-w, 2.7, z]];
+  b.light(0xfff0d0, 0.35).loft([cut(-9.4, 3, 2.9), cut(-7.4, 4.1, 4.5), cut(-5.6, 4.4, 5), cut(6.8, 4.4, 5)], { closed: false, caps: true });
+  b.block([[-4.2, 6.8], [4.2, 6.8], [4.2, -5.6], [-4.2, -5.6]], 2.7, 5, label).block([[-4, -5.6], [4, -5.6], [4, -7.6], [-4, -7.6]], 2.7, 4.5, label);
+  b.solid(label);
+  wedge(b, 0, -4.4, 5, 6.8, [1.85, 1.8], [1.55, 1.5]);
+  b.solid(null);
+  // The same face on the right and on the left.
+  const both = (x0: number, y0: number, x1: number, y1: number, aft: number, fore: number, uv?: [number, number, number, number]) => {
+    b.quad([x0, y0, aft], [x0, y0, fore], [x1, y1, fore], [x1, y1, aft], uv).quad([-x0, y0, fore], [-x0, y0, aft], [-x1, y1, aft], [-x1, y1, fore], uv);
+  };
+  b.paint(blue);
+  both(4.44, 2.8, 4.44, 3.15, 6.6, -5.5);
+  // Each window stays inside one pattern cell, so it has one light.
+  const glass = (i: number): [number, number, number, number] => [i + 0.1, 0.1, i + 0.9, 0.9];
+  b.dark().paint(0x1b2024, PANE);
+  const n = hi ? 8 : 1;
+  for (let i = 0; i < n; i++) both(4.43, 3.35, 4.35, 4.3, 6.2 - (i * 11.6) / n - (hi ? 0.12 : 0), 6.2 - ((i + 1) * 11.6) / n + (hi ? 0.12 : 0), glass(i));
+  b.quad([3.25, 3.35, -9.02], [-3.25, 3.35, -9.02], [-3.75, 4.32, -7.8], [3.75, 4.32, -7.8], glass(9));
+  const m = hi ? 3 : 1;
+  for (let i = 0; i < m; i++) {
+    const right = 1.55 - (i * 3.1) / m - 0.05, left = 1.55 - ((i + 1) * 3.1) / m + 0.05;
+    b.quad([right, 5.85, -6.16], [left, 5.85, -6.16], [left * 0.95, 6.6, -6.03], [right * 0.95, 6.6, -6.03], glass(10 + i));
+  }
+  for (let i = 0; i < 2; i++) both(1.8, 5.85, 1.68, 6.6, -3.1 - i * 1.4, -4.4 - i * 1.4, glass(14 + i));
+  b.paint(grey).cyl(0, 6.8, -4, 0.07, 2.4, 5).box(0, 8.45, -4, 1.7, 0.12, 0.25).paint(0xffa020).ball(0, 9.35, -4, 0.15, 6).lamp(0, 9.4, -4, 5, 0xffa020);
+
   // Two ducted propellers and rudders at the stern.
-  for (const x of [-2.7, 2.7]) {
-    b.paint(0xdfe3e4).box(x, 2.7, 7.6, 1.2, 1.2, 2);
-    b.at(x, 5.3, 7.9, 0, () => b.lathe(0, 0, [[2, -0.8], [2.1, 0], [1.95, 0.8]], hi ? 18 : 9).lathe(0, 0, [[1.9, 0.8], [1.85, -0.8]], hi ? 18 : 9), 90);
+  for (const x of [-2.5, 2.5]) {
+    b.paint(grey).box(x, 2.7, 7.9, 1.2, 1.1, 2);
+    b.paint(hull).at(x, 5.3, 7.9, 0, () => b.lathe(0, 0, [[2, -0.8], [2.12, 0], [1.96, 0.8]], hi ? 18 : 9).lathe(0, 0, [[1.9, 0.8], [1.86, -0.8]], hi ? 18 : 9), 90);
     b.block([[x - 2, 8.7], [x + 2, 8.7], [x + 2, 7.1], [x - 2, 7.1]], 3, 7.4, label);
     b.paint(0x2f3337).ball(x, 5.3, 7.9, 0.35, 6);
-    if (hi) for (let i = 0; i < 5; i++) b.at(x, 5.3, 7.9, 0, () => b.box(0, 0.2, 0, 0.3, 1.6, 0.08), 0, i * 72);
-    b.paint(0x1f4fa3).box(x - 0.8, 3.6, 9.2, 0.12, 3.4, 0.9).box(x + 0.8, 3.6, 9.2, 0.12, 3.4, 0.9);
+    if (hi) for (let i = 0; i < 4; i++) b.at(x, 5.3, 7.9, 0, () => b.box(0, 0.2, 0, 0.26, 1.6, 0.08), 0, 20 + i * 90);
+    b.paint(blue).box(x - 0.8, 3.6, 9.2, 0.12, 3.4, 0.9).box(x + 0.8, 3.6, 9.2, 0.12, 3.4, 0.9);
   }
 }
 function hoverport(b: Kit): void {

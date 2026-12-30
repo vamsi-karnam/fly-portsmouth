@@ -15,7 +15,7 @@ export type P2 = [number, number];
 
 /** Surface patterns, drawn by the shared shader in material.ts. */
 export const PLAIN = 0, BRICK = 1, STONE = 2, SASH = 3, GLASS = 4, RIBBON = 5, BOARDS = 6, CLOCK = 7, TILES = 8,
-  LANCET = 9, METAL = 10, PORTHOLE = 11, WAVE = 12, ARCH = 13, BULBS = 14, PLATES = 15;
+  LANCET = 9, METAL = 10, PORTHOLE = 11, WAVE = 12, ARCH = 13, BULBS = 14, PLATES = 15, PANE = 16;
 
 export interface Mover {
   x: number; y: number; z: number;
