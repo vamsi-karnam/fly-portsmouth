@@ -9,7 +9,7 @@ and find the places that make the city worth a visit.
 
 It runs in the browser on phones, tablets and computers. There is nothing to install and no account.
 
-![The gull at HMS Warrior, with the postcard that it has just collected](docs/pictures/postcard.jpg)
+![The gull flies past the Spinnaker Tower at sunset](docs/pictures/evening.jpg)
 
 > **Status:** playable from start to finish. It is still being tested on phones and tuned for speed.
 
@@ -71,6 +71,8 @@ you will find out about. Start opens the menu and Select opens the map.
 - Watch the sun go down over the harbour, then see the Spinnaker Tower turn purple and the Guildhall change its colours.
 - Take a picture with the photo mode, with a postcard frame if you like, and send it to a friend.
 - Move the clock and fly at sunrise, or come back in a storm.
+
+![The gull at HMS Warrior, with the postcard that it has just collected](docs/pictures/postcard.jpg)
 
 ![A ride on the roof of a car](docs/pictures/ride.jpg)
 

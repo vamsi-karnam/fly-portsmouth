@@ -9,7 +9,7 @@ import { bilinear } from '../src/world/build/heights';
 import { insideRing, ringOf } from '../src/world/build/polygon';
 import { prepare } from '../src/world/build/prepare';
 import { beamOf, layBerths, MARINAS, type Berth, type Fleet, type SeaGrid } from '../src/world/render/berths';
-import { blunt } from '../src/world/render/decks';
+import { blunt, restLevel } from '../src/world/render/decks';
 
 const CITY = resolve(import.meta.dirname, '../city');
 const hasCity = existsSync(resolve(CITY, 'manifest.json'));
@@ -133,5 +133,19 @@ describe.runIf(hasCity)('berths in the marinas', () => {
     expect(free(-605, 161, -605, 161, 40)).toBe(true);
     expect(free(-113, -101, -113, -101, 40)).toBe(true);
     expect(free(5463, -116, 5463, -116, 40)).toBe(true);
+  });
+});
+
+describe('pontoons at low water', () => {
+  const ring = [0, 0, 0, 20, 2, 20, 2, 0];
+  const over = (bed: (x: number, z: number) => number): number => restLevel(ring, { groundHeight: bed });
+  it('rest on mud, and follow the tide over a deep bed', () => {
+    expect(over(() => -6)).toBeLessThan(-2.5);
+    const mud = over(() => -0.4);
+    expect(mud).toBeGreaterThanOrEqual(-0.4);
+    expect(mud).toBeLessThan(0.2);
+  });
+  it('do not climb the quay that they touch', () => {
+    expect(over((_, z) => (z > 10 ? 3.5 : -6))).toBeLessThan(-2.5);
   });
 });

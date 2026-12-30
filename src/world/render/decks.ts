@@ -12,19 +12,22 @@ const FREEBOARD = 0.55;
 const PIER_LEVEL = 3.7;
 /** Side of one mesh, metres. */
 const SQUARE = 2000;
+/** The tide never falls to this level, metres above datum. A pontoon over a deeper bed always floats. */
+const LOWEST_TIDE = -2.6;
 /** Places where a hand-made landmark brings its own pier or pontoon: x, z, radius. */
 const TAKEN: readonly (readonly [number, number, number])[] = [[-127, -96, 34], [-605, 161, 40], [2255, 1975, 110], [480, 1150, 120]];
 
 export class Decks {
   readonly group = new Group();
-  private readonly floating = new Group();
+  /** Pontoons, each with the lowest water level that it follows. */
+  private readonly floating: { mesh: Mesh; rest: number }[] = [];
 
   constructor(ground: GroundData, world: CityQuery, material: Material) {
     this.group.name = 'decks';
     const fixed = new Map<string, SolidBuffer>();
     const loose = new Map<string, SolidBuffer>();
-    const square = (set: Map<string, SolidBuffer>, x: number, z: number): SolidBuffer => {
-      const key = `${Math.floor(x / SQUARE)}_${Math.floor(z / SQUARE)}`;
+    const square = (set: Map<string, SolidBuffer>, x: number, z: number, rest = 0): SolidBuffer => {
+      const key = `${Math.floor(x / SQUARE)}_${Math.floor(z / SQUARE)}_${rest}`;
       let out = set.get(key);
       if (!out) set.set(key, (out = new SolidBuffer()));
       return out;
@@ -45,9 +48,11 @@ export class Decks {
       if (TAKEN.some(([x, z, r]) => Math.hypot(mx - x, mz - z) < r)) continue;
       const sx = ring.filter((_, k) => !(k & 1)), sz = ring.filter((_, k) => k & 1);
       if (type === GROUND.pontoon) {
-        slab(square(loose, mx, mz), ring, FREEBOARD, FREEBOARD + 0.5, 0x8d8474, 0x5c5f60);
+        const rest = restLevel(ring, world);
+        slab(square(loose, mx, mz, rest), ring, FREEBOARD, FREEBOARD + 0.5, 0x8d8474, 0x5c5f60);
         // The top follows the tide, so it is read at each query.
-        world.addSolid({ xs: sx, zs: sz, kind: 'ground', get bottom() { return world.seaLevel - 0.5; }, get top() { return world.seaLevel + FREEBOARD; } });
+        const level = (): number => Math.max(world.seaLevel, rest);
+        world.addSolid({ xs: sx, zs: sz, kind: 'ground', get bottom() { return level() - 0.5; }, get top() { return level() + FREEBOARD; } });
         continue;
       }
       const level = pierLevel(ring, world);
@@ -56,27 +61,44 @@ export class Decks {
       piles(out, ring, level - 0.4, world);
       world.addSolid({ xs: sx, zs: sz, kind: 'ground', bottom: level - 0.5, top: level });
     }
-    const add = (set: Map<string, SolidBuffer>, name: string, to: Group): void => {
+    const add = (set: Map<string, SolidBuffer>, name: string, each?: (mesh: Mesh, rest: number) => void): void => {
       for (const [key, out] of set) {
         if (!out.count) continue;
-        const [i, j] = key.split('_').map(Number) as [number, number];
+        const [i, j, rest] = key.split('_').map(Number) as [number, number, number];
         const built = out.build();
         // A deck belongs to the square of its middle, so it can reach over the border.
         const mesh = new Mesh(solidGeometry(built, bounds(i * SQUARE, j * SQUARE, SQUARE, built.yMin, built.yMax, 150)), material);
         mesh.receiveShadow = mesh.castShadow = true;
         mesh.renderOrder = 3;
         mesh.name = `${name} ${key}`;
-        to.add(mesh);
+        this.group.add(mesh);
+        each?.(mesh, rest);
       }
     };
-    add(fixed, 'piers', this.group);
-    add(loose, 'pontoons', this.floating);
-    this.group.add(this.floating);
+    add(fixed, 'piers');
+    add(loose, 'pontoons', (mesh, rest) => this.floating.push({ mesh, rest }));
   }
 
   update(tide: number): void {
-    this.floating.position.y = tide;
+    for (const { mesh, rest } of this.floating) mesh.position.y = Math.max(tide, rest);
   }
+}
+
+/**
+ * The water level at which a pontoon comes to rest on the mud, in steps of half a metre so that few meshes are necessary.
+ * Its moored boats and small jetties rest at about the same height (see berths.ts).
+ */
+export function restLevel(ring: Ring, world: Pick<CityQuery, 'groundHeight'>): number {
+  const beds: number[] = [];
+  for (let k = 0; k < ring.length; k += 2) {
+    const h = world.groundHeight(ring[k]!, ring[k + 1]!);
+    // The shore end of a pontoon can touch the quay.
+    if (h < 1) beds.push(h);
+  }
+  if (!beds.length) return LOWEST_TIDE;
+  beds.sort((a, b) => a - b);
+  const rest = Math.ceil((beds[beds.length >> 1]! + 0.1) * 2) / 2;
+  return rest <= LOWEST_TIDE ? LOWEST_TIDE : Math.min(rest, 0.5);
 }
 
 /** The deck joins the quay: the middle height of the land that its edge touches. */

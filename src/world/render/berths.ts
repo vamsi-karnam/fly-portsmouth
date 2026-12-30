@@ -398,7 +398,7 @@ class Shape {
     out.triangle(left + 2, left + 3, left + 1);
     return this;
   }
-  /** Number of corners so far: a level can leave out what comes later. */
+  /** Length of the index list at mark(). The low level draws only this part. */
   basic = 0;
   mark(): this {
     this.basic = this.out.build().index.length;
