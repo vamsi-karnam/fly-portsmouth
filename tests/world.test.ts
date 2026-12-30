@@ -1,0 +1,414 @@
+/// <reference types="node" />
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { gunzipSync } from 'node:zlib';
+import { ShaderChunk, Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import { BUILDING, BUILDING_FLAG, decodeGround, decodeRegion, decodeRoads, decodeTerrain, GROUND, ROAD, ROAD_FLAG, ROOF, type GroundData, type Manifest, type RegionData, type RoadData } from '../src/core/city';
+import type { EnvironmentState } from '../src/core/contracts';
+import { parseContainer } from '../src/core/container';
+import { SPAWN } from '../src/core/geo';
+import { atmosphere, updateAtmosphere } from '../src/world/atmosphere';
+import { nearBuildings } from '../src/world/build/buildings';
+import { RegionIndex, StreetIndex } from '../src/world/build/city-index';
+import { divideFacade, houseWindow, STYLE } from '../src/world/build/facade';
+import { BLOCK, coarse, FAR_XZ, FAR_Y, FAR_Y0, farBuildings, plain } from '../src/world/build/far-buildings';
+import { bilinear, bilinearRow, type HeightGrid } from '../src/world/build/heights';
+import { clipHalfPlane, insideRing, offsetRing, signedArea, triangulate, type Ring } from '../src/world/build/polygon';
+import { groundAreas, LAMP_STRIDE, lampStations, openCoast, placeLamps, prepare, wallLines } from '../src/world/build/prepare';
+import { fillPolygon, stampSigned, type Grid } from '../src/world/build/raster';
+import { makePart, roofHeight, roofParts, roofPlanes } from '../src/world/build/roofs';
+import { blunt } from '../src/world/render/decks';
+
+const CITY = resolve(import.meta.dirname, '../city');
+const hasCity = existsSync(resolve(CITY, 'manifest.json'));
+const read = <M>(name: string) => {
+  const raw = gunzipSync(readFileSync(resolve(CITY, name)));
+  return parseContainer<M>(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
+};
+
+/** Footprints with the south side on z > 0, counter-clockwise when seen from above. */
+const RINGS: Record<string, Ring> = {
+  house: [0, 0, 0, 9, 5, 9, 5, 0],
+  turned: turn([0, 0, 0, 9, 5, 9, 5, 0], 0.6),
+  L: [0, 0, 0, 12, 6, 12, 6, 5, 13, 5, 13, 0],
+  T: [0, 0, 0, 5, 4, 5, 4, 14, 9, 14, 9, 5, 14, 5, 14, 0],
+  U: [0, 0, 0, 12, 4, 12, 4, 4, 10, 4, 10, 12, 14, 12, 14, 0],
+  wedge: [0, 0, 1, 11, 7, 9, 5, 0],
+  round: Array.from({ length: 24 }, (_, i) => [6 * Math.cos((-i / 12) * Math.PI), 6 * Math.sin((-i / 12) * Math.PI)]).flat(),
+};
+const KINDS = Object.entries(ROOF);
+
+function turn(p: Ring, a: number): Ring {
+  return p.map((_, i) => (i % 2 ? p[i - 1]! * Math.sin(a) + p[i]! * Math.cos(a) : p[i]! * Math.cos(a) - p[i + 1]! * Math.sin(a)));
+}
+
+/** Points inside a ring on a net that does not hit its edges exactly. */
+function pointsIn(ring: Ring, step = 0.83): [number, number][] {
+  const xs = ring.filter((_, i) => i % 2 === 0), zs = ring.filter((_, i) => i % 2 === 1);
+  const out: [number, number][] = [];
+  for (let x = Math.min(...xs) + 0.217; x < Math.max(...xs); x += step) for (let z = Math.min(...zs) + 0.193; z < Math.max(...zs); z += step) if (insideRing(ring, x, z)) out.push([x, z]);
+  return out;
+}
+
+const NO_ROADS = {
+  count: 0, cls: [], width: [], flags: [], a: [], b: [], nodeX: [], nodeZ: [], lines: { start: new Uint32Array(1), xs: new Float32Array(0), zs: new Float32Array(0) },
+} as unknown as RoadData;
+
+function regionWith(rings: Ring[], kind: number, more: Partial<Record<'type' | 'flags' | 'eaves' | 'rise' | 'ridge', number>> = {}): RegionData {
+  const start = [0];
+  for (const r of rings) start.push(start.at(-1)! + r.length / 2);
+  const flat = rings.flat();
+  const all = (v: number) => new Float32Array(rings.length).fill(v);
+  return {
+    i: 0, j: 0, count: rings.length, rings: { start: Uint32Array.from(start), xs: Float32Array.from(flat.filter((_, i) => i % 2 === 0)), zs: Float32Array.from(flat.filter((_, i) => i % 2 === 1)) },
+    base: all(3), eaves: all(more.eaves ?? 5.6), rise: all(more.rise ?? 2.4), ridge: all(more.ridge ?? 0), roof: all(kind), type: all(more.type ?? BUILDING.terrace), flags: all(more.flags ?? 0), wall: all(0), roofColour: all(0),
+  } as unknown as RegionData;
+}
+
+/** Nearest hit of a ray with a triangle list, or Infinity. */
+function cast(position: ArrayLike<number>, index: ArrayLike<number>, o: number[], d: number[]): number {
+  let best = Infinity;
+  for (let k = 0; k < index.length; k += 3) {
+    const [a, b, c] = [index[k]! * 3, index[k + 1]! * 3, index[k + 2]! * 3];
+    const e1 = [0, 1, 2].map((i) => position[b + i]! - position[a + i]!), e2 = [0, 1, 2].map((i) => position[c + i]! - position[a + i]!);
+    const h = [d[1]! * e2[2]! - d[2]! * e2[1]!, d[2]! * e2[0]! - d[0]! * e2[2]!, d[0]! * e2[1]! - d[1]! * e2[0]!];
+    const det = e1[0]! * h[0]! + e1[1]! * h[1]! + e1[2]! * h[2]!;
+    if (Math.abs(det) < 1e-9) continue;
+    const s = [0, 1, 2].map((i) => o[i]! - position[a + i]!);
+    const u = (s[0]! * h[0]! + s[1]! * h[1]! + s[2]! * h[2]!) / det;
+    const q = [s[1]! * e1[2]! - s[2]! * e1[1]!, s[2]! * e1[0]! - s[0]! * e1[2]!, s[0]! * e1[1]! - s[1]! * e1[0]!];
+    const v = (d[0]! * q[0]! + d[1]! * q[1]! + d[2]! * q[2]!) / det;
+    const t = (e2[0]! * q[0]! + e2[1]! * q[1]! + e2[2]! * q[2]!) / det;
+    if (u >= -1e-4 && v >= -1e-4 && u + v <= 1.0001 && t > 1e-4) best = Math.min(best, t);
+  }
+  return best;
+}
+
+describe('roof shapes', () => {
+  for (const [name, ring] of Object.entries(RINGS)) {
+    for (const [kindName, kind] of KINDS) {
+      it(`${kindName} on ${name} covers the footprint, without NaN and without a step`, () => {
+        for (const ridge of [0, 0.6, Math.PI / 2]) {
+          const parts = roofParts(ring, kind, ridge, 2.4);
+          expect(parts.reduce((sum, p) => sum + Math.abs(signedArea(p.poly)), 0)).toBeCloseTo(Math.abs(signedArea(ring)), 1);
+          for (const part of parts) {
+            const planes = roofPlanes(part);
+            const area = planes.reduce((sum, p) => sum + Math.abs(signedArea(p.poly)), 0);
+            expect(area / Math.abs(signedArea(part.poly))).toBeGreaterThan(0.985);
+            // A dome stands on a flat roof, so it covers its place twice.
+            if (kind !== ROOF.dome) expect(area / Math.abs(signedArea(part.poly))).toBeLessThan(1.015);
+            for (const p of planes) {
+              for (let i = 0; i < p.poly.length; i += 2) {
+                const h = p.a * p.poly[i]! + p.b * p.poly[i + 1]! + p.c;
+                expect(Number.isFinite(h)).toBe(true);
+                // The planes of a dome are chords of it, so they lie a little below.
+                if (kind !== ROOF.dome) expect(Math.abs(h - roofHeight(part, p.poly[i]!, p.poly[i + 1]!))).toBeLessThan(0.02);
+                expect(h).toBeLessThanOrEqual(part.rise + 0.02);
+                expect(h).toBeGreaterThanOrEqual(-0.02);
+              }
+            }
+          }
+        }
+      });
+    }
+  }
+
+  it('turns the high side of a lean-to roof with the flag', () => {
+    const a = makePart(RINGS.house!, ROOF.lean, 0, 2, 1), b = makePart(RINGS.house!, ROOF.lean, 0, 2, -1);
+    expect(roofHeight(a, 4.9, 4)).toBeGreaterThan(1.8);
+    expect(roofHeight(b, 4.9, 4)).toBeLessThan(0.2);
+  });
+});
+
+describe('near buildings', () => {
+  for (const [name, ring] of Object.entries(RINGS)) {
+    for (const [kindName, kind] of KINDS) {
+      it(`a ${kindName} building on ${name} is closed from above and from the side`, () => {
+        const index = new RegionIndex(regionWith([ring], kind));
+        const b = index.buildings[0]!;
+        const m = nearBuildings(index.buildings, index, new StreetIndex(NO_ROADS), 0);
+        expect(m.position.every(Number.isFinite)).toBe(true);
+        expect(Math.max(...m.index)).toBeLessThan(m.position.length / 3);
+        const points = pointsIn(ring);
+        expect(points.length).toBeGreaterThan(20);
+        for (const [x, z] of points) {
+          const down = cast(m.position, m.index, [x, 60, z], [0, -1, 0]);
+          expect(60 - down, `roof over ${x}, ${z}`).toBeGreaterThan(b.base + b.eaves - 0.4);
+          // From below the eaves no way leads out: the walls have no gap.
+          for (const [dx, dz] of [[1, 0.013], [-1, 0.017], [0.011, 1], [0.019, -1]] as const) expect(cast(m.position, m.index, [x, b.base + b.eaves * 0.6, z], [dx, 0, dz])).toBeLessThan(40);
+        }
+      });
+    }
+  }
+
+  it('closes the gables up to the roof', () => {
+    const index = new RegionIndex(regionWith([RINGS.house!], ROOF.gabled));
+    const m = nearBuildings(index.buildings, index, new StreetIndex(NO_ROADS), 0);
+    // Under the ridge, halfway up the gable, towards both gable walls.
+    for (const dz of [1, -1]) expect(cast(m.position, m.index, [2.4, 3 + 5.6 + 1.1, 4.5], [0.003, 0, dz])).toBeLessThan(5.2);
+  });
+
+  it('leaves buildings with a landmark model out', () => {
+    const index = new RegionIndex(regionWith([RINGS.house!], ROOF.gabled, { flags: BUILDING_FLAG.landmark }));
+    expect(nearBuildings(index.buildings, index, new StreetIndex(NO_ROADS), 0).index.length).toBe(0);
+  });
+});
+
+describe('far buildings', () => {
+  const row = Array.from({ length: 10 }, (_, i): Ring => [i * 5, 9, i * 5 + 5, 9, i * 5 + 5, 0, i * 5, 0]);
+
+  it('joins rows of equal houses and keeps their ground', () => {
+    const index = new RegionIndex(regionWith(row, ROOF.gabled, { ridge: Math.PI / 2 }));
+    const merged = coarse(index.buildings);
+    expect(merged.length).toBeLessThan(4);
+    expect(merged.reduce((n, b) => n + Math.abs(signedArea(b.ring)), 0)).toBeCloseTo(450, 0);
+    for (const b of plain(merged)) {
+      expect(b.roof).toBe(ROOF.flat);
+      expect(signedArea(b.ring)).toBeLessThan(0);
+    }
+  });
+
+  it('lists the triangles of each chunk in three detail levels', () => {
+    const index = new RegionIndex(regionWith(row, ROOF.gabled, { ridge: Math.PI / 2 }));
+    const m = farBuildings(index, 0, 0);
+    expect(m.blocks.length % BLOCK).toBe(0);
+    const [, , a, an, b, bn, c, cn] = m.blocks;
+    expect(an).toBeGreaterThan(bn!);
+    expect(bn).toBeGreaterThan(cn!);
+    expect(Math.max(a! + an!, b! + bn!, c! + cn!)).toBeLessThanOrEqual(m.index.length);
+    for (let k = 0; k < m.position.length; k += 4) {
+      expect(m.position[k]! * FAR_XZ).toBeLessThanOrEqual(50.01);
+      const y = m.position[k + 1]! * FAR_Y + FAR_Y0;
+      expect(y).toBeGreaterThan(-1);
+      expect(y).toBeLessThan(3 + 5.6 + 2.5);
+    }
+  });
+});
+
+describe('facades', () => {
+  it('divides long terraces into houses of 4.5 to 5.5 m', () => {
+    for (let width = 23; width < 300; width += 0.7) {
+      const { units } = divideFacade(STYLE.house, BUILDING.terrace, width, 5.6);
+      expect(Number.isInteger(units)).toBe(true);
+      expect(width / units).toBeGreaterThan(4.45);
+      expect(width / units).toBeLessThan(5.55);
+    }
+  });
+
+  it('gives narrow walls no window, and every other wall whole units', () => {
+    for (const style of Object.values(STYLE)) {
+      expect(divideFacade(style, BUILDING.generic, 0.9, 6).units).toBe(0);
+      const d = divideFacade(style, BUILDING.generic, 18, 6);
+      expect(d.units).toBeGreaterThan(0);
+      expect(d.floors).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps the front window inside its house', () => {
+    for (let w = 4.4; w < 7.4; w += 0.1) {
+      const { x, width } = houseWindow(w);
+      expect(x - width / 2).toBeGreaterThan(1.5);
+      expect(x + width / 2).toBeLessThan(w);
+    }
+  });
+});
+
+describe('street lamps', () => {
+  it('stand 28 to 35 m apart and never at the junction', () => {
+    for (let length = 60; length < 900; length += 13) {
+      const at = lampStations(length, 32);
+      expect(at[0]).toBeGreaterThan(5);
+      expect(length - at.at(-1)!).toBeGreaterThan(5);
+      for (let i = 1; i < at.length; i++) {
+        expect(at[i]! - at[i - 1]!).toBeGreaterThan(24);
+        expect(at[i]! - at[i - 1]!).toBeLessThan(42);
+      }
+    }
+    expect(lampStations(12, 32)).toEqual([]);
+  });
+
+  it('stand beside a lit road, look at it, and leave dark roads alone', () => {
+    const grid: HeightGrid = { x0: -100, z0: -100, step: 10, nx: 41, nz: 41, h: new Float32Array(41 * 41).fill(4) };
+    const road = (cls: number, flags: number): RoadData => ({
+      ...NO_ROADS, count: 1, cls: Uint8Array.of(cls), flags: Uint16Array.of(flags), width: Float32Array.of(7), a: Uint16Array.of(0), b: Uint16Array.of(1),
+      lines: { start: Uint32Array.of(0, 2), xs: Float32Array.of(0, 200), zs: Float32Array.of(0, 0) },
+    }) as unknown as RoadData;
+    const none = new Float32Array(2).fill(NaN);
+    const land = new Float32Array(41 * 41).fill(64);
+    const l = placeLamps(road(ROAD.primary, ROAD_FLAG.lit), grid, land, none);
+    expect(l.count).toBeGreaterThan(8);
+    for (let i = 0; i < l.count; i++) {
+      const [, y, z, height, yaw] = l.data.subarray(i * LAMP_STRIDE, (i + 1) * LAMP_STRIDE);
+      expect(Math.abs(z!)).toBeGreaterThan(3.5);
+      expect(Math.abs(z!)).toBeLessThan(5);
+      expect(y).toBeCloseTo(4, 3);
+      expect(height).toBeGreaterThan(7);
+      // Heading 0 is north (-z): the arm points at the middle of the road.
+      expect(Math.sign(-Math.cos(yaw!))).toBe(-Math.sign(z!));
+    }
+    expect(placeLamps(road(ROAD.primary, 0), grid, land, none).count).toBe(0);
+    expect(placeLamps(road(ROAD.primary, ROAD_FLAG.lit), grid, land.fill(-64), none).count).toBe(0);
+  });
+});
+
+describe('polygons and pictures', () => {
+  it('cuts, triangulates and widens rings without losing area', () => {
+    for (const ring of Object.values(RINGS)) {
+      const area = Math.abs(signedArea(ring));
+      const t = triangulate(ring);
+      let sum = 0;
+      for (let k = 0; k < t.length; k += 3) sum += Math.abs(signedArea([0, 1, 2].flatMap((i) => [ring[t[k + i]! * 2]!, ring[t[k + i]! * 2 + 1]!])));
+      expect(sum).toBeCloseTo(area, 2);
+      const halves = [1, -1].map((s) => Math.abs(signedArea(clipHalfPlane(ring, s, 0, s * 3.1))));
+      expect(halves[0]! + halves[1]!).toBeCloseTo(area, 2);
+      expect(Math.abs(signedArea(offsetRing(ring, () => 0.26)))).toBeGreaterThan(area);
+    }
+  });
+
+  it('fills a ring with its exact area', () => {
+    const g: Grid = { x0: -2, z0: -2, mpp: 0.5, w: 40, h: 40 };
+    let sum = 0;
+    fillPolygon(g, [RINGS.L!], 4, (_y, xa, xb, cover) => {
+      for (let x = xa; x <= xb; x++) sum += cover[x]!;
+    });
+    expect(sum * 0.25).toBeCloseTo(Math.abs(signedArea(RINGS.L!)), 0);
+  });
+
+  it('knows the two sides of a line', () => {
+    const g: Grid = { x0: 0, z0: 0, mpp: 1, w: 20, h: 20 };
+    const f = new Float32Array(400).fill(Infinity);
+    stampSigned(f, g, 0, 10, 20, 10, 8);
+    // Walking east, the left side is the north, where z is smaller.
+    expect(f[6 * 20 + 10]).toBeCloseTo(3.5);
+    expect(f[13 * 20 + 10]).toBeCloseTo(-3.5);
+  });
+
+  it('gives the same row as single lookups', () => {
+    const values = Float32Array.from({ length: 63 }, (_, i) => Math.sin(i * 1.7) * 9);
+    const out = new Float32Array(40);
+    for (const fz of [-1, 0.3, 4.99, 9]) {
+      bilinearRow(values, 9, 7, -0.6, 0.27, fz, out, 40);
+      out.forEach((v, i) => expect(v).toBeCloseTo(bilinear(values, 9, 7, -0.6 + i * 0.27, fz), 4));
+    }
+  });
+
+  it('gives the needles of narrow decks a square end', () => {
+    const needle = blunt([0, 0, -1, 30, 1, 30]);
+    expect(needle.length).toBe(8);
+    expect(Math.hypot(needle[0]! - needle[2]!, needle[1]! - needle[3]!)).toBeCloseTo(1.7, 1);
+    expect(blunt(RINGS.house!)).toEqual(RINGS.house);
+  });
+});
+
+describe('sky and light', () => {
+  const env = (elevation: number, more: Partial<EnvironmentState> = {}): EnvironmentState => {
+    const e = (elevation * Math.PI) / 180;
+    const smooth = (a: number, b: number) => Math.min(1, Math.max(0, (elevation - a) / (b - a)));
+    return {
+      sunElevation: elevation, sunDir: new Vector3(Math.cos(e), Math.sin(e), 0), moonDir: new Vector3(-0.5, 0.6, 0.62).normalize(), moonPhase: 0.7, hours: 12, daylight: smooth(-6, 4), lamps: 1 - smooth(-4, 2),
+      cloudCover: 0.2, visibilityM: 30000, rain: 0, snow: 0, wetness: 0, wind: new Vector3(3, 0, 1), weather: 'clear', tide: 0, ...more,
+    } as unknown as EnvironmentState;
+  };
+  const values = () => {
+    const a = atmosphere;
+    return [a.zenith, a.middle, a.horizon, a.horizonSun, a.belt, a.glow, a.cloudLit, a.cloudShade].flatMap((v) => [v.x, v.y, v.z])
+      .concat([a.skyLight, a.groundLight].flatMap((c) => [c.r, c.g, c.b].map((v) => v * a.ambient * 0.2)), a.keyIntensity * 0.2, a.exposure);
+  };
+
+  it('change without a jump from midnight to noon', () => {
+    for (const more of [{}, { cloudCover: 1, visibilityM: 4000, rain: 3 }]) {
+      updateAtmosphere(env(-40, more), 0, 9000);
+      let last = values();
+      // One step is a tenth of a degree: about half a frame when a day runs in six seconds.
+      for (let e = -40; e < 62; e += 0.1) {
+        updateAtmosphere(env(e, more), 0, 9000);
+        const now = values();
+        now.forEach((v, i) => {
+          expect(Number.isFinite(v)).toBe(true);
+          expect(Math.abs(v - last[i]!), `value ${i} at ${e.toFixed(1)} degrees`).toBeLessThan(0.03);
+        });
+        last = now;
+      }
+    }
+  });
+
+  it('has a red horizon at sunset, and enough light at night to see the ground', () => {
+    updateAtmosphere(env(-1), 0, 9000);
+    expect(atmosphere.horizonSun.x).toBeGreaterThan(atmosphere.horizonSun.z * 1.6);
+    updateAtmosphere(env(-30), 0, 9000);
+    expect(atmosphere.skyLight.g * atmosphere.ambient).toBeGreaterThan(0.1);
+    updateAtmosphere(env(40), 0, 9000);
+    expect(atmosphere.zenith.z).toBeGreaterThan(atmosphere.zenith.x * 1.8);
+  });
+
+  it('changes the shadow filter of Three.js: no noise per pixel, and a soft border', () => {
+    // Both are text replacements in the library code, so a new version of the library could drop them without a sign.
+    expect(ShaderChunk.shadowmap_pars_fragment).not.toContain('interleavedGradientNoise( gl_FragCoord.xy )');
+    expect(ShaderChunk.shadowmap_pars_fragment).toContain('wRim');
+  });
+
+  it('tells the thunder when it flashes, and stops after that', () => {
+    const storm = env(20, { weather: 'thunder' } as Partial<EnvironmentState>);
+    let most = 0;
+    for (let t = 0; t < 60; t += 0.02) {
+      updateAtmosphere(storm, t, 9000);
+      most = Math.max(most, storm.flash!);
+    }
+    expect(most).toBeGreaterThan(0.6);
+    const calm = env(20);
+    updateAtmosphere(calm, 3, 9000);
+    expect(calm.flash).toBe(0);
+  });
+});
+
+describe.skipIf(!hasCity)('the real city', () => {
+  const manifest = JSON.parse(hasCity ? readFileSync(resolve(CITY, 'manifest.json'), 'utf8') : '{}') as Manifest;
+  const files = hasCity ? readdirSync(CITY).filter((f) => f.endsWith('.fpb')) : [];
+  const roads = hasCity ? decodeRoads(read('roads.fpb')) : NO_ROADS;
+  const ground = (hasCity ? decodeGround(read('ground.fpb')) : null) as GroundData;
+  const regions = files.filter((f) => f.startsWith('region_'));
+
+  it('gives finite meshes for the regions with the most buildings', () => {
+    expect(manifest).toBeTruthy();
+    const largest = regions.map((f) => decodeRegion(read(f))).sort((a, b) => b.count - a.count).slice(0, 2);
+    const streets = new StreetIndex(roads);
+    for (const region of largest) {
+      const index = new RegionIndex(region);
+      const far = farBuildings(index, region.i * 2000, region.j * 2000);
+      expect(far.yMin).toBeGreaterThan(-12);
+      expect(far.yMax).toBeLessThan(260);
+      let checked = 0;
+      for (const list of index.byChunk.values()) {
+        const m = nearBuildings(list, index, streets, 0);
+        expect(m.position.every(Number.isFinite)).toBe(true);
+        for (const i of m.index) if (i >= m.position.length / 3) throw new Error('index past the end');
+        checked += list.length;
+      }
+      expect(checked).toBe(index.buildings.length);
+    }
+  });
+
+  it('cuts no hole into the beaches, and keeps the sea deep at quay walls', () => {
+    const terrain = decodeTerrain(read('terrain.fpb'));
+    const p = prepare({ terrain, roads, ground, places: { count: 0, names: [] } } as unknown as Parameters<typeof prepare>[0]);
+    const at = (values: Float32Array, x: number, z: number) => bilinear(values, terrain.nx, terrain.nz, (x - terrain.x0) / terrain.step, (z - terrain.z0) / terrain.step);
+    // The beach at South Parade Pier, once a pit of 3 m.
+    for (const [x, z] of [[2230, 1840], [2260, 1850]] as const) expect(at(p.land, x, z)).toBeCloseTo(at(terrain.h, x, z), 3);
+    // Land keeps its measured height everywhere, apart from the strip right behind the walls.
+    let lower = 0;
+    for (let k = 0; k < terrain.h.length; k++) if (p.coast[k]! > 0 && p.land[k]! < terrain.h[k]! - 0.01) lower++;
+    expect(lower).toBe(0);
+    expect(at(p.coast, SPAWN.x, SPAWN.z)).toBeGreaterThan(-20);
+    expect(p.lamps.count).toBeGreaterThan(5000);
+    expect(p.lamps.data.every(Number.isFinite)).toBe(true);
+  });
+
+  it('knows walls and open coast', () => {
+    const areas = groundAreas(ground);
+    const docks = areas.filter((a) => a.type === GROUND.dock).reduce((n, a) => n + a.rings.length, 0);
+    const kinds = Array.from(ground.coastKind);
+    expect(wallLines(ground, areas).length).toBe(kinds.filter((k) => k === 1).length + docks);
+    expect(openCoast(ground).length).toBe(kinds.filter((k) => k !== 1 && k !== 2).length);
+  });
+});

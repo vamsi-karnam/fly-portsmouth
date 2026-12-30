@@ -8,8 +8,9 @@
 import { CHUNK_SIZE, GROUND, REGION_SIZE, ROAD, ROAD_FLAG, type RoadData } from '../../core/city';
 import type { Building } from './city-index';
 import { isMotor } from './city-index';
+import { BLOCK } from './far-buildings';
 import { groundColour, NATURAL } from './ground-colours';
-import { bilinear, triangleHeight, type HeightGrid } from './heights';
+import { bilinearRow, triangleHeight, type HeightGrid } from './heights';
 import { CUT, LAMP_STRIDE, type Area, type LampList } from './prepare';
 import { fillPolygon, stampLight, stampSegment, stampSigned, type Grid } from './raster';
 
@@ -35,6 +36,8 @@ export interface ChunkSources {
   coast: Float32Array;
   areas: readonly Area[];
   walls: readonly Float32Array[];
+  /** Coast without a wall. See openCoast() in prepare.ts. */
+  open: readonly Float32Array[];
   roads: RoadData;
   /** Edge numbers that touch the chunk. */
   edges: readonly number[];
@@ -65,10 +68,11 @@ function paint(g: Grid, s: ChunkSources): { paint: Uint8Array; field: Uint8Array
   const t = s.height;
   const sea = groundColour(GROUND.sea);
   const town = groundColour(GROUND.urban);
+  const row = new Float32Array(w);
   for (let y = 0; y < h; y++) {
-    const fz = (g.z0 + (y + 0.5) * mpp - t.z0) / t.step;
+    bilinearRow(s.coast, t.nx, t.nz, (g.x0 + 0.5 * mpp - t.x0) / t.step, mpp / t.step, (g.z0 + (y + 0.5) * mpp - t.z0) / t.step, row, w);
     for (let x = 0; x < w; x++) {
-      const c = bilinear(s.coast, t.nx, t.nz, (g.x0 + (x + 0.5) * mpp - t.x0) / t.step, fz);
+      const c = row[x]!;
       const k = Math.min(1, Math.max(0, 0.5 + c / 4));
       const p = y * w + x;
       kinds[p] = c < 0 ? GROUND.sea : GROUND.urban;
@@ -79,7 +83,8 @@ function paint(g: Grid, s: ChunkSources): { paint: Uint8Array; field: Uint8Array
       pixels[q + 3] = 128 + 127 * (NATURAL[GROUND.sea]! + (NATURAL[GROUND.urban]! - NATURAL[GROUND.sea]!) * k);
     }
   }
-  const cut = new Uint8Array(n);
+  // Share of each pixel that is open water of a lake or dock.
+  const cut = new Float32Array(n);
   for (const a of s.areas) {
     if (a.x1 < g.x0 || a.x0 > x1 || a.z1 < g.z0 || a.z0 > z1) continue;
     const [r, gr, b] = groundColour(a.type);
@@ -95,18 +100,16 @@ function paint(g: Grid, s: ChunkSources): { paint: Uint8Array; field: Uint8Array
         if (garden) {
           // Back gardens and forecourts: a patchwork of lawn, slabs, soil and gravel.
           const v = patch(g.x0 + x * mpp, g.z0 + y * mpp);
-          if (v > 0.66) [cr, cg, cb, cn] = [150, 144, 132, 140];
-          else if (v > 0.6) [cr, cg, cb, cn] = [112, 98, 76, 230];
-          else if (v < 0.3) [cr, cg, cb, cn] = [102, 122, 66, 250];
+          if (v > 0.74) [cr, cg, cb, cn] = [130, 130, 108, 175];
+          else if (v > 0.68) [cr, cg, cb, cn] = [116, 113, 82, 230];
+          else if (v < 0.3) [cr, cg, cb, cn] = [110, 124, 76, 250];
         }
         pixels[q]! += (cr - pixels[q]!) * k;
         pixels[q + 1]! += (cg - pixels[q + 1]!) * k;
         pixels[q + 2]! += (cb - pixels[q + 2]!) * k;
         pixels[q + 3]! += (cn - pixels[q + 3]!) * k;
-        if (k > 0.5) {
-          kinds[p] = a.type;
-          cut[p] = lake ? 1 : 0;
-        }
+        if (k > 0.5) kinds[p] = a.type;
+        cut[p] = lake ? Math.max(cut[p]!, k) : cut[p]! * (1 - k);
       }
     });
   }
@@ -184,6 +187,18 @@ function paint(g: Grid, s: ChunkSources): { paint: Uint8Array; field: Uint8Array
     }
   }
 
+  if (hasWall) {
+    const beach = new Float32Array(n).fill(Infinity);
+    for (const line of s.open) {
+      for (let i = 0; i + 3 < line.length; i += 2) {
+        const ax = line[i]!, az = line[i + 1]!, bx = line[i + 2]!, bz = line[i + 3]!;
+        if (Math.max(ax, bx) < g.x0 - CUT || Math.min(ax, bx) > x1 + CUT || Math.max(az, bz) < g.z0 - CUT || Math.min(az, bz) > z1 + CUT) continue;
+        stampSegment(beach, g, ax, az, bx, bz, 0, CUT);
+      }
+    }
+    for (let p = 0; p < n; p++) if (beach[p]! < Infinity && wall[p]! < Infinity) wall[p] = Math.max(wall[p]!, Math.abs(wall[p]!) - beach[p]! + 0.5 * mpp);
+  }
+
   const field = new Uint8Array(n * 4);
   const scale = 127 / FIELD_RANGE;
   for (let p = 0; p < n; p++) {
@@ -193,7 +208,9 @@ function paint(g: Grid, s: ChunkSources): { paint: Uint8Array; field: Uint8Array
     const d = shade[p]!;
     field[q + 2] = 255 * (1 - 0.55 * Math.exp(-d * 0.75));
     field[q + 3] = Math.min(255, light[p]! * 170);
-    if (cut[p] || (hasWall && wall[p]! < 0)) pixels[q + 3] = 0;
+    // The shader cuts the ground where alpha is below 0.25. A slope of alpha over the border gives a straight cut.
+    if (cut[p]! > 0) pixels[q + 3] = Math.min(pixels[q + 3]!, (1 - cut[p]!) * 128);
+    if (hasWall && wall[p]! < mpp) pixels[q + 3] = Math.min(pixels[q + 3]!, Math.max(0, 0.25 + wall[p]! / (4 * mpp)) * 255);
     if (road[p]! < 0) kinds[p] = GROUND.asphalt;
     else if (path[p]! < 0) kinds[p] = GROUND.paved;
   }
@@ -213,7 +230,10 @@ function paint(g: Grid, s: ChunkSources): { paint: Uint8Array; field: Uint8Array
 const clamp = (d: number) => (d < -FIELD_RANGE ? -FIELD_RANGE : d > FIELD_RANGE ? FIELD_RANGE : d);
 
 /** Plot-sized blocks with a stable random value. */
-function patch(x: number, z: number): number {
+function patch(east: number, south: number): number {
+  // Turned and bent a little, because no street of the city runs exactly north.
+  const x = east * 0.94 + south * 0.34 + 1.6 * Math.sin(south * 0.11);
+  const z = south * 0.94 - east * 0.34 + 1.6 * Math.sin(east * 0.13);
   const row = Math.floor(z / 7.3);
   const col = Math.floor((x + (row & 1) * 2.4) / 5.1);
   let h = Math.imul(col, 0x27d4eb2d) ^ Math.imul(row + 77, 0x9e3779b1);
@@ -284,7 +304,7 @@ export interface FarGround {
   position: Float32Array;
   normal: Int8Array;
   index: Uint32Array;
-  /** Four numbers for each chunk: chunk x, chunk z, first index, index count. */
+  /** The same list as for the far buildings. The land has one shape for all distances. */
   blocks: Int32Array;
   yMin: number;
   yMax: number;
@@ -312,14 +332,14 @@ export function farGround(i: number, j: number, g: HeightGrid, coast: Float32Arr
   const vertices = parts.reduce((n, p) => n + p.mesh.position.length / 3, 0);
   const indices = parts.reduce((n, p) => n + p.mesh.index.length, 0);
   const out: FarGround = {
-    position: new Float32Array(vertices * 3), normal: new Int8Array(vertices * 4), index: new Uint32Array(indices), blocks: new Int32Array(parts.length * 6), yMin: Infinity, yMax: -Infinity,
+    position: new Float32Array(vertices * 3), normal: new Int8Array(vertices * 4), index: new Uint32Array(indices), blocks: new Int32Array(parts.length * BLOCK), yMin: Infinity, yMax: -Infinity,
   };
   let v = 0, q = 0;
   for (const [k, { cx, cz, mesh }] of parts.entries()) {
     out.position.set(mesh.position, v * 3);
     out.normal.set(mesh.normal, v * 4);
     for (let n = 0; n < mesh.index.length; n++) out.index[q + n] = mesh.index[n]! + v;
-    out.blocks.set([cx, cz, q, mesh.index.length, q, mesh.index.length], k * 6);
+    out.blocks.set([cx, cz, q, mesh.index.length, q, mesh.index.length, q, mesh.index.length], k * BLOCK);
     // At this step the slope from the quay into the sea would start on the land. Keep the level of the land up to
     // the coast; the shader cuts the ground there.
     for (let n = 0; n < mesh.position.length / 3; n++) {

@@ -9,7 +9,7 @@
  * Sky colours are display values (sRGB, after tone mapping), because the sky, the fog and the water are painted
  * directly on the screen. The light values are linear, for the lights of the scene.
  */
-import { Color, ShaderChunk, ShaderLib, SRGBColorSpace, UniformsLib, Vector3, type IUniform, type Texture } from 'three';
+import { Color, DataTexture, ShaderChunk, ShaderLib, SRGBColorSpace, UniformsLib, Vector3, Vector4, type IUniform, type Texture } from 'three';
 import type { EnvironmentState } from '../core/contracts';
 
 export const atmosphere = {
@@ -27,6 +27,9 @@ export const atmosphere = {
 };
 
 /** Uniform objects for all world shaders. They are shared, so one change reaches every material. */
+const dark = new DataTexture(new Uint8Array(4), 1, 1);
+dark.needsUpdate = true;
+
 export const shared = {
   uTime: { value: 0 },
   uLamps: { value: 0 },
@@ -46,7 +49,21 @@ export const shared = {
   /** 0 = summer grass and leaves, 1 = bare winter. */
   uSeason: { value: 0 },
   uNoise: { value: null as Texture | null },
+  /** Picture of the whole city whose alpha is the light of the street lamps, and its frame. See LAMP_MAP_GLSL. */
+  tLamps: { value: dark as Texture },
+  uLampFrame: { value: new Vector4(0, 0, 1, 1) },
 } satisfies Record<string, IUniform>;
+
+/**
+ * Light of the street lamps at a place (x, z), 0 to about 1.5. Things near a lamp are black at night without it:
+ * totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.64, 0.32 ) * lampAt( world.xz ) * uLamps;
+ * Works in vertex and fragment shaders. The uniforms are in "shared".
+ */
+export const LAMP_MAP_GLSL = /* glsl */ `
+uniform sampler2D tLamps;
+uniform vec4 uLampFrame;
+float lampAt( vec2 p ) { return textureLod( tLamps, ( p - uLampFrame.xy ) * uLampFrame.zw, 0.0 ).a * 1.7; }
+`;
 
 // ---------------------------------------------------------------- fog for every material
 
@@ -83,7 +100,8 @@ ShaderChunk.fog_pars_fragment = /* glsl */ `
     uniform float fogFar;
   #endif
   vec3 wHorizonColour( vec3 ray ) {
-    float side = 0.5 + 0.5 * dot( normalize( ray.xz + vec2( 1e-5 ) ), wFogShape.zw );
+    // The limit is needed: opposite the sun the sum can be a little below zero, and pow() would give NaN (black dots).
+    float side = max( 0.5 + 0.5 * dot( normalize( ray.xz + vec2( 1e-5 ) ), wFogShape.zw ), 0.0 );
     return mix( fogColor, wFogSun.rgb, pow( side, wFogSun.w ) );
   }
   float wFogAmount( vec3 ray, float eyeHeight ) {
@@ -112,6 +130,11 @@ ShaderChunk.shadowmap_pars_fragment = ShaderChunk.shadowmap_pars_fragment.replac
   'return mix( 1.0, shadow, shadowIntensity );',
   `vec2 wRim = abs( shadowCoord.xy - 0.5 ) * 2.0;
    return mix( 1.0, shadow, shadowIntensity * ( 1.0 - smoothstep( 0.8, 0.98, max( wRim.x, wRim.y ) ) ) );`,
+).replaceAll(
+  // Three.js turns the samples by a different angle in each pixel. Without temporal anti-aliasing that shows as dots
+  // and stripes in every soft shadow. The hardware filters each sample already, so one fixed angle gives a smooth edge.
+  'interleavedGradientNoise( gl_FragCoord.xy ) * PI2',
+  '0.6',
 );
 
 // ---------------------------------------------------------------- colours by sun height
@@ -215,7 +238,17 @@ export function updateAtmosphere(env: EnvironmentState, realTime: number, viewDi
   a.groundLight.r *= 1.05;
   a.groundLight.b *= 0.86;
   const night = 1 - smooth(-10, 0, e);
-  a.ambient = mix(2.5, 3.1, murk) + night * 7;
+  a.ambient = mix(3.3, 3.8, murk) + night * 6.2;
+  // A town is never black: the haze above it sends lamp light back, and the eye gets used to the dark. Without this
+  // floor the ground between two lamps cannot be seen from the air.
+  scratch.setRGB(0.0135, 0.0155, 0.0215).multiplyScalar(night);
+  a.skyLight.add(scratch);
+  a.groundLight.r += (0.0035 + 0.008 * town) * night;
+  a.groundLight.g += (0.004 + 0.0056 * town) * night;
+  a.groundLight.b += (0.006 + 0.0028 * town) * night;
+  a.skyLight.r += 0.0052 * town;
+  a.skyLight.g += 0.0034 * town;
+  a.skyLight.b += 0.0016 * town;
   a.exposure = mix(1.02, 1.3, night);
 
   // Haze. The city fades at the view distance also in very clear air.
@@ -223,6 +256,8 @@ export function updateAtmosphere(env: EnvironmentState, realTime: number, viewDi
   a.hazeHeight = env.visibilityM < 1500 ? 75 : env.visibilityM < 6000 ? 400 : 1100;
 
   a.flash = lightning(env, realTime);
+  // The thunder waits for this: sound is slower than light.
+  env.flash = a.flash;
   if (a.flash > 0) {
     for (const key of ['zenith', 'middle', 'horizon', 'horizonSun', 'cloudLit', 'cloudShade'] as const) a[key].lerp(grey.set(0.86, 0.88, 1), a.flash * 0.6);
     a.ambient += a.flash * 9;

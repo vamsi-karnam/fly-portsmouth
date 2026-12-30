@@ -15,6 +15,8 @@ uniform float uLamps;
 uniform float uTime;
 uniform vec4 wFogShape;
 varying vec4 vLight;
+/** 1 for points of a few pixels: they have one flat brightness, because no pixel meets their bright middle. */
+varying float vSmall;
 /** Sets the size of the point and returns how bright it is. */
 float place( vec3 at, float metres, float bias ) {
   vec4 view = viewMatrix * vec4( at, 1.0 );
@@ -24,11 +26,87 @@ float place( vec3 at, float metres, float bias ) {
   gl_Position = projectionMatrix * view;
   float size = metres * uScale / far;
   gl_PointSize = clamp( size, uLeast, 160.0 );
+  vSmall = smoothstep( 6.0, 2.5, gl_PointSize );
   return min( 1.0, pow( size / uLeast, 0.55 ) ) * exp( - far * wFogShape.x * 0.8 );
 }
 `;
 
 const uniforms = { uScale: pointScale, uLeast: pointLeast, uLamps: shared.uLamps, uTime: shared.uTime, wFogShape: fogForShaders.wFogShape };
+
+export const glowMaterial = new ShaderMaterial({
+  uniforms, transparent: true, depthWrite: false, blending: AdditiveBlending, toneMapped: false,
+  vertexShader: /* glsl */ `
+    attribute vec2 aKind;
+    ${PARS}
+    void main() {
+      // The lamps switch on one after the other at dusk.
+      float on = smoothstep( aKind.y * 0.5, aKind.y * 0.5 + 0.2, uLamps );
+      float bright = place( position, aKind.x > 0.5 && aKind.x < 1.5 ? 2.6 : 1.9, 0.5 );
+      vec3 colour = aKind.x > 0.5 && aKind.x < 1.5 ? vec3( 1.0, 0.78, 0.5 ) : aKind.y > 0.86 ? vec3( 0.95, 0.93, 0.85 ) : vec3( 1.0, 0.66, 0.34 );
+      vLight = vec4( colour, on * bright * smoothstep( 1.5, 14.0, gl_Position.w ) );
+      if ( on <= 0.0 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
+    }`,
+  fragmentShader: /* glsl */ `
+    varying vec4 vLight;
+    varying float vSmall;
+    void main() {
+      float r = length( gl_PointCoord - 0.5 ) * 2.0;
+      float a = max( 0.0, 1.0 - r );
+      float core = smoothstep( 0.72, 0.95, a );
+      vec3 glow = vLight.rgb * ( a * a * a * 0.55 + a * 0.08 ) + vec3( 1.0, 0.93, 0.8 ) * core * 0.9;
+      gl_FragColor = vec4( mix( glow, vLight.rgb * 0.8, vSmall ) * vLight.a, 1.0 );
+    }`,
+});
+
+/** The images of the lamps on a wet street: long streaks that point at the eye. */
+export const mirrorMaterial = new ShaderMaterial({
+  uniforms: { ...uniforms, uWet: shared.uWet, uNoise: shared.uNoise }, transparent: true, depthWrite: false, blending: AdditiveBlending, toneMapped: false,
+  vertexShader: /* glsl */ `
+    attribute vec2 aKind;
+    attribute float aFoot;
+    uniform float uWet;
+    varying float vSeed;
+    ${PARS}
+    void main() {
+      float on = smoothstep( aKind.y * 0.5, aKind.y * 0.5 + 0.2, uLamps ) * uWet;
+      float eye = max( cameraPosition.y - aFoot, 0.3 );
+      // The point of the street where a flat mirror would show the lamp.
+      float t = eye / ( eye + position.y - aFoot );
+      vec2 at = mix( cameraPosition.xz, position.xz, t );
+      float far = distance( cameraPosition.xz, position.xz );
+      float bright = place( vec3( at.x, aFoot + 0.06, at.y ), ( position.y - aFoot ) * 3.6 * t, 0.6 + far * 0.03 );
+      bool shown = on > 0.01 && far < 320.0 && gl_PointSize > 5.0;
+      vSeed = aKind.y;
+      vLight = vec4( aKind.x > 0.5 && aKind.x < 1.5 ? vec3( 1.0, 0.78, 0.5 ) : vec3( 1.0, 0.68, 0.38 ), on * bright * smoothstep( 320.0, 160.0, far ) * smoothstep( 90.0, 25.0, eye ) );
+      if ( ! shown ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
+    }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D uNoise;
+    varying vec4 vLight;
+    varying float vSmall;
+    varying float vSeed;
+    void main() {
+      vec2 p = gl_PointCoord * 2.0 - 1.0;
+      // The rough street breaks the streak into flakes.
+      float flakes = texture2D( uNoise, vec2( gl_PointCoord.x * 0.05 + vSeed, gl_PointCoord.y * 0.35 + vSeed * 7.0 ) ).g;
+      float wide = 0.05 + 0.07 * p.y * p.y;
+      float a = exp( - p.x * p.x / ( wide * wide ) ) * pow( max( 0.0, 1.0 - p.y * p.y ), 2.0 ) * smoothstep( 0.15, 0.6, flakes );
+      gl_FragColor = vec4( vLight.rgb * a * vLight.a * 0.9, 1.0 );
+    }`,
+});
+
+/** Shares the points of lampGlow(). Show it only when the ground is wet. */
+export function lampMirror(glow: Points, lamps: LampList): Points {
+  const foot = new Float32Array(lamps.count);
+  for (let i = 0; i < lamps.count; i++) foot[i] = lamps.data[i * LAMP_STRIDE + 1]!;
+  glow.geometry.setAttribute('aFoot', new BufferAttribute(foot, 1));
+  const points = new Points(glow.geometry, mirrorMaterial);
+  points.frustumCulled = false;
+  points.renderOrder = 29;
+  points.visible = false;
+  points.name = 'lamps on wet ground';
+  return points;
+}
 
 export function lampGlow(lamps: LampList): Points {
   const position = new Float32Array(lamps.count * 3);
@@ -47,44 +125,20 @@ export function lampGlow(lamps: LampList): Points {
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(position, 3));
   g.setAttribute('aKind', new BufferAttribute(kind, 2));
-  const material = new ShaderMaterial({
-    uniforms, transparent: true, depthWrite: false, blending: AdditiveBlending, toneMapped: false,
-    vertexShader: /* glsl */ `
-      attribute vec2 aKind;
-      ${PARS}
-      void main() {
-        // The lamps switch on one after the other at dusk.
-        float on = smoothstep( aKind.y * 0.5, aKind.y * 0.5 + 0.2, uLamps );
-        float bright = place( position, aKind.x > 0.5 && aKind.x < 1.5 ? 2.6 : 1.9, 0.5 );
-        vec3 colour = aKind.x > 0.5 && aKind.x < 1.5 ? vec3( 1.0, 0.78, 0.5 ) : aKind.y > 0.86 ? vec3( 0.95, 0.93, 0.85 ) : vec3( 1.0, 0.66, 0.34 );
-        vLight = vec4( colour, on * bright * smoothstep( 1.5, 14.0, gl_Position.w ) );
-        if ( on <= 0.0 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
-      }`,
-    fragmentShader: /* glsl */ `
-      varying vec4 vLight;
-      void main() {
-        float r = length( gl_PointCoord - 0.5 ) * 2.0;
-        float a = max( 0.0, 1.0 - r );
-        float core = smoothstep( 0.72, 0.95, a );
-        gl_FragColor = vec4( ( vLight.rgb * ( a * a * a * 0.55 + a * 0.08 ) + vec3( 1.0, 0.93, 0.8 ) * core * 0.9 ) * vLight.a, 1.0 );
-      }`,
-  });
-  const points = new Points(g, material);
+  const points = new Points(g, glowMaterial);
   points.frustumCulled = false;
   points.renderOrder = 30;
   points.name = 'lamp glow';
   return points;
 }
 
-const bulbMaterial = new ShaderMaterial({
+export const bulbMaterial = new ShaderMaterial({
   uniforms, transparent: true, depthWrite: false, toneMapped: false, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
   vertexShader: /* glsl */ `
     attribute vec4 aBulb;
     ${PARS}
-    varying float vSmall;
     void main() {
       float bright = place( aBulb.xyz, 0.42, 0.1 );
-      vSmall = smoothstep( 5.0, 2.0, gl_PointSize );
       float c = aBulb.w;
       vec3 colour = c < 0.5 ? vec3( 1.0, 0.2, 0.12 ) : c < 1.5 ? vec3( 1.0, 0.75, 0.16 ) : c < 2.5 ? vec3( 0.2, 0.85, 0.35 ) : c < 3.5 ? vec3( 0.25, 0.5, 1.0 ) : vec3( 1.0, 0.9, 0.7 );
       vLight = vec4( colour, bright );

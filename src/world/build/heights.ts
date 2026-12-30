@@ -42,3 +42,24 @@ export function bilinear(values: ArrayLike<number>, nx: number, nz: number, fx: 
   const k = iz * nx + ix;
   return (values[k]! * (1 - tx) + values[k + 1]! * tx) * (1 - tz) + (values[k + nx]! * (1 - tx) + values[k + nx + 1]! * tx) * tz;
 }
+
+/** The same for a whole row of points: out[i] = value at (fx + i * step, fz). Much faster than single lookups. */
+export function bilinearRow(values: ArrayLike<number>, nx: number, nz: number, fx: number, step: number, fz: number, out: Float32Array, count: number): void {
+  const z = Math.min(nz - 1.0001, Math.max(0, fz));
+  const iz = Math.floor(z);
+  const tz = z - iz;
+  const row = iz * nx;
+  let cell = -1;
+  let a = 0, b = 0;
+  for (let i = 0; i < count; i++) {
+    const x = Math.min(nx - 1.0001, Math.max(0, fx + i * step));
+    const ix = Math.floor(x);
+    if (ix !== cell) {
+      cell = ix;
+      const k = row + ix;
+      a = values[k]! * (1 - tz) + values[k + nx]! * tz;
+      b = values[k + 1]! * (1 - tz) + values[k + nx + 1]! * tz;
+    }
+    out[i] = a + (b - a) * (x - ix);
+  }
+}

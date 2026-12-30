@@ -43,8 +43,9 @@ export class Weather {
             view.xy += position.xy * ( 0.022 + 0.03 * aSeed.w );
           } else {
             vec3 along = normalize( uFall );
-            vec3 side = normalize( cross( along, near ) );
-            vec3 p = cameraPosition + near + along * position.y * ( 0.45 + 0.35 * aSeed.w ) + side * position.x * ( 0.007 + d * 0.0009 );
+            // This order turns the front of the drop to the eye. The other way round no drop is ever drawn.
+            vec3 side = normalize( cross( near, along ) );
+            vec3 p = cameraPosition + near + along * position.y * ( 0.45 + 0.35 * aSeed.w ) + side * position.x * ( 0.009 + d * 0.0014 );
             view = viewMatrix * vec4( p, 1.0 );
           }
           vP = position.xy * 2.0;
@@ -54,7 +55,7 @@ export class Weather {
       fragmentShader: /* glsl */ `
         varying vec2 vP; varying float vA; uniform vec3 uColour; uniform float uSnowing;
         void main() {
-          float a = uSnowing > 0.5 ? smoothstep( 1.0, 0.35, length( vP ) ) * 0.9 : ( 1.0 - vP.y * vP.y ) * ( 1.0 - vP.x * vP.x ) * 0.3;
+          float a = uSnowing > 0.5 ? smoothstep( 1.0, 0.35, length( vP ) ) * 0.9 : ( 1.0 - vP.y * vP.y ) * ( 1.0 - vP.x * vP.x ) * 0.46;
           gl_FragColor = vec4( uColour, a * vA );
         }`,
     });
@@ -67,7 +68,7 @@ export class Weather {
 
   update(env: EnvironmentState, seconds: number, share: number): void {
     const snowing = env.snow > env.rain || (env.weather === 'snow' && env.rain < 0.1);
-    const rate = snowing ? Math.max(env.snow, 0.5) * 900 : env.rain * 520;
+    const rate = snowing ? Math.max(env.snow, 0.5) * 900 : env.rain * 720;
     const count = snowing || env.rain > 0.03 ? Math.min(MAX, 160 + rate) * share : 0;
     this.mesh.geometry.instanceCount = Math.floor(count);
     this.mesh.visible = count > 1;
@@ -79,7 +80,7 @@ export class Weather {
     this.drift.set(this.drift.x % (BOX.x * 200), this.drift.y % (BOX.y * 200), this.drift.z % (BOX.z * 200));
     const a = atmosphere;
     if (snowing) this.colour.set(0.16, 0.17, 0.21).lerp(WHITE, 0.15 + 0.85 * env.daylight);
-    else this.colour.copy(a.horizon).lerp(a.cloudLit, 0.4).multiplyScalar(1.12);
+    else this.colour.copy(a.horizon).lerp(a.cloudLit, 0.4).multiplyScalar(1.2);
     this.colour.addScalar(0.1 * env.lamps * (1 - env.daylight));
   }
 }

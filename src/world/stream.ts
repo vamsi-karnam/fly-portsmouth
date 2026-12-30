@@ -7,6 +7,7 @@ import { BufferAttribute, DynamicDrawUsage, Group, Mesh, type BufferGeometry, ty
 import { CHUNK_SIZE, REGION_SIZE } from '../core/city';
 import type { GameContext } from '../core/contracts';
 import type { Quality } from '../core/quality';
+import { BLOCK } from './build/far-buildings';
 import { chunkRange, type FarGround } from './build/ground';
 import { disposeMaterial, facadeMaterial, farMaterial, groundMaterial, markingMaterial, solidMaterial } from './materials';
 import { attribute, bounds, facadeParts, farGeometry, FAR_SCALE, FAR_Y0, markingGeometry, picture, solidGeometry } from './render/meshes';
@@ -29,8 +30,8 @@ export interface Chunk {
   cx: number;
   cz: number;
   distance: number;
-  /** The far mesh shows this chunk with its coarse shapes. */
-  coarse: boolean;
+  /** Shapes of this chunk in the far mesh: 0 all, 1 coarse, 2 plain blocks. */
+  far: number;
   layers: Record<LayerName, Layer>;
   /** Ground classes on a 2 m raster, when the ground is loaded. */
   types: Uint8Array | null;
@@ -54,7 +55,8 @@ export interface Region {
   asked: boolean;
   treesAsked: boolean;
   exists: boolean;
-  buildings: Far | null;
+  /** Four squares of 1 km, so the parts behind the camera are not drawn. */
+  buildings: (Far | undefined)[] | null;
   land: Far | null;
   trees: TreeList | null;
 }
@@ -72,9 +74,15 @@ function limits(q: Quality): Record<LayerName, readonly number[]> {
 }
 const BIAS: Record<LayerName, number> = { ground: 0, buildings: 30, detail: 110 };
 /** Beyond this distance the far city uses its coarse shapes, metres. */
-const COARSE = { low: 700, medium: 1300, high: 1900 } as const;
+const COARSE = { low: 450, medium: 1100, high: 1300 } as const;
+/** Beyond this distance the houses of the far city are plain blocks, metres. */
+const HORIZON = { low: 1050, medium: 2300, high: 2700 } as const;
+/** The smallest shapes on the buildings are drawn up to this distance, metres. */
+const FINE = 110;
 /** Bytes that may go to the graphics card in one frame. */
 const FRAME_BYTES = 2.6e6;
+/** Bytes of index lists that may be written in one frame. */
+const SIFT_BYTES = 6e5;
 
 export class Streamer {
   readonly root = new Group();
@@ -86,10 +94,12 @@ export class Streamer {
   private readonly byKey = new Map<number, Chunk>();
   private readonly steps: Step[] = [];
   private readonly uncull: Object3D[] = [];
-  private readonly facade = facadeMaterial();
-  private readonly solid = solidMaterial();
-  private readonly far = farMaterial();
-  private readonly paint = markingMaterial();
+  readonly facade = facadeMaterial();
+  readonly solid = solidMaterial();
+  readonly far = farMaterial();
+  readonly paint = markingMaterial();
+  /** Near buildings that wait for their shader. The far city stands in their place until then. */
+  private held: (() => void)[] | null = [];
   private overview: Material | null = null;
   private scanX = Infinity;
   private scanZ = Infinity;
@@ -103,7 +113,7 @@ export class Streamer {
     const range = chunkRange(ctx.city.terrain);
     for (let cx = range.x0; cx <= range.x1; cx++) {
       for (let cz = range.z0; cz <= range.z1; cz++) {
-        const chunk: Chunk = { cx, cz, distance: Infinity, coarse: true, layers: { ground: empty(), buildings: empty(), detail: empty() }, types: null, detail: null };
+        const chunk: Chunk = { cx, cz, distance: Infinity, far: 2, layers: { ground: empty(), buildings: empty(), detail: empty() }, types: null, detail: null };
         this.chunks.push(chunk);
         this.byKey.set(key(cx, cz), chunk);
       }
@@ -125,11 +135,21 @@ export class Streamer {
     this.overview = overview;
   }
 
-  /** True when the place of the player can be shown: land, far city and the ground under the player. */
+  /** The facade shader is ready: near buildings can be shown without a stop of the game. */
+  openFacades(): void {
+    const held = this.held ?? [];
+    this.held = null;
+    for (const add of held) add();
+  }
+
+  /**
+   * True when the place of the player can be shown: land, far city and the ground under the player. The near buildings
+   * may come later when their shader is not ready, because the far city shows them until then.
+   */
   complete(x: number, z: number): boolean {
     const chunk = this.chunkAt(x, z);
     const near = this.regions.filter((r) => r.distance < 600);
-    return this.steps.length === 0 && near.every((r) => r.land && (!r.exists || r.buildings)) && (!chunk || (chunk.layers.ground.have > 0 && (chunk.layers.buildings.have > 0 || !this.regionOf(chunk)?.exists)));
+    return this.steps.length === 0 && near.every((r) => r.land && (!r.exists || r.buildings)) && (!chunk || (chunk.layers.ground.have > 0 && (this.held !== null || chunk.layers.buildings.have > 0 || !this.regionOf(chunk)?.exists)));
   }
 
   private regionOf(c: Chunk): Region | undefined {
@@ -157,12 +177,12 @@ export class Streamer {
       step.run();
       bytes += step.bytes;
     }
-    // One index list for each frame, because a list can have some megabytes.
+    // Only some index lists for each frame, because all of them together have many megabytes.
+    let sifted = 0;
     for (const r of this.regions) {
-      const far = r.buildings?.dirty ? r.buildings : r.land?.dirty ? r.land : null;
-      if (!far) continue;
-      this.sift(far);
-      if (!hurry) break;
+      if (r.land?.dirty) sifted += this.sift(r.land);
+      for (const far of r.buildings ?? []) if (far?.dirty && (hurry || sifted < SIFT_BYTES)) sifted += this.sift(far);
+      if (!hurry && sifted >= SIFT_BYTES) break;
     }
   }
 
@@ -178,7 +198,7 @@ export class Streamer {
     for (const r of this.regions) {
       r.distance = boxDistance(r.i * REGION_SIZE, r.j * REGION_SIZE, REGION_SIZE);
       const visible = r.distance < view;
-      if (r.buildings) r.buildings.mesh.visible = visible;
+      for (const far of r.buildings ?? []) if (far) far.mesh.visible = visible;
       if (r.land) r.land.mesh.visible = visible;
       if (this.overview && !r.land && visible) this.askLand(r);
       if (this.overview && r.told && !r.treesAsked) {
@@ -202,10 +222,10 @@ export class Streamer {
     for (const c of this.chunks) {
       c.distance = boxDistance(c.cx * CHUNK_SIZE, c.cz * CHUNK_SIZE, CHUNK_SIZE);
       const region = this.regionOf(c);
-      const coarse = c.distance > COARSE[quality.level] * (c.coarse ? 0.94 : 1.04);
-      if (coarse !== c.coarse) {
-        c.coarse = coarse;
-        if (region?.buildings) region.buildings.dirty = true;
+      const shapes = c.distance > HORIZON[quality.level] * (c.far > 1 ? 0.95 : 1.03) ? 2 : c.distance > COARSE[quality.level] * (c.far > 0 ? 0.94 : 1.04) ? 1 : 0;
+      if (shapes !== c.far) {
+        c.far = shapes;
+        this.mark(c, 'buildings');
       }
       for (const name of NAMES) {
         const layer = c.layers[name];
@@ -218,6 +238,8 @@ export class Streamer {
         if (name !== 'ground' && !region?.told) {
           if (name === 'buildings' || region?.exists) continue;
         }
+        // After the start or a jump the small picture of the ground comes first. It is ready ten times sooner.
+        if (name === 'ground' && !layer.have && want > 1) want = 1;
         if (want === layer.asked) continue;
         layer.asked = want;
         if (want === 0) this.clear(c, name);
@@ -264,20 +286,30 @@ export class Streamer {
       const near = () => r.distance;
       void this.pool.ask('far', { i: r.i, j: r.j }, near).then((m) => {
         if (!m || !m.index.length) return;
-        const g = farGeometry(m);
-        const mesh = new Mesh(g, this.far);
-        mesh.scale.copy(FAR_SCALE);
-        mesh.position.set(r.i * REGION_SIZE, FAR_Y0, r.j * REGION_SIZE);
-        g.boundingSphere = bounds(0, 0, REGION_SIZE, m.yMin - FAR_Y0, m.yMax - FAR_Y0, 80);
-        // The ball is measured in metres; undo the scale of the mesh, whose largest factor is FAR_SCALE.x.
-        g.boundingSphere.center.divide(FAR_SCALE);
-        g.boundingSphere.radius /= FAR_SCALE.x;
-        mesh.name = `far ${r.i}_${r.j}`;
-        mesh.renderOrder = 70;
-        const far = (r.buildings = this.asFar(mesh, m.index, m.blocks, 'buildings'));
+        const quarters: number[][] = [[], [], [], []];
+        for (let k = 0; k < m.blocks.length; k += BLOCK) quarters[quarter(m.blocks[k]!, m.blocks[k + 1]!)]!.push(...m.blocks.subarray(k, k + BLOCK));
+        const shapes = farGeometry(m, 4);
+        const side = REGION_SIZE / 2;
+        r.buildings = quarters.map((blocks, q) => {
+          if (!blocks.length) return undefined;
+          const g = shapes[q]!;
+          const mesh = new Mesh(g, this.far);
+          mesh.scale.copy(FAR_SCALE);
+          mesh.position.set(r.i * REGION_SIZE, FAR_Y0, r.j * REGION_SIZE);
+          g.boundingSphere = bounds((q & 1) * side, (q >> 1) * side, side, m.yMin - FAR_Y0, m.yMax - FAR_Y0, 80);
+          // The ball is measured in metres; undo the scale of the mesh, whose largest factor is FAR_SCALE.x.
+          g.boundingSphere.center.divide(FAR_SCALE);
+          g.boundingSphere.radius /= FAR_SCALE.x;
+          mesh.name = `far ${r.i}_${r.j}_${q}`;
+          mesh.renderOrder = 70;
+          return this.asFar(mesh, m.index, Int32Array.from(blocks), 'buildings');
+        });
         this.later(m.position.byteLength + m.index.byteLength, () => {
-          this.show(mesh);
-          far.dirty = true;
+          for (const far of r.buildings!) {
+            if (!far) continue;
+            this.show(far.mesh);
+            far.dirty = true;
+          }
         });
       });
     } catch (error) {
@@ -312,22 +344,27 @@ export class Streamer {
   }
 
   private asFar(mesh: Mesh, full: Uint32Array, blocks: Int32Array, layer: LayerName): Far {
-    const index = new BufferAttribute(full.slice(), 1);
+    // Room for the finest shapes of all chunks in this mesh.
+    let size = 0;
+    for (let k = 0; k < blocks.length; k += BLOCK) size += Math.max(blocks[k + 3]!, blocks[k + 5]!, blocks[k + 7]!);
+    const index = new BufferAttribute(new Uint32Array(size), 1);
     index.setUsage(DynamicDrawUsage);
     mesh.geometry.setIndex(index);
     return { mesh, full, blocks, layer, dirty: false };
   }
 
-  /** Takes the near chunks out of a far mesh. */
-  private sift(far: Far): void {
+  /** Takes the near chunks out of a far mesh. Returns the number of bytes for the graphics card. */
+  private sift(far: Far): number {
     far.dirty = false;
-    const index = far.mesh.geometry.index!;
+    // A near chunk can arrive before the far mesh of its region. That mesh is marked again when it comes.
+    const index = far.mesh.geometry.index;
+    if (!index) return 0;
     const out = index.array as Uint32Array;
     let used = 0;
-    for (let k = 0; k < far.blocks.length; k += 6) {
+    for (let k = 0; k < far.blocks.length; k += BLOCK) {
       const chunk = this.byKey.get(key(far.blocks[k]!, far.blocks[k + 1]!));
       if (chunk && chunk.layers[far.layer].have > 0) continue;
-      const level = chunk && !chunk.coarse ? 2 : 4;
+      const level = 2 + (chunk?.far ?? 2) * 2;
       const first = far.blocks[k + level]!, count = far.blocks[k + level + 1]!;
       out.set(far.full.subarray(first, first + count), used);
       used += count;
@@ -336,6 +373,7 @@ export class Streamer {
     if (used) index.addUpdateRange(0, used);
     index.needsUpdate = true;
     far.mesh.geometry.setDrawRange(0, used);
+    return used * 4;
   }
 
   // -------------------------------------------------------------- results from the workers
@@ -371,7 +409,7 @@ export class Streamer {
 
   private mark(c: Chunk, name: LayerName): void {
     const region = this.regionOf(c);
-    const far = name === 'buildings' ? region?.buildings : name === 'ground' ? region?.land : null;
+    const far = name === 'buildings' ? region?.buildings?.[quarter(c.cx, c.cz)] : name === 'ground' ? region?.land : null;
     if (far) far.dirty = true;
   }
 
@@ -390,19 +428,35 @@ export class Streamer {
   }
 
   private addBuildings(c: Chunk, level: number, m: Tasks['buildings']['result']): void {
+    if (this.held) {
+      this.held.push(() => this.addBuildings(c, level, m));
+      return;
+    }
     this.later(m.position.length * 12, () => {
       if (c.layers.buildings.asked !== level) return;
       const meshes: Mesh[] = [];
       if (m.index.length) {
         const parts = facadeParts(m);
         const side = parts.length > 1 ? CHUNK_SIZE / 2 : CHUNK_SIZE;
-        for (const [k, g] of parts.entries()) {
-          if (!g.drawRange.count) continue;
+        for (const [k, { geometry: g, first, fine, end }] of parts.entries()) {
+          if (end === first) continue;
           g.boundingSphere = bounds(c.cx * CHUNK_SIZE + (k & 1) * side, c.cz * CHUNK_SIZE + (k >> 1) * side, side, m.yMin, m.yMax, 60);
           const mesh = new Mesh(g, this.facade);
           mesh.castShadow = mesh.receiveShadow = true;
           mesh.name = `buildings ${c.cx}_${c.cz}`;
           mesh.renderOrder = 1 + Math.min(60, Math.floor(c.distance / 100));
+          if (end > fine) {
+            // Chimney pots and copings are drawn only from close by, and never in the shadow map.
+            const { center } = g.boundingSphere;
+            const far = side / 2 + FINE;
+            mesh.onBeforeShadow = () => g.setDrawRange(first, fine - first);
+            mesh.onAfterShadow = () => g.setDrawRange(first, end - first);
+            mesh.onBeforeRender = (_r, _s, camera) => {
+              const eye = camera.position;
+              const near = Math.abs(center.x - eye.x) < far && Math.abs(center.z - eye.z) < far && eye.y - center.y < FINE + 20;
+              g.setDrawRange(first, (near ? end : fine) - first);
+            };
+          }
           meshes.push(mesh);
         }
       }
@@ -482,4 +536,6 @@ function terrainGeometry(m: { position: Float32Array; normal: Int8Array; index: 
 
 const NAMES: readonly LayerName[] = ['ground', 'buildings', 'detail'];
 const key = (cx: number, cz: number) => (cx + 4096) * 8192 + cz + 4096;
+/** Number of the 1 km square of a chunk inside its region. */
+const quarter = (cx: number, cz: number) => ((cx & 3) >> 1) + ((cz & 3) >> 1) * 2;
 const forward = new Mesh().position.clone();

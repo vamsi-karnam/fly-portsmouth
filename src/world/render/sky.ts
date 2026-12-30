@@ -1,5 +1,5 @@
 /** The sky: colour gradients, sun, moon, stars and clouds in one shader on a large sphere around the eye. */
-import { BackSide, Matrix3, Mesh, ShaderMaterial, SphereGeometry, Vector3, type Camera } from 'three';
+import { BackSide, Matrix3, Mesh, ShaderMaterial, SphereGeometry, Vector3, type Camera, type Object3D } from 'three';
 import type { EnvironmentState } from '../../core/contracts';
 import { atmosphere, shared } from '../atmosphere';
 import { pointScale } from './glow';
@@ -15,10 +15,14 @@ uniform vec3 skyGlow;
 uniform vec3 skySun;
 uniform float skyTwilight;
 
+/** pow( x, 2.0 ) is not defined for negative numbers. */
+float square( float x ) { return x * x; }
+
 vec3 skyGradient( vec3 d ) {
   vec2 az = normalize( d.xz + vec2( 1e-5 ) );
   vec2 sunAz = normalize( skySun.xz + vec2( 1e-5 ) );
-  float side = dot( az, sunAz );
+  // Rounding can pass the limits, and pow() of a negative number gives NaN: black dots in the sky.
+  float side = clamp( dot( az, sunAz ), - 1.0, 1.0 );
   float y = max( d.y, 0.0 );
   vec3 low = mix( skyHorizon, skyHorizonSun, pow( 0.5 + 0.5 * side, 2.6 ) );
   // Twilight colours lie in a thicker band than the pale haze of the day.
@@ -27,7 +31,7 @@ vec3 skyGradient( vec3 d ) {
   // Opposite the sun: the shadow of the Earth, with the pink Belt of Venus above it.
   float anti = smoothstep( 0.0, 0.95, - side ) * skyTwilight;
   float height = 0.075 + clamp( - skySun.y, 0.0, 0.14 ) * 1.35;
-  c = mix( c, skyBelt, anti * 0.75 * exp( - pow( ( y - height - 0.05 ) / 0.085, 2.0 ) ) );
+  c = mix( c, skyBelt, anti * 0.75 * exp( - square( ( y - height - 0.05 ) / 0.085 ) ) );
   c = mix( c, mix( skyMiddle, skyHorizon, 0.55 ) * 0.86, anti * 0.7 * ( 1.0 - smoothstep( height - 0.05, height + 0.02, y ) ) * smoothstep( 0.005, 0.03, y ) );
   return c;
 }
@@ -73,6 +77,8 @@ uniform vec2 uDrift;
 uniform vec3 uCloudLit;
 uniform vec3 uCloudShade;
 uniform float uFlash;
+/** Thickness of the fog above the eye. */
+uniform float uMist;
 uniform float uTime;
 uniform float uScale;
 uniform sampler2D uNoise;
@@ -110,7 +116,7 @@ vec3 stars( vec3 d ) {
     sum += tint * bright * twinkle * ( smoothstep( size + 0.7, size - 0.5, r ) + 0.12 * bright * exp( - r * 0.5 ) );
   }
   // A faint Milky Way.
-  float band = exp( - pow( dot( q, normalize( vec3( 0.5, 0.35, 0.79 ) ) ) * 4.2, 2.0 ) );
+  float band = exp( - square( dot( q, normalize( vec3( 0.5, 0.35, 0.79 ) ) ) * 4.2 ) );
   float dust = texture2D( uNoise, q.xy * 1.3 + q.z ).r * texture2D( uNoise, q.yz * 2.9 ).g;
   return sum + vec3( 0.55, 0.62, 0.8 ) * band * dust * 0.16;
 }
@@ -135,12 +141,13 @@ vec3 moon( vec3 d, vec3 c, inout float solid ) {
   return mix( c, max( c, face * strength + c * 0.2 ), edge );
 }
 
-float cloudShape( vec2 p ) {
-  float a = texture2D( uNoise, p * 0.041 + uDrift * 0.041 ).r;
-  float b = texture2D( uNoise, p * 0.13 + uDrift * 0.145 + 0.37 ).r;
+/** "lod" is the level of the noise texture for a scale of 1: with it the loop below can stop early. */
+float cloudShape( vec2 p, float lod ) {
+  float a = textureLod( uNoise, p * 0.041 + uDrift * 0.041, lod - 4.6 ).r;
+  float b = textureLod( uNoise, p * 0.13 + uDrift * 0.145 + 0.37, lod - 2.94 ).r;
   float f = a * 0.64 + b * 0.36;
   #if CLOUD_STEPS > 1
-    f += ( texture2D( uNoise, p * 0.43 + uDrift * 0.5 ).r - 0.5 ) * 0.2;
+    f += ( textureLod( uNoise, p * 0.43 + uDrift * 0.5, lod - 1.22 ).r - 0.5 ) * 0.17;
   #endif
   return f;
 }
@@ -153,22 +160,25 @@ vec4 clouds( vec3 d ) {
   float y = d.y;
   if ( y < 0.012 ) return vec4( 0.0 );
   vec2 flat2 = d.xz / ( y + 0.075 ) * 2.1;
+  float lod = 0.5 * log2( max( dot( dFdx( flat2 ), dFdx( flat2 ) ), dot( dFdy( flat2 ), dFdy( flat2 ) ) ) ) + 8.0;
   float edge = mix( 0.7, 0.14, pow( uCover, 0.72 ) );
-  float soft = mix( 0.1, 0.3, uCover );
+  float soft = mix( 0.16, 0.34, uCover );
   vec2 sunWay = normalize( skySun.xz + 1e-4 ) * ( 0.16 + 0.5 * clamp( 1.0 - abs( skySun.y ) * 2.5, 0.0, 1.0 ) );
-  float towards = pow( 0.5 + 0.5 * dot( normalize( d.xz ), normalize( skySun.xz + 1e-4 ) ), 2.0 );
+  float towards = 0.5 + 0.5 * dot( normalize( d.xz ), normalize( skySun.xz + 1e-4 ) );
+  towards *= towards;
   float under = skyTwilight * smoothstep( - 0.17, - 0.02, skySun.y ) * ( 0.35 + 0.65 * towards );
-  float jitter = fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) );
+  // Low clouds show their sides, but not more than a few steps of the noise can follow.
+  vec2 rise = normalize( d.xz + 1e-5 ) * min( length( flat2 ), 3.4 ) * 0.42;
   float through = 1.0;
   vec3 sum = vec3( 0.0 );
   for ( int i = 0; i < CLOUD_STEPS; i ++ ) {
-    float h = CLOUD_STEPS > 1 ? ( float( i ) + jitter ) / float( CLOUD_STEPS ) : 0.35;
-    vec2 p = flat2 * ( 1.0 + h * 0.42 );
-    float n = cloudShape( p );
+    float h = CLOUD_STEPS > 1 ? float( i ) / float( CLOUD_STEPS - 1 ) : 0.35;
+    vec2 p = flat2 + rise * h;
+    float n = cloudShape( p, lod );
     // The higher the step, the denser the noise must be: this makes the round tops.
     float body = smoothstep( 0.0, soft, n - edge - h * h * 0.17 );
     if ( body < 0.004 ) continue;
-    float ahead = cloudShape( p + sunWay );
+    float ahead = cloudShape( p + sunWay, lod );
     float lit = clamp( 0.3 + 0.62 * h + ( n - ahead ) * 3.0 - ( n - edge ) * 0.35 * ( 1.0 - h ), 0.0, 1.0 );
     vec3 c = mix( uCloudShade, uCloudLit, lit );
     // A low sun paints the base of the clouds.
@@ -176,6 +186,7 @@ vec4 clouds( vec3 d ) {
     float a = CLOUD_STEPS > 1 ? 1.0 - exp( - body * 8.5 / float( CLOUD_STEPS ) ) : body;
     sum += through * a * c;
     through *= 1.0 - a;
+    if ( through < 0.03 ) break;
   }
   float body = 1.0 - through;
   vec3 c = sum / max( body, 1e-3 );
@@ -206,34 +217,56 @@ void main() {
   vec4 k = clouds( d );
   // The haze at the horizon also hides the clouds.
   c = mix( c, mix( skyGradient( d ), k.rgb, smoothstep( 0.0, 0.16, d.y ) * 0.9 + 0.1 ), k.a );
+  // Thick fog hides the sky too, most of all low down.
+  if ( uMist > 0.001 ) c = mix( c, skyGradient( normalize( vec3( d.x, 1e-3, d.z ) ) ), 1.0 - exp( - uMist / max( d.y + 0.03, 0.03 ) ) );
   // Fine grain against visible colour steps.
   c += ( texture2D( uNoise, gl_FragCoord.xy / 256.0 ).b - 0.5 ) / 160.0;
   gl_FragColor = vec4( c, 1.0 );
 }
 `;
 
+/** Compiles the shaders of an object without a stop of the game. */
+export type Compile = (object: Object3D) => Promise<unknown>;
+
+const cloudSteps = (detail: number) => (detail >= 2 ? 7 : detail === 1 ? 4 : 1);
+
 export class Sky {
   readonly mesh: Mesh;
-  private readonly material: ShaderMaterial;
+  private material: ShaderMaterial;
+  private detail: number;
   private readonly drift = { x: 0, y: 0 };
   private readonly uniforms;
 
-  constructor() {
+  constructor(detail: number) {
     this.uniforms = {
       ...skyUniforms, uNoise: shared.uNoise, uTime: shared.uTime,
       uMoon: { value: new Vector3() }, uMoonGlow: { value: 0 }, uStars: { value: 0 }, uSkyTurn: { value: new Matrix3() }, uCover: { value: 0 },
-      uDrift: { value: this.drift }, uCloudLit: { value: atmosphere.cloudLit }, uCloudShade: { value: atmosphere.cloudShade }, uFlash: { value: 0 }, uScale: pointScale,
+      uDrift: { value: this.drift }, uCloudLit: { value: atmosphere.cloudLit }, uCloudShade: { value: atmosphere.cloudShade }, uFlash: { value: 0 }, uMist: { value: 0 }, uScale: pointScale,
     };
-    const material = new ShaderMaterial({ uniforms: this.uniforms, vertexShader: vertex, fragmentShader: fragment, side: BackSide, depthWrite: false, toneMapped: false, fog: false, defines: { CLOUD_STEPS: 5 } });
-    this.material = material;
-    this.mesh = new Mesh(new SphereGeometry(1, 48, 24), material);
+    this.detail = detail;
+    this.material = this.create(detail);
+    this.mesh = new Mesh(new SphereGeometry(1, 48, 24), this.material);
     this.mesh.frustumCulled = false;
     // After all solid things: only the visible part of the sky costs time.
     this.mesh.renderOrder = 900;
     this.mesh.name = 'sky';
   }
 
-  update(env: EnvironmentState, seconds: number, detail: number, _camera: Camera): void {
+  private create(detail: number): ShaderMaterial {
+    return new ShaderMaterial({ uniforms: this.uniforms, vertexShader: vertex, fragmentShader: fragment, side: BackSide, depthWrite: false, toneMapped: false, fog: false, defines: { CLOUD_STEPS: cloudSteps(detail) } });
+  }
+
+  /** The new shader is compiled beside the running game and takes over when it is ready. */
+  private async change(detail: number, compile: Compile): Promise<void> {
+    this.detail = detail;
+    const next = this.create(detail);
+    await compile(new Mesh(this.mesh.geometry, next));
+    const old = this.detail === detail ? this.material : next;
+    if (old !== next) this.mesh.material = this.material = next;
+    old.dispose();
+  }
+
+  update(env: EnvironmentState, seconds: number, detail: number, camera: Camera, compile: Compile): void {
     const u = this.uniforms;
     skyUniforms.skySun.value.copy(env.sunDir);
     const e = env.sunElevation;
@@ -243,11 +276,8 @@ export class Sky {
     u.uStars.value = smooth(-6, -14, e) * (1 - smooth(0.6, 1, env.cloudCover)) * smooth(1500, 8000, env.visibilityM);
     u.uCover.value = env.cloudCover;
     u.uFlash.value = atmosphere.flash;
-    const steps = detail >= 2 ? 5 : detail === 1 ? 3 : 1;
-    if (this.material.defines.CLOUD_STEPS !== steps) {
-      this.material.defines.CLOUD_STEPS = steps;
-      this.material.needsUpdate = true;
-    }
+    u.uMist.value = atmosphere.density * atmosphere.hazeHeight * Math.exp(-Math.max(0, camera.position.y) / atmosphere.hazeHeight) * smooth(5000, 1200, env.visibilityM);
+    if (detail !== this.detail) void this.change(detail, compile);
     this.drift.x = (this.drift.x - env.wind.x * seconds * 0.0035) % 1000;
     this.drift.y = (this.drift.y - env.wind.z * seconds * 0.0035) % 1000;
     // The stars turn around the pole star once per day.

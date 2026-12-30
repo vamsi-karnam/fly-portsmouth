@@ -57,7 +57,7 @@ export function leafPicture(): CanvasTexture {
   c.rect(SIZE + 1, 1, SIZE - 2, SIZE - 2);
   c.clip();
   c.lineCap = 'round';
-  for (let i = 0; i < 3; i++) twig(SIZE * 1.5 + (i - 1) * 26, SIZE - 8, -Math.PI / 2 + (i - 1) * 0.42, 150, 5.5, 3);
+  for (let i = 0; i < 3; i++) twig(SIZE * 1.5 + (i - 1) * 26, SIZE - 8, -Math.PI / 2 + (i - 1) * 0.42, 150, 4.2, 3);
   c.fillStyle = grey(150);
   c.fillRect(SIZE + 2, SIZE - 14, 12, 12);
   c.restore();

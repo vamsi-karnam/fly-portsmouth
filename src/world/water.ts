@@ -7,7 +7,7 @@ import type { EnvironmentState } from '../core/contracts';
 import { atmosphere, fogForShaders, shared } from './atmosphere';
 import type { LakeMesh } from './build/lakes';
 import { SEA_MASK_GLSL, type SeaMask } from './materials';
-import { SKY_GLSL, skyUniforms } from './render/sky';
+import { SKY_GLSL, skyUniforms, type Compile } from './render/sky';
 
 /** Heading in degrees, length in metres. */
 const WAVES: readonly [heading: number, length: number][] = [
@@ -45,11 +45,6 @@ float waveY( vec2 p ) {
   float y = 0.0;
   for ( int i = 0; i < ${N}; i ++ ) y += uWaves[ i ].w * sin( dot( uWaves[ i ].xy, p ) - uWaves[ i ].z * uTime );
   return y;
-}
-vec2 waveSlope( vec2 p ) {
-  vec2 s = vec2( 0.0 );
-  for ( int i = 0; i < ${N}; i ++ ) s += uWaves[ i ].w * uWaves[ i ].xy * cos( dot( uWaves[ i ].xy, p ) - uWaves[ i ].z * uTime );
-  return s;
 }
 `;
 
@@ -93,6 +88,17 @@ uniform vec3 uCloudLit;
 uniform float uCover;
 uniform float uRough;
 ${WAVE_GLSL}
+/** A wave that is shorter than some pixels fades out. Without this the regular waves draw rays towards the horizon. */
+vec2 waveSlope( vec2 p ) {
+  vec2 px = dFdx( p ), py = dFdy( p );
+  vec2 s = vec2( 0.0 );
+  for ( int i = 0; i < ${N}; i ++ ) {
+    vec2 k = uWaves[ i ].xy;
+    float turn = abs( dot( k, px ) ) + abs( dot( k, py ) );
+    s += uWaves[ i ].w * k * cos( dot( k, p ) - uWaves[ i ].z * uTime ) * smoothstep( 2.2, 0.5, turn );
+  }
+  return s;
+}
 ${SKY_GLSL}
 #ifndef LAKE
 ${SEA_MASK_GLSL}
@@ -118,6 +124,10 @@ void main() {
     float coast = inside ? mask.x : - 64.0;
     float depth = inside ? uTide - mask.y : 9.0;
     if ( coast > 4.0 ) discard;
+    // Land above the tide hides the sea. Where the sea shows all the same, the ground is cut away in front of a quay,
+    // so the water there is deep.
+    float quay = smoothstep( - 0.05, - 0.3, depth );
+    depth = mix( depth, 3.0, quay );
     float calm = clamp( depth / 3.0, 0.12, 1.0 );
   #endif
 
@@ -204,9 +214,15 @@ void main() {
     float lace = texture2D( uNoise, p * 0.19 + drift * uTime * 0.05 ).a;
     float lace2 = texture2D( uNoise, p * 0.053 - drift * uTime * 0.02 ).r;
     float run = sin( coast * 0.55 + uTime * 0.75 + lace2 * 7.0 ) * 0.5 + 0.5;
+    // At a wall the bed falls away at once; on a beach the water stays shallow for many metres.
+    // The step for the slope is long, because the mask has only 8 bits: closer points would show its steps as rings.
+    float fall = length( vec2( seaMask( p + vec2( 6.0, 0.0 ) ).y, seaMask( p + vec2( 0.0, 6.0 ) ).y ) - mask.y ) / 6.0;
+    float wall = max( smoothstep( 0.16, 0.34, depth / max( - coast, 0.4 ) ), smoothstep( 0.2, 0.36, fall ) );
     float beach = smoothstep( 0.75, 0.02, depth ) * ( 0.35 + 0.65 * run ) + smoothstep( 2.6, 0.2, depth ) * pow( run, 9.0 ) * 0.8;
-    float edge = step( - 1.2, coast ) * step( 1.4, depth ) * 0.4;
-    float foam = max( beach, edge ) * smoothstep( 0.62, 0.25, lace * ( 0.75 + 0.5 * lace2 ) );
+    // A flat bay is shallow everywhere, but the waves break only near its shore.
+    beach *= 0.12 + 0.88 * smoothstep( - 34.0, - 9.0, coast );
+    float edge = smoothstep( - 1.6, - 0.6, coast ) * 0.3;
+    float foam = mix( beach, edge, wall ) * smoothstep( 0.62, 0.25, lace * ( 0.75 + 0.5 * lace2 ) );
     float force = smoothstep( 6.5, 17.0, length( uWind.xz ) );
     #if WATER_DETAIL > 0
       foam += smoothstep( 0.86 - force * 0.3, 0.95, n1.x * 0.6 + texture2D( uNoise, p * vec2( 0.021, 0.047 ) - drift * uTime * 0.06 ).g * 0.55 ) * force * smoothstep( 0.5, 0.2, lace ) * calm;
@@ -215,7 +231,8 @@ void main() {
     c = mix( c, uFoam, clamp( foam, 0.0, 0.92 ) );
     // Clear at the very edge, so the wet sand shows through.
     alpha = clamp( max( 1.0 - exp( - max( depth, 0.0 ) * 2.4 ), foam ), 0.0, 1.0 );
-    alpha = max( alpha, step( coast, - 0.2 ) * step( 1.2, depth ) );
+    alpha = max( alpha, wall );
+    alpha = max( alpha, quay );
   #endif
   gl_FragColor = vec4( c, alpha );
   #include <fog_fragment>
@@ -227,23 +244,27 @@ const mix3 = (out: Vector3, a: Vector3, b: Vector3, t: number) => out.lerpVector
 export class Water {
   readonly group = new Group();
   readonly sea: Mesh<BufferGeometry, ShaderMaterial>;
-  private lakeMesh: Mesh<BufferGeometry, ShaderMaterial> | null = null;
+  private readonly lakes: Mesh<BufferGeometry, ShaderMaterial>;
   private readonly uniforms;
-  private detail = -1;
   private readonly light = new Vector3();
 
-  constructor(mask: SeaMask, tide: { value: number }) {
+  constructor(mask: SeaMask, tide: { value: number }, private detail: number) {
     this.uniforms = {
       ...skyUniforms, ...mask, ...fogForShaders, fogColor: { value: new Color() }, fogNear: { value: 1 }, fogFar: { value: 1e5 },
       uNoise: shared.uNoise, uTime: shared.uTime, uRain: shared.uRain, uWind: shared.uWind, uLamps: shared.uLamps, uKeyDir: shared.uKeyDir, uTide: tide,
       uWaves: { value: packed }, uBody: { value: new Vector3() }, uShallow: { value: new Vector3() }, uFoam: { value: new Vector3() }, uGlint: { value: new Vector3() },
       uCloudLit: { value: atmosphere.cloudLit }, uCover: { value: 0 }, uRough: { value: 0.2 }, tPicture: { value: null as Texture | null }, uPicture: { value: new Vector4(0, 0, 1, 1) },
     };
-    this.sea = new Mesh(new BufferGeometry(), this.material(false, 1));
+    // Both meshes exist from the start with their final shaders, so these are compiled together with the others.
+    this.sea = new Mesh(seaGrid(detail), this.material(false, detail));
+    this.lakes = new Mesh(new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(9), 3)), this.material(true, detail));
+    this.lakes.renderOrder = -6;
+    this.lakes.name = 'lakes';
+    this.lakes.visible = false;
     this.sea.frustumCulled = false;
     this.sea.renderOrder = -5;
     this.sea.name = 'sea';
-    this.group.add(this.sea);
+    this.group.add(this.sea, this.lakes);
   }
 
   private material(lake: boolean, detail: number): ShaderMaterial {
@@ -265,24 +286,31 @@ export class Water {
     g.setAttribute('position', new BufferAttribute(lakes.position, 3));
     g.setIndex(new BufferAttribute(lakes.index, 1));
     g.computeBoundingSphere();
-    this.lakeMesh = new Mesh(g, this.material(true, Math.max(0, this.detail)));
-    this.lakeMesh.renderOrder = -6;
-    this.lakeMesh.name = 'lakes';
-    this.group.add(this.lakeMesh);
+    this.lakes.geometry.dispose();
+    this.lakes.geometry = g;
+    this.lakes.visible = true;
   }
 
-  update(env: EnvironmentState, eye: Vector3, detail: number): void {
-    if (detail !== this.detail) {
-      this.detail = detail;
-      this.sea.geometry.dispose();
-      this.sea.geometry = seaGrid(detail);
-      this.sea.material.dispose();
-      this.sea.material = this.material(false, detail);
-      if (this.lakeMesh) {
-        this.lakeMesh.material.dispose();
-        this.lakeMesh.material = this.material(true, detail);
-      }
+  /** The new shaders are compiled beside the running game and take over when they are ready. */
+  private async change(detail: number, compile: Compile): Promise<void> {
+    this.detail = detail;
+    const sea = this.material(false, detail), lake = this.material(true, detail);
+    await compile(new Group().add(new Mesh(this.sea.geometry, sea), new Mesh(this.lakes.geometry, lake)));
+    if (this.detail !== detail) {
+      sea.dispose();
+      lake.dispose();
+      return;
     }
+    this.sea.geometry.dispose();
+    this.sea.geometry = seaGrid(detail);
+    this.sea.material.dispose();
+    this.sea.material = sea;
+    this.lakes.material.dispose();
+    this.lakes.material = lake;
+  }
+
+  update(env: EnvironmentState, eye: Vector3, detail: number, compile: Compile): void {
+    if (detail !== this.detail) void this.change(detail, compile);
     const step = 3;
     this.sea.position.set(Math.round(eye.x / step) * step, env.tide, Math.round(eye.z / step) * step);
 

@@ -1,8 +1,12 @@
 /** Land outside the city map: hills and coast from the coarse height grid, with soft colours for the haze. */
-import { BufferAttribute, BufferGeometry, Group, Mesh } from 'three';
+import { BufferAttribute, BufferGeometry, Group, Mesh, type Points } from 'three';
 import { CHUNK_SIZE, type TerrainData } from '../core/city';
+import { Rng } from '../core/rng';
+import { shared } from './atmosphere';
 import { chunkRange } from './build/ground';
 import { outerLandMaterial } from './materials';
+import { LAMP_STRIDE } from './build/prepare';
+import { lampGlow } from './render/glow';
 
 const STEP = 200;
 
@@ -62,5 +66,32 @@ export function outerLand(terrain: TerrainData): Group {
       group.add(mesh);
     }
   }
+  group.add(townLights(terrain, inside));
   return group;
 }
+
+/** Street lamps of the towns across the water, where the shader of the land paints a town. */
+function townLights(terrain: TerrainData, inside: (x: number, z: number) => boolean): Points {
+  const f = terrain.far;
+  const rng = new Rng(2207);
+  const { data, width } = shared.uNoise.value!.image as { data: Uint8Array; width: number };
+  const lamps: number[] = [];
+  for (let k = 0; k < 16_000 && lamps.length < 4200 * LAMP_STRIDE; k++) {
+    const i = rng.next() * (f.nx - 1), j = rng.next() * (f.nz - 1);
+    const x = f.x0 + i * f.step, z = f.z0 + j * f.step;
+    const h = f.h[Math.round(j) * f.nx + Math.round(i)]!;
+    if (h < 1 || h > 50 || inside(x, z)) continue;
+    const u = Math.floor(wrap(x * 0.00041 + 0.2) * width), v = Math.floor(wrap(z * 0.00041 + 0.2) * width);
+    if (data[(v * width + u) * 4]! / 255 < 0.53) continue;
+    const at = lamps.length;
+    for (let s = 0; s < LAMP_STRIDE; s++) lamps.push(0);
+    lamps[at] = x;
+    lamps[at + 1] = h + 2;
+    lamps[at + 2] = z;
+    lamps[at + 3] = 7;
+  }
+  const count = lamps.length / LAMP_STRIDE;
+  return lampGlow({ count, data: new Float32Array(lamps), kind: new Uint8Array(count) });
+}
+
+const wrap = (t: number) => t - Math.floor(t);

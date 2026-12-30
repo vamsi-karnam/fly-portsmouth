@@ -5,11 +5,11 @@
  * For other systems: "solidMaterial()" draws plain coloured geometry that glows at night where the alpha of the
  * colour attribute is above 0 (attributes: position, normal, tint = RGB sRGB + glow, all as bytes except position).
  * "facadeMaterial()" draws walls and roofs from the attributes that FacadeBuffer in build/facade-buffer.ts writes:
- * fill a FacadeBuffer with look(), size() and vertex(), then use facadeGeometry() from render/meshes.ts.
+ * fill a FacadeBuffer with look(), size() and vertex(), then use facadeParts() from render/meshes.ts.
  * Create each material once and share it.
  */
 import { DoubleSide, FrontSide, MeshLambertMaterial, type Material, type Texture, Vector3, type Vector4, type WebGLProgramParametersWithUniforms } from 'three';
-import { shared } from './atmosphere';
+import { LAMP_MAP_GLSL, shared } from './atmosphere';
 import { FIELD_RANGE } from './build/ground';
 import { MARK } from './build/markings';
 import { COMMON_GLSL, FACADE_GLSL } from './render/facade-glsl';
@@ -52,7 +52,7 @@ function patch(material: MeshLambertMaterial, p: Patch): MeshLambertMaterial {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${COMMON_GLSL}\n${p.fragmentHead}`)
       .replace('#include <color_fragment>', p.colour)
-      .replace('#include <emissivemap_fragment>', p.light);
+      .replace('#include <emissivemap_fragment>', `${p.light}\n totalEmissiveRadiance += diffuseColor.rgb * towerLight( vWorld, normal );`);
   };
   material.customProgramCacheKey = () => p.key;
   return material;
@@ -80,11 +80,11 @@ export function solidMaterial(): MeshLambertMaterial {
     key: 'fp-solid',
     vertexHead: 'attribute vec4 tint; varying vec4 vTint; varying vec3 vWorld;',
     vertex: 'vTint = vec4( pow( tint.rgb, vec3( 2.2 ) ), tint.a ); vWorld = world.xyz;',
-    fragmentHead: 'varying vec4 vTint; varying vec3 vWorld;',
+    fragmentHead: `varying vec4 vTint; varying vec3 vWorld; ${LAMP_MAP_GLSL}`,
     colour: /* glsl */ `
       diffuseColor.rgb = vTint.rgb * ( 0.86 + 0.2 * texture2D( uNoise, ( vWorld.xz + vWorld.y ) * 0.21 ).g + 0.06 * texture2D( uNoise, vWorld.xy * 1.7 + vWorld.z ).r );
       diffuseColor.rgb *= 1.0 - 0.2 * uWet;`,
-    light: 'totalEmissiveRadiance += vTint.rgb * vTint.a * uLamps * vec3( 1.0, 0.86, 0.62 ) * 3.2 + vTint.rgb * ( 1.0 - uDaylight ) * uLamps * LAMP_LIGHT * 0.16;',
+    light: 'totalEmissiveRadiance += vTint.rgb * vTint.a * uLamps * vec3( 1.0, 0.86, 0.62 ) * 3.2 + vTint.rgb * uLamps * LAMP_LIGHT * ( 0.05 + 0.6 * lampAt( vWorld.xz ) );',
   });
 }
 
@@ -144,7 +144,7 @@ float puddles( vec2 p ) { return smoothstep( 0.52, 0.66, texture2D( uNoise, p * 
 float ripples( vec2 p ) {
   float sum = 0.0;
   for ( int i = 0; i < 2; i ++ ) {
-    vec2 q = p * ( i == 0 ? 2.1 : 3.3 ) + float( i ) * 17.3;
+    vec2 q = p * ( i == 0 ? 4.7 : 7.1 ) + float( i ) * 17.3;
     vec2 cell = floor( q );
     float h = hash21( cell );
     float t = fract( uTime * ( 0.9 + h * 0.5 ) + h * 7.0 );
@@ -155,7 +155,7 @@ float ripples( vec2 p ) {
   return sum;
 }
 
-void ground( inout Ground g, vec3 paint, float natural, float road, float path, float shade, float lamp, vec2 p, float w ) {
+void ground( inout Ground g, vec2 uvG, vec3 paint, float natural, float road, float path, float shade, float lamp, vec2 p, float w ) {
   float n1 = texture2D( uNoise, p * 0.0071 ).r;
   float n2 = texture2D( uNoise, p * 0.043 ).r;
   float n3 = texture2D( uNoise, p * 0.31 ).g;
@@ -169,7 +169,14 @@ void ground( inout Ground g, vec3 paint, float natural, float road, float path, 
   // Open ground: patches at several scales, blades of grass close to the eye.
   float mottle = 0.74 + 0.3 * n1 + 0.26 * n2;
   c *= mix( 1.0, mottle, 0.35 + 0.65 * soft );
-  c *= 1.0 + ( n3 - 0.5 ) * 0.36 * ( 1.0 - smoothstep( 0.3, 2.5, w ) );
+  c *= 1.0 + ( n3 - 0.5 ) * mix( 0.1, 0.36, soft ) * ( 1.0 - smoothstep( 0.3, 2.5, w ) );
+  if ( soft < 0.5 ) {
+    // Squares, yards and quays: small slabs with weak joints, because the direction of the place is not known here.
+    vec2 q = vec2( p.x * 0.94 + p.y * 0.34, p.y * 0.94 - p.x * 0.34 ) / 0.6;
+    vec2 f = fract( q );
+    float joint = 1.0 - rect( f, vec2( 0.012 ), vec2( 0.988 ), vec2( max( w, 1e-3 ) / 0.6 ) );
+    c *= 1.0 + ( ( hash21( floor( q ) ) - 0.5 ) * 0.08 - joint * 0.16 ) * ( 1.0 - 2.0 * soft ) * ( 1.0 - smoothstep( 0.04, 0.2, w ) );
+  }
   vec3 winter = vec3( dot( c, vec3( 0.42, 0.5, 0.08 ) ) ) * vec3( 1.12, 1.02, 0.52 );
   c = mix( c, winter, green * uSeason * ( 0.34 + 0.4 * n2 ) );
   c = mix( c, vec3( 0.19, 0.15, 0.095 ), green * smoothstep( 0.68, 0.92, n2 * 0.6 + n3 * 0.45 ) * ( 0.25 + 0.4 * uSeason ) );
@@ -201,9 +208,26 @@ void ground( inout Ground g, vec3 paint, float natural, float road, float path, 
   if ( paved > 0.0 ) {
     vec3 slab = mix( vec3( 0.29, 0.275, 0.25 ), vec3( 0.2, 0.198, 0.195 ), smoothstep( 0.4, 0.6, n1 ) );
     slab *= 0.84 + 0.3 * n2;
-    float joint = span( fract( ( path + 4.0 ) / 0.6 ) * 0.6, 0.0, 0.018, fp ) + span( fract( ( p.x + p.y ) / 0.85 ) * 0.85, 0.0, 0.018, max( w, 1e-3 ) );
-    slab *= 1.0 + ( 0.3 * hash21( floor( vec2( ( path + 4.0 ) / 0.6, ( p.x + p.y ) / 0.85 ) ) ) - 0.15 ) * fine;
-    slab *= 1.0 - 0.35 * min( joint, 1.0 ) * fine;
+    if ( fine > 0.0 ) {
+      // The joints run along and across the kerb. The direction comes from the distance field in steps of 7.5 degrees,
+      // because a small error would move the pattern by metres. Between two steps both patterns fade over.
+      vec2 e = vec2( 0.8 * uFrame.z, 0.0 );
+      vec2 away = vec2( textureLod( tField, uvG + e.xy, 0.0 ).g - textureLod( tField, uvG - e.xy, 0.0 ).g, textureLod( tField, uvG + e.yx, 0.0 ).g - textureLod( tField, uvG - e.yx, 0.0 ).g );
+      // In the middle of a wide footway both kerbs are equally near, so the field has no direction and its level lines
+      // close to rings. No joints there: it reads as the plain drainage channel of a pedestrian street.
+      float sure = smoothstep( 0.6, 0.9, length( away ) * ${(FIELD_RANGE * 2 / 1.6).toFixed(1)} );
+      float turn = ( atan( away.y, away.x + 1e-5 ) / 3.14159265 + 1.0 ) * 24.0;
+      float first = floor( turn );
+      vec2 angle = mod( vec2( first, first + 1.0 ), 24.0 ) * 0.1308997;
+      vec2 along = cos( angle ) * p.y - sin( angle ) * p.x;
+      float row = floor( ( path + 4.0 ) / 0.6 );
+      vec2 s = along / 0.9 + 0.5 * mod( row, 2.0 );
+      vec2 across = vec2( span( fract( s.x ) * 0.9, 0.0, 0.014, max( w, 1e-3 ) ), span( fract( s.y ) * 0.9, 0.0, 0.014, max( w, 1e-3 ) ) );
+      vec2 tone = vec2( hash21( vec2( row, floor( s.x ) ) ), hash21( vec2( row, floor( s.y ) ) ) ) * 0.2 - 0.1 - across * 0.3;
+      float joint = span( fract( ( path + 4.0 ) / 0.6 ) * 0.6, 0.0, 0.014, fp );
+      // Some pavements are asphalt, without slabs.
+      slab *= 1.0 + ( mix( tone.x, tone.y, smoothstep( 0.3, 0.7, turn - first ) ) - 0.3 * joint ) * fine * sure * ( 1.0 - 0.9 * smoothstep( 0.45, 0.55, n1 ) );
+    }
     slab *= 1.0 + ( texture2D( uNoise, p * 1.9 ).b - 0.5 ) * 0.16 * fine;
     c = mix( c, slab, paved );
   }
@@ -213,12 +237,12 @@ void ground( inout Ground g, vec3 paint, float natural, float road, float path, 
   if ( road < 0.3 + fr ) {
     vec3 tar = vec3( 0.098, 0.099, 0.103 ) * ( 0.76 + 0.34 * n1 + 0.22 * n2 );
     // Repairs, tyre marks and the clean strip where the wheels run.
-    float repair = step( 0.8, hash21( floor( p / vec2( 3.7, 5.3 ) ) ) ) * smoothstep( 0.45, 0.55, n2 );
-    tar *= 1.0 - 0.17 * repair * ( 1.0 - smoothstep( 0.1, 1.2, w ) );
+    float repair = step( 0.9, hash21( floor( p / vec2( 2.3, 3.1 ) ) ) ) * smoothstep( 0.45, 0.55, n2 );
+    tar *= 1.0 - 0.09 * repair * ( 1.0 - smoothstep( 0.1, 1.2, w ) );
     tar *= 1.0 + 0.13 * smoothstep( 0.7, 0.2, abs( - road - 1.25 ) );
     tar *= 1.0 + ( texture2D( uNoise, p * 2.3 ).b - 0.5 ) * 0.5 * fine;
-    float crack = smoothstep( 0.035, 0.0, abs( texture2D( uNoise, p * 0.12 ).g - 0.5 ) ) * smoothstep( 0.55, 0.7, n2 );
-    tar *= 1.0 - 0.35 * crack * fine;
+    float crack = smoothstep( 0.012, 0.0, abs( texture2D( uNoise, p * 0.083 ).g - 0.5 ) ) * smoothstep( 0.66, 0.8, n2 ) * smoothstep( 0.45, 0.6, n3 );
+    tar *= 1.0 - 0.2 * crack * fine;
     c = mix( c, tar, lane );
     c = mix( c, c * 0.62, span( road, - 0.16, 0.0, fr ) * 0.7 * step( path, 3.9 ) );
     // Kerb stone, with a lit top edge and a dark face to the road.
@@ -227,19 +251,21 @@ void ground( inout Ground g, vec3 paint, float natural, float road, float path, 
     c *= 1.0 - 0.45 * span( road, 0.0, 0.035, fr ) * paved;
   }
   float hard = clamp( lane + paved + ( 1.0 - soft ), 0.0, 1.0 );
+  // The class below a road can be grass, but its blades do not come through the asphalt.
+  g.bump *= 1.0 - clamp( lane + paved, 0.0, 1.0 );
   c *= shade;
   // Rain makes everything darker, and hard ground shines.
   c *= mix( 1.0, mix( 0.8, 0.58, hard ), uWet );
   float pool = puddles( p ) * uWet * hard;
   g.gloss = max( g.gloss, uWet * hard * 0.42 + pool * 0.55 );
-  if ( uRain > 0.02 && w < 0.05 ) g.light += vec3( 0.1, 0.11, 0.12 ) * ripples( p ) * ( 0.3 + pool ) * hard * min( uRain * 0.4, 1.0 ) * ( 0.15 + uDaylight ) * ( 1.0 - smoothstep( 0.02, 0.05, w ) );
+  if ( uRain > 0.02 && w < 0.03 ) g.light += vec3( 0.06, 0.066, 0.072 ) * ripples( p ) * ( 0.3 + pool ) * hard * min( uRain * 0.4, 1.0 ) * ( 0.15 + uDaylight ) * ( 1.0 - smoothstep( 0.01, 0.03, w ) );
   if ( uSnow > 0.0 ) {
     float cover = smoothstep( 0.0, 0.45, uSnow * 1.25 + n2 * 0.4 - 0.4 - lane * 0.55 - damp );
     c = mix( c, vec3( 0.84, 0.87, 0.92 ) * ( 0.9 + 0.1 * n3 ) * ( 0.75 + 0.25 * shade ), cover );
     g.gloss *= 1.0 - cover;
   }
   g.colour = c;
-  g.light += ( c * 1.5 + 0.012 ) * LAMP_LIGHT * lamp * uLamps * ( 1.0 + 0.8 * pool );
+  g.light += ( c * 1.5 + 0.012 ) * LAMP_LIGHT * lamp * uLamps * ( 1.0 + 0.4 * pool );
 }
 
 void shine( inout Ground g, vec3 normalW, float lamp ) {
@@ -277,7 +303,7 @@ export function groundMaterial(paint: Texture, field: Texture, x0: number, z0: n
       vec2 spread = fwidth( vWorld.xz );
       float lampHere = texF.a * 1.5;
       Ground gr = Ground( vec3( 0.0 ), vec3( 0.0 ), 0.0, vec2( 0.0 ) );
-      ground( gr, texP.rgb, clamp( ( texP.a - 0.5 ) * 2.0, 0.0, 1.0 ), ( texF.r - 0.502 ) * ${(FIELD_RANGE * 2).toFixed(1)}, ( texF.g - 0.502 ) * ${(FIELD_RANGE * 2).toFixed(1)}, texF.b, lampHere, vWorld.xz, max( spread.x, spread.y ) );
+      ground( gr, uvG, texP.rgb, clamp( ( texP.a - 0.5 ) * 2.0, 0.0, 1.0 ), ( texF.r - 0.502 ) * ${(FIELD_RANGE * 2).toFixed(1)}, ( texF.g - 0.502 ) * ${(FIELD_RANGE * 2).toFixed(1)}, texF.b, lampHere, vWorld.xz, max( spread.x, spread.y ) );
       diffuseColor.rgb = gr.colour;`,
     light: GROUND_LIGHT,
   });
@@ -326,16 +352,7 @@ export function outerLandMaterial(): MeshLambertMaterial {
       c = mix( c, vec3( dot( c, vec3( 0.42, 0.5, 0.08 ) ) ) * vec3( 1.12, 1.02, 0.62 ), uSeason * 0.4 );
       if ( uSnow > 0.0 ) c = mix( c, vec3( 0.84, 0.87, 0.92 ), uSnow * 0.8 );
       diffuseColor.rgb = c;`,
-    light: /* glsl */ `
-      {
-        // Lights of the towns across the water: sparse points that keep their size on the screen.
-        vec2 cell = vWorld.xz / 70.0;
-        float h = hash21( floor( cell ) );
-        vec2 q = ( fract( cell ) - 0.5 - ( vec2( h, hash11( h * 77.0 ) ) - 0.5 ) * 0.6 ) * 70.0;
-        vec2 fw = max( fwidth( vWorld.xz ), vec2( 0.5 ) );
-        float spot = exp( - dot( q / ( fw * 0.9 + 3.0 ), q / ( fw * 0.9 + 3.0 ) ) );
-        totalEmissiveRadiance += LAMP_LIGHT * spot * town * step( 0.45, h ) * uLamps * 5.0;
-      }`,
+    light: 'totalEmissiveRadiance += c * LAMP_LIGHT * town * uLamps * 0.35;',
   });
 }
 
@@ -343,7 +360,7 @@ export function outerLandMaterial(): MeshLambertMaterial {
 export function markingMaterial(): MeshLambertMaterial {
   const m = (v: number) => v.toFixed(1);
   const is = (v: number) => `( kind > ${m(v)} - 0.5 && kind < ${m(v)} + 0.5 )`;
-  return patch(new MeshLambertMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, side: DoubleSide }), {
+  return patch(new MeshLambertMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, side: DoubleSide, forceSinglePass: true }), {
     key: 'fp-marking',
     vertexHead: 'attribute vec4 aMark; varying vec2 vMark; flat varying vec2 vKind; varying vec3 vWorld;',
     vertex: 'vMark = aMark.xy; vKind = aMark.zw; vWorld = world.xyz;',

@@ -1,9 +1,10 @@
 /** Height, surface and collision queries on the static city. No rendering here. */
 import { Vector3 } from 'three';
-import { GROUND, REGION_SIZE, ROOF, type CityStore, type RegionData } from '../core/city';
-import type { SurfaceHit, WorldQuery } from '../core/contracts';
+import { BUILDING_FLAG, GROUND, REGION_SIZE, ROOF, type CityStore, type RegionData } from '../core/city';
+import type { SurfaceHit, SurfaceKind, WorldQuery } from '../core/contracts';
 import { bilinear as smoothAt, inGrid, triangleHeight, type HeightGrid } from './build/heights';
 import { insideRing as insideFlat, ringOf } from './build/polygon';
+import { LAMP_STRIDE, type LampList } from './build/prepare';
 import type { Grid } from './build/raster';
 import { leanOf, roofHeight, roofParts, type RoofPart } from './build/roofs';
 import { deckHalf } from './build/structures';
@@ -47,9 +48,26 @@ export interface Solid {
   /** Closed outline, game frame. */
   xs: ArrayLike<number>;
   zs: ArrayLike<number>;
-  bottom: number;
-  top: number;
+  readonly bottom: number;
+  readonly top: number;
   label?: string;
+  /** Kind for surface(). Default: "roof". */
+  kind?: SurfaceKind;
+}
+
+/** A flat place on a street lamp where a bird can sit. */
+interface Seat {
+  x: number; y: number; z: number;
+  radius: number;
+}
+
+interface Lamp {
+  x: number; z: number;
+  /** Height of the light. */
+  y: number;
+  seats: Seat[];
+  /** Lamps inside a building are not drawn. Checked at the first query. */
+  drawn: boolean | null;
 }
 
 const insideRing = (xs: ArrayLike<number>, zs: ArrayLike<number>, from: number, to: number, x: number, z: number): boolean => {
@@ -70,6 +88,7 @@ export class CityQuery implements WorldQuery {
   private readonly solids = new Map<number, Solid[]>();
   private readonly decks = new Map<number, DeckPart[]>();
   private readonly lakes: Lake[] = [];
+  private readonly lamps = new Map<number, Lamp[]>();
   private model: GroundModel | null = null;
   private readonly hit: SurfaceHit = { y: 0, kind: 'ground' };
   /** Sea level now, set by the world system each frame. */
@@ -148,6 +167,8 @@ export class CityQuery implements WorldQuery {
   addRegion(region: RegionData): void {
     const { start, xs, zs } = region.rings;
     for (let index = 0; index < region.count; index++) {
+      // The hand-made models bring their own solids.
+      if (region.flags[index]! & BUILDING_FLAG.landmark) continue;
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
       for (let k = start[index]!; k < start[index + 1]!; k++) {
         x0 = Math.min(x0, xs[k]!); x1 = Math.max(x1, xs[k]!);
@@ -164,6 +185,75 @@ export class CityQuery implements WorldQuery {
       z0 = Math.min(z0, solid.zs[k]!); z1 = Math.max(z1, solid.zs[k]!);
     }
     this.spread(this.solids, x0 - 1, x1 + 1, z0 - 1, z1 + 1, solid);
+  }
+
+  /** Street lamps, for perches and for the light that they throw on the bird. */
+  protected useLamps(list: LampList): void {
+    for (let i = 0; i < list.count; i++) {
+      const q = i * LAMP_STRIDE;
+      const x = list.data[q]!, z = list.data[q + 2]!, y = list.data[q + 1]! + list.data[q + 3]!, yaw = list.data[q + 4]!;
+      const kind = list.kind[i]!;
+      const reach = kind === 1 ? 1.7 : kind === 0 ? 0.95 : 0;
+      const sin = Math.sin(yaw), cos = Math.cos(yaw);
+      // The same shapes as lampPost() in build/props.ts.
+      const seats: Seat[] = kind === 3
+        ? [-0.95, 0.95].map((d) => ({ x: x + sin * d, y: y - 0.1, z: z - cos * d, radius: 0.3 }))
+        : [{ x: x + sin * reach, y: y + (reach ? 0.085 : 0.12), z: z - cos * reach, radius: reach ? 0.34 : 0.26 }];
+      const lamp: Lamp = { x: x + sin * reach, y, z: z - cos * reach, seats, drawn: null };
+      this.spread(this.lamps, lamp.x - 1.4, lamp.x + 1.4, lamp.z - 1.4, lamp.z + 1.4, lamp);
+    }
+  }
+
+  private isDrawn(l: Lamp): boolean {
+    if (l.drawn === null) {
+      l.drawn = !(this.cells.get(cellKey(Math.floor(l.x / CELL), Math.floor(l.z / CELL))) ?? []).some(({ region: { rings }, index }) =>
+        insideRing(rings.xs, rings.zs, rings.start[index]!, rings.start[index + 1]!, l.x, l.z));
+    }
+    return l.drawn;
+  }
+
+  /**
+   * The nearest lamp top within "reach" metres of a point and not above maxY. Writes the seat to "out". A lamp head is
+   * small, so a search with surface() at some points can miss it.
+   */
+  nearestPerch(x: number, z: number, reach: number, maxY: number, out: Vector3): boolean {
+    let best = reach * reach;
+    let found = false;
+    for (let cx = Math.floor((x - reach) / CELL); cx <= Math.floor((x + reach) / CELL); cx++) {
+      for (let cz = Math.floor((z - reach) / CELL); cz <= Math.floor((z + reach) / CELL); cz++) {
+        const list = this.lamps.get(cellKey(cx, cz));
+        if (!list) continue;
+        for (const l of list) {
+          for (const s of l.seats) {
+            const d = (s.x - x) ** 2 + (s.z - z) ** 2;
+            if (d >= best || s.y > maxY || !this.isDrawn(l)) continue;
+            best = d;
+            found = true;
+            out.set(s.x, s.y, s.z);
+          }
+        }
+      }
+    }
+    return found;
+  }
+
+  /** Light of the street lamps at a point in the air, 0 to about 1. Multiply it with shared.uLamps for the time of day. */
+  lampLight(x: number, y: number, z: number): number {
+    let sum = 0;
+    const R = 17;
+    for (let cx = Math.floor((x - R) / CELL); cx <= Math.floor((x + R) / CELL); cx++) {
+      for (let cz = Math.floor((z - R) / CELL); cz <= Math.floor((z + R) / CELL); cz++) {
+        const list = this.lamps.get(cellKey(cx, cz));
+        if (!list) continue;
+        for (const l of list) {
+          // A lamp near a cell border is in two lists. Only the list of its own cell counts.
+          if (Math.floor(l.x / CELL) !== cx || Math.floor(l.z / CELL) !== cz) continue;
+          const d = ((l.x - x) ** 2 + (l.y - y) ** 2 + (l.z - z) ** 2) / (R * R);
+          if (d < 1) sum += (1 - d) ** 2 * (y > l.y ? 0.35 : 1);
+        }
+      }
+    }
+    return Math.min(1.2, sum);
   }
 
   private spread<T>(map: Map<number, T[]>, x0: number, x1: number, z0: number, z1: number, item: T): void {
@@ -279,8 +369,19 @@ export class CityQuery implements WorldQuery {
     for (const s of this.solids.get(key) ?? []) {
       if (s.top <= maxY && s.top > hit.y && insideRing(s.xs, s.zs, 0, s.xs.length, x, z)) {
         hit.y = s.top;
-        hit.kind = 'roof';
+        hit.kind = s.kind ?? 'roof';
         hit.label = s.label;
+      }
+    }
+    const lamps = this.lamps.get(key);
+    if (lamps) {
+      for (const l of lamps) {
+        for (const s of l.seats) {
+          if (s.y > maxY || s.y <= hit.y || (s.x - x) ** 2 + (s.z - z) ** 2 > s.radius * s.radius || !this.isDrawn(l)) continue;
+          hit.y = s.y;
+          hit.kind = 'prop';
+          hit.label = undefined;
+        }
       }
     }
     return hit;

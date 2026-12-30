@@ -6,7 +6,7 @@ import { BUILDING, BUILDING_FLAG, ROOF } from '../../core/city';
 import { ROOF_COLOURS, WALL_COLOURS } from '../../core/palette';
 import { coverHeight, edgeNormal, gableOutline, toneOf } from './buildings';
 import type { Building, RegionIndex } from './city-index';
-import { triangulate } from './polygon';
+import { reversed, signedArea, triangulate, type Ring } from './polygon';
 import { leanOf, makePart, roofPlanes } from './roofs';
 
 export interface FarMesh {
@@ -14,12 +14,14 @@ export interface FarMesh {
   position: Uint16Array;
   colour: Uint8Array;
   index: Uint32Array;
-  /** Six numbers for each chunk with buildings: chunk x, chunk z, first index and index count, and the same for the coarse shapes. */
+  /** BLOCK numbers for each chunk with buildings: chunk x, chunk z, then first index and index count for all shapes, coarse shapes and plain blocks. */
   blocks: Int32Array;
   yMin: number;
   yMax: number;
 }
 
+/** Numbers for each chunk in "blocks". The far land has the same list. */
+export const BLOCK = 8;
 export const FAR_XZ = 0.05;
 export const FAR_Y = 0.02;
 export const FAR_Y0 = -20;
@@ -115,14 +117,19 @@ export function farBuildings(index: RegionIndex, originX: number, originZ: numbe
     const first = triangles.length;
     for (const b of shown) draw(b);
     const second = triangles.length;
-    for (const b of coarse(shown)) draw(b);
-    blocks.push(Math.floor(chunk / 8192) - 4096, (chunk % 8192) - 4096, first, second - first, second, triangles.length - second);
+    const rows = coarse(shown);
+    for (const b of rows) draw(b);
+    const third = triangles.length;
+    for (const b of plain(rows)) draw(b);
+    blocks.push(Math.floor(chunk / 8192) - 4096, (chunk % 8192) - 4096, first, second - first, second, third - second, third, triangles.length - third);
   }
   return {
     position: position.slice(0, count * 4), colour: colour.slice(0, count * 4), index: new Uint32Array(triangles),
     blocks: new Int32Array(blocks), yMin: count ? yMin : 0, yMax: count ? yMax : 0,
   };
 }
+
+const withRing = (b: Building, ring: Ring): Building => ({ ...b, ring, part: makePart(ring, b.roof, b.region.ridge[b.index]!, b.rise, leanOf(b.flags)) });
 
 /** Houses in one block of a row, for the view from more than about 2 km. */
 const ROW = 5;
@@ -136,14 +143,12 @@ export function coarse(list: readonly Building[]): Building[] {
   for (const b of list) {
     if (b.flags & BUILDING_FLAG.wing || (b.area < 32 && b.eaves < 4)) continue;
     const p = b.ring;
-    const q = last?.ring;
+    const q: Ring | undefined = (last as Building | null)?.ring;
     if (
       last && q && length < ROW && p.length === 8 && q.length === 8 && b.roof === last.roof && b.type === last.type && same(b.eaves, last.eaves, 0.3) && same(b.rise, last.rise, 0.3) &&
       same(b.base, last.base, 0.6) && same(p[0]!, q[2]!, 0.15) && same(p[1]!, q[3]!, 0.15) && same(p[6]!, q[4]!, 0.15) && same(p[7]!, q[5]!, 0.15)
     ) {
-      const ring = [q[0]!, q[1]!, p[2]!, p[3]!, p[4]!, p[5]!, q[6]!, q[7]!];
-      last = { ...last, ring, part: makePart(ring, last.roof, last.region.ridge[last.index]!, last.rise, leanOf(last.flags)) };
-      out[out.length - 1] = last;
+      last = out[out.length - 1] = withRing(last, [q[0]!, q[1]!, p[2]!, p[3]!, p[4]!, p[5]!, q[6]!, q[7]!]);
       length++;
       continue;
     }
@@ -152,4 +157,48 @@ export function coarse(list: readonly Building[]): Building[] {
     out.push(b);
   }
   return out;
+}
+
+/** Blocks with flat tops for the view from more than about 3 km, where a roof is less than one pixel high. */
+export function plain(rows: readonly Building[]): Building[] {
+  const out: Building[] = [];
+  let last: Building | null = null;
+  let length = 0;
+  for (const b of rows) {
+    if (b.area < 45 && b.eaves < 7) continue;
+    const p = b.ring;
+    const q: Ring | undefined = (last as Building | null)?.ring;
+    const near = (i: number, k: number) => Math.abs(p[i]! - q![k]!) + Math.abs(p[i + 1]! - q![k + 1]!) < 0.4;
+    if (last && q && length < 2 && p.length === 8 && q.length === 8 && Math.abs(b.eaves - last.eaves) < 2 && near(0, 2) && near(6, 4)) {
+      last = out[out.length - 1] = flat(last, [q[0]!, q[1]!, p[2]!, p[3]!, p[4]!, p[5]!, q[6]!, q[7]!]);
+      length++;
+      continue;
+    }
+    last = flat(b, square(p, b.area), b.rise * 0.5);
+    length = 1;
+    out.push(last);
+  }
+  return out;
+}
+
+const flat = (b: Building, ring: Ring, more = 0): Building => ({ ...b, ring, roof: ROOF.flat, rise: 0, eaves: b.eaves + more, part: makePart(ring, ROOF.flat, 0, 0) });
+
+/** The rectangle around a footprint along its longest wall, when that is a fair picture of it. */
+function square(p: Ring, area: number): Ring {
+  if (p.length === 8) return p;
+  let longest = 0, nx = 1, nz = 0;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+    const dx = p[i]! - p[j]!, dz = p[i + 1]! - p[j + 1]!, l = Math.hypot(dx, dz);
+    if (l > longest) [longest, nx, nz] = [l, dx / l, dz / l];
+  }
+  let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+  for (let i = 0; i < p.length; i += 2) {
+    const u = p[i]! * nx + p[i + 1]! * nz, v = p[i + 1]! * nx - p[i]! * nz;
+    u0 = Math.min(u0, u); u1 = Math.max(u1, u);
+    v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+  }
+  if ((u1 - u0) * (v1 - v0) * 0.55 > area) return p;
+  const at = (u: number, v: number) => [u * nx - v * nz, u * nz + v * nx];
+  const box = [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)].flat();
+  return signedArea(box) > 0 ? reversed(box) : box;
 }

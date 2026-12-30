@@ -5,7 +5,7 @@
 import { GROUND, ROAD, ROAD_FLAG, type GroundData, type PlaceData, type RoadData, type TerrainData } from '../../core/city';
 import { hash2 } from '../../core/rng';
 import { isMotor, StreetIndex } from './city-index';
-import { bilinear, triangleHeight, type HeightGrid } from './heights';
+import { bilinear, bilinearRow, triangleHeight, type HeightGrid } from './heights';
 import { fillPolygon, stampLight, stampSegment, stampSigned, type Grid, type Rings } from './raster';
 import { groundColour, NATURAL, roadTone } from './ground-colours';
 
@@ -36,8 +36,17 @@ export interface Prepared {
   /** Height of each road shape point on bridges, NaN for roads on the ground. */
   deck: Float32Array;
   lamps: LampList;
-  overview: { grid: Grid; pixels: Uint8Array };
-  types: { grid: Grid; values: Uint8Array };
+}
+
+/** A strip of the picture of the whole city. */
+export interface Overview {
+  grid: Grid;
+  pixels: Uint8Array;
+}
+
+export interface TypeRaster {
+  grid: Grid;
+  values: Uint8Array;
 }
 
 export interface LampList {
@@ -71,12 +80,15 @@ export function groundAreas(ground: GroundData): Area[] {
   return out;
 }
 
-/** Quay and sea walls: coast lines of kind 1 and 2, and the edges of docks. Each item is a flat line; land is on the left. */
+/**
+ * Quay and sea walls: coast lines of kind 1, and the edges of docks. Each item is a flat line; land is on the left.
+ * Piers (kind 2) are no walls: they stand on piles, and the beach or the sea bed runs on below them.
+ */
 export function wallLines(ground: GroundData, areas: readonly Area[]): Float32Array[] {
   const out: Float32Array[] = [];
   const { start, xs, zs } = ground.coast;
   for (let c = 0; c < ground.coastKind.length; c++) {
-    if (ground.coastKind[c] !== 1 && ground.coastKind[c] !== 2) continue;
+    if (ground.coastKind[c] !== 1) continue;
     const flat = new Float32Array((start[c + 1]! - start[c]!) * 2);
     for (let k = start[c]!, i = 0; k < start[c + 1]!; k++, i += 2) {
       flat[i] = xs[k]!;
@@ -103,20 +115,37 @@ export function wallLines(ground: GroundData, areas: readonly Area[]): Float32Ar
   return out;
 }
 
-export function prepare(base: BaseData, overviewSize: number): Prepared {
+/**
+ * Coast without a wall: beaches, mud and rocks. Past the end of a quay the side of the wall is not defined, so a wall
+ * only counts where no such line is nearer. Without this the quay cuts a hole into the beach beside it.
+ */
+export function openCoast(ground: GroundData): Float32Array[] {
+  const out: Float32Array[] = [];
+  const { start, xs, zs } = ground.coast;
+  for (let c = 0; c < ground.coastKind.length; c++) {
+    if (ground.coastKind[c] === 1 || ground.coastKind[c] === 2) continue;
+    const flat = new Float32Array((start[c + 1]! - start[c]!) * 2);
+    for (let k = start[c]!, i = 0; k < start[c + 1]!; k++, i += 2) {
+      flat[i] = xs[k]!;
+      flat[i + 1] = zs[k]!;
+    }
+    out.push(flat);
+  }
+  return out;
+}
+
+export function prepare(base: BaseData): Prepared {
   const { terrain } = base;
   const areas = groundAreas(base.ground);
   const walls = wallLines(base.ground, areas);
-  const { coast, land, bed } = shapeCoast(base, areas, walls);
+  const { coast, land, bed } = shapeCoast(base, areas, walls, openCoast(base.ground));
   const grid: HeightGrid = { ...terrain, h: land };
   const deck = deckHeights(base.roads, grid);
   const lamps = placeLamps(base.roads, grid, coast, deck);
-  const overview = paintOverview(base, areas, coast, lamps, overviewSize);
-  const types = typeRaster(base, areas, coast);
-  return { land, bed, coast, deck, lamps, overview, types };
+  return { land, bed, coast, deck, lamps };
 }
 
-function shapeCoast(base: BaseData, areas: Area[], walls: Float32Array[]): { coast: Float32Array; land: Float32Array; bed: Float32Array } {
+function shapeCoast(base: BaseData, areas: Area[], walls: Float32Array[], open: Float32Array[]): { coast: Float32Array; land: Float32Array; bed: Float32Array } {
   const { terrain, ground } = base;
   const { nx, nz, h } = terrain;
   // Samples sit on the grid points, so the raster is moved by half a cell.
@@ -127,24 +156,27 @@ function shapeCoast(base: BaseData, areas: Area[], walls: Float32Array[]): { coa
     for (let k = start[c]!; k < start[c + 1]! - 1; k++) stampSigned(coast, g, xs[k]!, zs[k]!, xs[k + 1]!, zs[k + 1]!, 60);
   }
   // Spread the side of the coast to all cells, breadth first. Clear heights win over the lines.
-  let queue: number[] = [];
+  const queue = new Int32Array(coast.length);
+  let end = 0;
   for (let k = 0; k < coast.length; k++) {
     if (coast[k] === Infinity) continue;
     if (h[k]! > 7 && coast[k]! < -12) coast[k] = 12;
     else if (h[k]! < -3 && coast[k]! > 12) coast[k] = -12;
-    queue.push(k);
+    queue[end++] = k;
   }
-  while (queue.length) {
-    const next: number[] = [];
-    for (const k of queue) {
-      const x = k % nx;
-      const side = coast[k]! > 0 ? 64 : -64;
-      if (x > 0 && coast[k - 1] === Infinity) (coast[k - 1] = side), next.push(k - 1);
-      if (x < nx - 1 && coast[k + 1] === Infinity) (coast[k + 1] = side), next.push(k + 1);
-      if (k >= nx && coast[k - nx] === Infinity) (coast[k - nx] = side), next.push(k - nx);
-      if (k < coast.length - nx && coast[k + nx] === Infinity) (coast[k + nx] = side), next.push(k + nx);
-    }
-    queue = next;
+  const visit = (k: number, side: number) => {
+    if (coast[k] !== Infinity) return;
+    coast[k] = side;
+    queue[end++] = k;
+  };
+  for (let q = 0; q < end; q++) {
+    const k = queue[q]!;
+    const x = k % nx;
+    const side = coast[k]! > 0 ? 64 : -64;
+    if (x > 0) visit(k - 1, side);
+    if (x < nx - 1) visit(k + 1, side);
+    if (k >= nx) visit(k - nx, side);
+    if (k < coast.length - nx) visit(k + nx, side);
   }
   for (let k = 0; k < coast.length; k++) {
     if (coast[k] === Infinity) coast[k] = h[k]! > 0.5 ? 64 : -64;
@@ -159,10 +191,17 @@ function shapeCoast(base: BaseData, areas: Area[], walls: Float32Array[]): { coa
 
   const wall = new Float32Array(nx * nz).fill(Infinity);
   for (const line of walls) for (let i = 0; i + 3 < line.length; i += 2) stampSegment(wall, g, line[i]!, line[i + 1]!, line[i + 2]!, line[i + 3]!, 0, CUT);
+  const beach = new Float32Array(nx * nz).fill(Infinity);
+  for (const line of open) for (let i = 0; i + 3 < line.length; i += 2) stampSegment(beach, g, line[i]!, line[i + 1]!, line[i + 2]!, line[i + 3]!, 0, CUT);
   const land = h.slice();
   const bed = h.slice();
   for (let k = 0; k < land.length; k++) {
-    if (wall[k]! > CUT || coast[k]! >= 0) continue;
+    if (wall[k]! > CUT || wall[k]! > beach[k]! - 0.1) continue;
+    if (coast[k]! >= 0) {
+      // The water is drawn right up to the wall, so the bed must be deep below the edge of the quay too.
+      if (wall[k]! < SHELF) bed[k] = Math.min(h[k]!, -3.2);
+      continue;
+    }
     bed[k] = Math.min(h[k]!, -3.2);
     if (wall[k]! > SHELF) {
       land[k] = bed[k]!;
@@ -338,10 +377,15 @@ export function placeLamps(roads: RoadData, ground: HeightGrid, coast: Float32Ar
     let length = 0;
     for (let k = start[e]!; k < start[e + 1]! - 1; k++) length += Math.hypot(xs[k + 1]! - xs[k]!, zs[k + 1]! - zs[k]!);
     const offset = roads.width[e]! / 2 + (isMotor(roads.cls[e]!) ? 0.55 : 0.4);
-    const stations = lampStations(length, plan.spacing);
+    // The two halves of a dual carriageway are lit from their outer (left) side.
+    const oneWay = plan.both && (roads.flags[e]! & ROAD_FLAG.oneway) !== 0;
+    // Two rows stand staggered: opposite each other the lamps would be too close on a normal road.
+    const step = length / Math.max(1, lampStations(length, plan.spacing).length);
+    const stations = lampStations(length, plan.spacing).flatMap((s, n): [number, number][] =>
+      oneWay ? [[s, -1]] : plan.both ? [[s - step / 4, 1], [s + step / 4, -1]] : [[s, (n + e) & 1 ? 1 : -1]]);
     let k = start[e]!;
     let passed = 0;
-    for (const [n, s] of stations.entries()) {
+    for (const [n, [s, side]] of stations.entries()) {
       while (k < start[e + 1]! - 2 && passed + Math.hypot(xs[k + 1]! - xs[k]!, zs[k + 1]! - zs[k]!) < s) {
         passed += Math.hypot(xs[k + 1]! - xs[k]!, zs[k + 1]! - zs[k]!);
         k++;
@@ -349,46 +393,57 @@ export function placeLamps(roads: RoadData, ground: HeightGrid, coast: Float32Ar
       const l = Math.hypot(xs[k + 1]! - xs[k]!, zs[k + 1]! - zs[k]!) || 1;
       const tx = (xs[k + 1]! - xs[k]!) / l, tz = (zs[k + 1]! - zs[k]!) / l;
       const t = Math.min(l, s - passed);
-      for (const side of plan.both ? [1, -1] : [(n + e) & 1 ? 1 : -1]) {
-        // Right-hand side of the direction of travel, seen from above: (-tz, tx).
-        const x = xs[k]! + tx * t - tz * offset * side;
-        const z = zs[k]! + tz * t + tx * offset * side;
-        if (!isFree(x, z)) continue;
-        if (streets.nearest(x, z, near) && near.edge !== e && near.distance < 0.1) continue;
-        const fx = (x - ground.x0) / ground.step, fz = (z - ground.z0) / ground.step;
-        if (fx < 0 || fz < 0 || fx >= ground.nx - 1 || fz >= ground.nz - 1) continue;
-        const onDeck = !Number.isNaN(deck[k]!);
-        if (!onDeck && bilinear(coast, ground.nx, ground.nz, fx, fz) < -1) continue;
-        const y = onDeck ? deck[k]! + ((deck[k + 1]! - deck[k]!) * t) / l : triangleHeight(ground, x, z);
-        data.push(x, y, z, plan.height * (0.97 + hash2(e, n) * 0.06), Math.atan2(tz * side, tx * side));
-        kinds.push(plan.kind);
-        const id = cell(x, z);
-        const list = taken.get(id);
-        if (list) list.push(x, z);
-        else taken.set(id, [x, z]);
-      }
+      // Right-hand side of the direction of travel, seen from above: (-tz, tx).
+      const x = xs[k]! + tx * t - tz * offset * side;
+      const z = zs[k]! + tz * t + tx * offset * side;
+      if (!isFree(x, z)) continue;
+      if (streets.nearest(x, z, near) && near.edge !== e && near.distance < 0.1) continue;
+      const fx = (x - ground.x0) / ground.step, fz = (z - ground.z0) / ground.step;
+      if (fx < 0 || fz < 0 || fx >= ground.nx - 1 || fz >= ground.nz - 1) continue;
+      const onDeck = !Number.isNaN(deck[k]!);
+      if (!onDeck && bilinear(coast, ground.nx, ground.nz, fx, fz) < -1) continue;
+      const y = onDeck ? deck[k]! + ((deck[k + 1]! - deck[k]!) * t) / l : triangleHeight(ground, x, z);
+      data.push(x, y, z, plan.height * (0.97 + hash2(e, n) * 0.06), Math.atan2(tz * side, tx * side));
+      kinds.push(plan.kind);
+      const id = cell(x, z);
+      const list = taken.get(id);
+      if (list) list.push(x, z);
+      else taken.set(id, [x, z]);
     }
   }
   return { count: kinds.length, data: new Float32Array(data), kind: new Uint8Array(kinds) };
 }
 
-/** One picture of the whole city for the far ground: colours in RGB and the light of the street lamps in A. */
-function paintOverview(base: BaseData, areas: Area[], coast: Float32Array, lamps: LampList, size: number): Prepared['overview'] {
-  const t = base.terrain;
+/** Frame of the picture of the whole city. */
+export function overviewGrid(t: HeightGrid, size: number): Grid {
   const mpp = ((t.nx - 1) * t.step) / size;
-  const grid: Grid = { x0: t.x0, z0: t.z0, mpp, w: size, h: Math.ceil(((t.nz - 1) * t.step) / mpp) };
+  return { x0: t.x0, z0: t.z0, mpp, w: size, h: Math.ceil(((t.nz - 1) * t.step) / mpp) };
+}
+
+/**
+ * One strip of the picture of the whole city for the far ground: colours in RGB and the light of the street lamps in
+ * A. The workers share the strips.
+ */
+export function paintOverview(base: BaseData, areas: readonly Area[], coast: Float32Array, lamps: LampList, size: number, part: number, parts: number): Overview {
+  const t = base.terrain;
+  const all = overviewGrid(t, size);
+  const { mpp } = all;
+  const from = Math.floor((all.h * part) / parts), to = Math.floor((all.h * (part + 1)) / parts);
+  const grid: Grid = { ...all, z0: all.z0 + from * mpp, h: to - from };
+  const zEnd = grid.z0 + grid.h * mpp;
   const pixels = new Uint8Array(grid.w * grid.h * 4);
   const sea = groundColour(GROUND.sea), town = groundColour(GROUND.urban);
+  const row = new Float32Array(grid.w);
   for (let y = 0; y < grid.h; y++) {
-    const fz = ((y + 0.5) * mpp) / t.step;
+    bilinearRow(coast, t.nx, t.nz, (0.5 * mpp) / t.step, mpp / t.step, ((from + y + 0.5) * mpp) / t.step, row, grid.w);
     for (let x = 0; x < grid.w; x++) {
-      const s = bilinear(coast, t.nx, t.nz, ((x + 0.5) * mpp) / t.step, fz);
-      const k = Math.min(1, Math.max(0, 0.5 + s / 8));
+      const k = Math.min(1, Math.max(0, 0.5 + row[x]! / 8));
       const q = (y * grid.w + x) * 4;
       for (let c = 0; c < 3; c++) pixels[q + c] = sea[c]! + (town[c]! - sea[c]!) * k;
     }
   }
   for (const a of areas) {
+    if (a.z1 < grid.z0 || a.z0 > zEnd) continue;
     const colour = groundColour(a.type);
     fillPolygon(grid, a.rings, 2, (y, xa, xb, cover) => {
       for (let x = xa; x <= xb; x++) {
@@ -424,16 +479,16 @@ function paintOverview(base: BaseData, areas: Area[], coast: Float32Array, lamps
 }
 
 /** Ground class of the whole city on a 5 m raster, for the queries far from the player. */
-function typeRaster(base: BaseData, areas: Area[], coast: Float32Array): Prepared['types'] {
+export function typeRaster(base: BaseData, areas: readonly Area[], coast: Float32Array): TypeRaster {
   const t = base.terrain;
   const mpp = 5;
   const grid: Grid = { x0: t.x0, z0: t.z0, mpp, w: Math.floor(((t.nx - 1) * t.step) / mpp), h: Math.floor(((t.nz - 1) * t.step) / mpp) };
   const values = new Uint8Array(grid.w * grid.h);
   const ratio = mpp / t.step;
+  const row = new Float32Array(grid.w);
   for (let y = 0; y < grid.h; y++) {
-    for (let x = 0; x < grid.w; x++) {
-      values[y * grid.w + x] = bilinear(coast, t.nx, t.nz, (x + 0.5) * ratio, (y + 0.5) * ratio) < 0 ? GROUND.sea : GROUND.urban;
-    }
+    bilinearRow(coast, t.nx, t.nz, 0.5 * ratio, ratio, (y + 0.5) * ratio, row, grid.w);
+    for (let x = 0, k = y * grid.w; x < grid.w; x++) values[k + x] = row[x]! < 0 ? GROUND.sea : GROUND.urban;
   }
   for (const a of areas) {
     fillPolygon(grid, a.rings, 1, (y, xa, xb, cover) => {

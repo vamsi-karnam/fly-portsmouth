@@ -14,7 +14,7 @@ export interface FacadeMesh {
   option: Uint8Array;
   colour: Uint8Array;
   index: Uint32Array;
-  /** Starts of the four quarters of the chunk in the index, and its end. Without quarters: 0 and the end. */
+  /** Three numbers for each part of the mesh: first index, first index of its smallest shapes, and end. */
   parts: number[];
   yMin: number;
   yMax: number;
@@ -38,6 +38,9 @@ export class FacadeBuffer {
   private colour = new Uint8Array(4 * 4096);
   private index = new Uint32Array(3 * 4096);
   private used = 0;
+  /** True while shapes are added that can be seen only from close by: chimney pots, copings, small vents. */
+  fine = false;
+  private readonly small: number[] = [];
   private readonly parts: number[] = [];
   private yMin = Infinity;
   private yMax = -Infinity;
@@ -92,6 +95,14 @@ export class FacadeBuffer {
   }
 
   triangle(a: number, b: number, c: number): void {
+    if (this.fine) {
+      this.small.push(a, b, c);
+      return;
+    }
+    this.add(a, b, c);
+  }
+
+  private add(a: number, b: number, c: number): void {
     if (this.used + 3 > this.index.length) this.index = twice(this.index);
     this.index[this.used++] = a;
     this.index[this.used++] = b;
@@ -103,8 +114,12 @@ export class FacadeBuffer {
     this.triangle(a, c, d);
   }
 
-  /** The next triangles belong to a new part of the mesh. */
+  /** Ends a part of the mesh. The next triangles belong to a new one. */
   part(): void {
+    const { small } = this;
+    this.parts.push(this.parts[this.parts.length - 1] ?? 0, this.used);
+    for (let k = 0; k < small.length; k += 3) this.add(small[k]!, small[k + 1]!, small[k + 2]!);
+    small.length = 0;
     this.parts.push(this.used);
   }
 
@@ -149,11 +164,12 @@ export class FacadeBuffer {
   }
 
   build(): FacadeMesh {
+    if ((this.parts[this.parts.length - 1] ?? 0) < this.used || this.small.length || !this.parts.length) this.part();
     const n = this.count;
     return {
       position: this.position.slice(0, n * 3), normal: this.normal.slice(0, n * 4), place: this.place.slice(0, n * 4),
       style: this.style.slice(0, n * 4), option: this.option.slice(0, n * 4), colour: this.colour.slice(0, n * 4),
-      index: this.index.slice(0, this.used), parts: [...(this.parts.length ? this.parts : [0]), this.used], yMin: n ? this.yMin : 0, yMax: n ? this.yMax : 0,
+      index: this.index.slice(0, this.used), parts: this.parts, yMin: n ? this.yMin : 0, yMax: n ? this.yMax : 0,
     };
   }
 }

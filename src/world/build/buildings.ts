@@ -12,7 +12,6 @@ import { insideRing, offsetRing, triangulate, type Ring } from './polygon';
 import { creaseShares, leanOf, roofHeight, roofParts, roofPlanes, type Plane, type RoofPart } from './roofs';
 
 const near = { distance: 0, dx: 0, dz: 0, edge: -1 };
-
 const mod = (v: number) => ((v % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
 
 export const secondSeed = (b: Building): number => (b.seed * 73 + b.index * 31) & 255;
@@ -25,8 +24,8 @@ export function nearBuildings(list: readonly Building[], index: RegionIndex, str
   const half = CHUNK_SIZE / 2;
   const quarter = (b: Building) => (mod(b.ring[0]!) < half ? 0 : 1) + (mod(b.ring[1]!) < half ? 0 : 2);
   for (let q = 0; q < (lod === 0 ? 4 : 1); q++) {
-    if (lod === 0) out.part();
     for (const b of list) if (!(b.flags & BUILDING_FLAG.landmark) && (lod === 1 || quarter(b) === q)) building(out, b, index, streets, lod);
+    out.part();
   }
   return out.build();
 }
@@ -225,6 +224,7 @@ function flatRoof(
     const inner = offsetRing(p, () => -0.28);
     out.look(STYLE.trim, b.seed, 0, 1, 0, 0, finish, seed2, wallRgb, tone * 0.98);
     const top = y + parapet;
+    out.fine = true;
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
       const [nx, nz] = edgeNormal(p, i);
@@ -236,6 +236,7 @@ function flatRoof(
       out.face(-nx, 0, -nz).size(length, parapet);
       out.quad(out.vertex(cx, y, cz, 0, 0), out.vertex(dx, y, dz, length, 0), out.vertex(dx, top, dz, length, parapet), out.vertex(cx, top, cz, 0, parapet));
     }
+    out.fine = false;
   }
   out.look(look, b.seed, 1, 1, 0, 0, 0, seed2, roofRgb, tone);
   roofPlane(out, { poly: p, a: 0, b: 0, c: 0 }, y, b.part);
@@ -254,8 +255,10 @@ function flatRoof(
     const reach = Math.hypot(length, width) + 0.6;
     if (!insideRing(p, x + reach, z) || !insideRing(p, x - reach, z) || !insideRing(p, x, z + reach) || !insideRing(p, x, z - reach)) continue;
     out.look(STYLE.trim, b.seed, 0, 1, 0, 0, big ? finish : FINISH.metal, seed2, big ? wallRgb : 0xa9adb0, big ? tone * 0.96 : 0.85 + r1 * 0.25);
+    out.fine = lod === 0 && !big;
     out.box(x, z, -nz, nx, length, width, y - 0.1, y + (big ? 2.7 : 0.7 + r3 * 0.9));
   }
+  out.fine = false;
 }
 
 function chimneys(out: FacadeBuffer, b: Building, part: RoofPart, eaves: number, lod: 0 | 1, rgb: number, tone: number, seed2: number): void {
@@ -274,8 +277,9 @@ function chimneys(out: FacadeBuffer, b: Building, part: RoofPart, eaves: number,
     const h = roofHeight(part, x, z);
     const top = eaves + Math.max(h, part.rise * 0.8) + 0.95 + (seed2 % 4) * 0.12;
     out.look(STYLE.trim, b.seed, 0, 1, 0, 0, FINISH.brick, seed2, brick, tone * 0.92);
-    out.box(x, z, part.nx, part.nz, 0.62, 0.3, eaves + h - 0.7, top, lod === 1);
+    out.box(x, z, part.nx, part.nz, 0.62, 0.3, eaves + h - 0.7, top);
     if (lod === 1) continue;
+    out.fine = true;
     out.look(STYLE.trim, b.seed, 0, 1, 0, 0, FINISH.concrete, seed2, 0xa9a093, 0.9);
     out.box(x, z, part.nx, part.nz, 0.7, 0.38, top, top + 0.12);
     out.look(STYLE.trim, b.seed, 0, 1, 0, 0, FINISH.render, seed2, seed2 & 4 ? 0xb5694a : 0xc9a06f, 0.95);
@@ -284,6 +288,7 @@ function chimneys(out: FacadeBuffer, b: Building, part: RoofPart, eaves: number,
       const o = (q - (pots - 1) / 2) * 0.42;
       out.box(x + part.nx * o, z + part.nz * o, part.nx, part.nz, 0.1, 0.1, top + 0.12, top + 0.48);
     }
+    out.fine = false;
   }
 }
 
@@ -387,7 +392,9 @@ function balconies(out: FacadeBuffer, b: Building, w: WallFrame, seed2: number, 
       side(p0x, p0z, f0x, f0z, -w.tx, -w.tz);
       side(f1x, f1z, p1x, p1z, w.tx, w.tz);
       // Inner face of the front panel, seen from above.
+      out.fine = true;
       side(f1x, f1z, f0x, f0z, -w.nx, -w.nz);
+      out.fine = false;
     }
   }
 }

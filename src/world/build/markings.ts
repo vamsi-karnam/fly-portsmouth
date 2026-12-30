@@ -177,7 +177,8 @@ export function markings(edges: readonly number[], controls: ReadonlyMap<number,
     const length = topology.length[e]!;
     const height = s.deckHeight(e) ?? s.height;
     if (cls === ROAD.rail) {
-      out.along(line, 0, length, 0, 1.6, MARK.rail, 0, height);
+      // The ballast lies on top of the ground. This also keeps the wide strip free of the humps of the terrain below it.
+      out.along(line, 0, length, 0, 1.6, MARK.rail, 0, (x, z) => height(x, z) + 0.16);
       continue;
     }
     if (!isMotor(cls)) continue;

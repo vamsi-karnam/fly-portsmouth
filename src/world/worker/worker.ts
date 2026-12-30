@@ -8,7 +8,7 @@ import { farGround, groundChunk } from '../build/ground';
 import { triangleHeight, type HeightGrid } from '../build/heights';
 import { lakes } from '../build/lakes';
 import { markings, roadTopology, type RoadTopology } from '../build/markings';
-import { groundAreas, LAMP_STRIDE, prepare, wallLines, type Area, type BaseData } from '../build/prepare';
+import { groundAreas, LAMP_STRIDE, openCoast, paintOverview, prepare, typeRaster, wallLines, type Area, type BaseData } from '../build/prepare';
 import { chunkProps } from '../build/props';
 import { SolidBuffer } from '../build/solid-buffer';
 import { bridges, quayWalls, rocks } from '../build/structures';
@@ -18,6 +18,7 @@ import type { Reply, Request, Shared, TaskName, Tasks } from './protocol';
 let base!: BaseData;
 let areas: Area[] = [];
 let walls: Float32Array[] = [];
+let beaches: Float32Array[] = [];
 let streets!: StreetIndex;
 let topology!: RoadTopology;
 let shared!: Shared;
@@ -89,6 +90,7 @@ const run: { [K in TaskName]: (args: Tasks[K]['args']) => Tasks[K]['result'] } =
     base = args;
     areas = groundAreas(base.ground);
     walls = wallLines(base.ground, areas);
+    beaches = openCoast(base.ground);
     streets = new StreetIndex(base.roads);
     topology = roadTopology(base.roads);
     const { start, xs, zs } = base.roads.lines;
@@ -105,14 +107,20 @@ const run: { [K in TaskName]: (args: Tasks[K]['args']) => Tasks[K]['result'] } =
     for (let i = 0; i < c.edge.length; i++) push(controlsOf, c.edge[i]!, i);
     return null;
   },
-  prepare({ size }) {
-    const p = prepare(base, size);
+  prepare() {
+    const p = prepare(base);
     useShared({ land: p.land.slice(), coast: p.coast.slice(), deck: p.deck.slice(), lamps: { count: p.lamps.count, data: p.lamps.data.slice(), kind: p.lamps.kind.slice() } });
     return { ...p, lakes: lakes(areas, shared.coast, base.terrain), mask: seaMask(p.coast, p.bed) };
   },
   shared(args) {
     useShared(args);
     return null;
+  },
+  overview({ size, part, parts }) {
+    return paintOverview(base, areas, shared.coast, shared.lamps, size, part, parts);
+  },
+  types() {
+    return typeRaster(base, areas, shared.coast);
   },
   region(region) {
     const index = new RegionIndex(region);
@@ -150,7 +158,7 @@ const run: { [K in TaskName]: (args: Tasks[K]['args']) => Tasks[K]['result'] } =
       return false;
     });
     const chunk = groundChunk(cx, cz, size, step || (walled ? 10 : 20), {
-      height: grid, coast: shared.coast, areas, walls, roads: base.roads, edges, lamps: shared.lamps, lampList: around(lampsOf, cx, cz), buildings: buildingsAround(cx, cz),
+      height: grid, coast: shared.coast, areas, walls, open: beaches, roads: base.roads, edges, lamps: shared.lamps, lampList: around(lampsOf, cx, cz), buildings: buildingsAround(cx, cz),
     });
     const out = new SolidBuffer();
     quayWalls(out, walls, cx, cz, height);

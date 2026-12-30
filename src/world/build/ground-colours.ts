@@ -2,17 +2,17 @@
 import { GROUND } from '../../core/city';
 
 const TABLE: Record<number, number> = {
-  [GROUND.sea]: 0x7d725c, [GROUND.urban]: 0x918d83, [GROUND.grass]: 0x6b8344, [GROUND.pitch]: 0x628a42, [GROUND.garden]: 0x7c8159,
+  [GROUND.sea]: 0x7d725c, [GROUND.urban]: 0x757470, [GROUND.grass]: 0x6b8344, [GROUND.pitch]: 0x628a42, [GROUND.garden]: 0x7c8159,
   [GROUND.shingle]: 0xb99c74, [GROUND.sand]: 0xcfbd92, [GROUND.mud]: 0x6f6553, [GROUND.lake]: 0x4d5a4c, [GROUND.asphalt]: 0x606164,
-  [GROUND.paved]: 0xa8a196, [GROUND.yard]: 0x87847c, [GROUND.wood]: 0x4f5d35, [GROUND.cemetery]: 0x6f8449, [GROUND.allotment]: 0x7b7a4d,
-  [GROUND.rail]: 0x74695e, [GROUND.playground]: 0x9a6f58, [GROUND.dock]: 0x59605c, [GROUND.saltmarsh]: 0x7d8050, [GROUND.promenade]: 0xb7a994,
+  [GROUND.paved]: 0x99948b, [GROUND.yard]: 0x6f6e6a, [GROUND.wood]: 0x4f5d35, [GROUND.cemetery]: 0x6f8449, [GROUND.allotment]: 0x7b7a4d,
+  [GROUND.rail]: 0x74695e, [GROUND.playground]: 0x9a6f58, [GROUND.dock]: 0x59605c, [GROUND.saltmarsh]: 0x7d8050, [GROUND.promenade]: 0xa79c8b,
 };
 
 /** 0 = hard surface, 1 = grass, soil or sand. Drives the kind of grain in the shader. */
 export const NATURAL: Record<number, number> = {
   [GROUND.sea]: 0.7, [GROUND.urban]: 0.12, [GROUND.grass]: 1, [GROUND.pitch]: 1, [GROUND.garden]: 0.8, [GROUND.shingle]: 0.55, [GROUND.sand]: 0.45,
   [GROUND.mud]: 0.65, [GROUND.lake]: 0.7, [GROUND.asphalt]: 0, [GROUND.paved]: 0, [GROUND.yard]: 0.1, [GROUND.wood]: 0.95, [GROUND.cemetery]: 1,
-  [GROUND.allotment]: 0.9, [GROUND.rail]: 0.3, [GROUND.playground]: 0.2, [GROUND.dock]: 0.3, [GROUND.saltmarsh]: 0.9, [GROUND.promenade]: 0,
+  [GROUND.allotment]: 0.9, [GROUND.rail]: 0.55, [GROUND.playground]: 0.2, [GROUND.dock]: 0.3, [GROUND.saltmarsh]: 0.9, [GROUND.promenade]: 0,
 };
 
 const cache = new Map<number, [number, number, number]>();

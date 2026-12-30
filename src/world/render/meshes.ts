@@ -23,16 +23,8 @@ export function bounds(x0: number, z0: number, side: number, yMin: number, yMax:
   return new Sphere(new Vector3(x0 + side / 2, (yMin + yMax) / 2, z0 + side / 2), Math.hypot(side / 2 + margin, side / 2 + margin, (yMax - yMin) / 2));
 }
 
-/** Geometry for facadeMaterial(). */
-export function facadeGeometry(m: FacadeMesh, sphere: Sphere): BufferGeometry {
-  const g = facadeParts(m)[0]!;
-  g.setDrawRange(0, Infinity);
-  g.boundingSphere = sphere;
-  return g;
-}
-
 /** One geometry for each part of the mesh. They share the data on the graphics card, so dispose of them together. */
-export function facadeParts(m: FacadeMesh): BufferGeometry[] {
+export function facadeParts(m: FacadeMesh): { geometry: BufferGeometry; first: number; fine: number; end: number }[] {
   const g = new BufferGeometry();
   g.setAttribute('position', attribute(m.position, 3));
   g.setAttribute('normal', attribute(m.normal, 4, true));
@@ -41,14 +33,15 @@ export function facadeParts(m: FacadeMesh): BufferGeometry[] {
   g.setAttribute('aOption', attribute(m.option, 4));
   g.setAttribute('aTint', attribute(m.colour, 4, true));
   g.setIndex(attribute(m.index, 1));
-  return m.parts.slice(1).map((end, k) => {
-    const part = k ? new BufferGeometry() : g;
+  return Array.from({ length: m.parts.length / 3 }, (_, k) => {
+    const geometry = k ? new BufferGeometry() : g;
     if (k) {
-      for (const [name, a] of Object.entries(g.attributes)) part.setAttribute(name, a);
-      part.setIndex(g.index);
+      for (const [name, a] of Object.entries(g.attributes)) geometry.setAttribute(name, a);
+      geometry.setIndex(g.index);
     }
-    part.setDrawRange(m.parts[k]!, end - m.parts[k]!);
-    return part;
+    const first = m.parts[k * 3]!, fine = m.parts[k * 3 + 1]!, end = m.parts[k * 3 + 2]!;
+    geometry.setDrawRange(first, end - first);
+    return { geometry, first, fine, end };
   });
 }
 
@@ -76,13 +69,13 @@ export function markingGeometry(m: MarkingMesh, sphere: Sphere): BufferGeometry 
   return g;
 }
 
-/** Far buildings: the positions are small whole numbers, the matrix of the mesh turns them into metres. */
-export function farGeometry(m: FarMesh): BufferGeometry {
-  const g = new BufferGeometry();
-  g.setAttribute('position', attribute(m.position, 4));
-  g.setAttribute('tint', attribute(m.colour, 4, true));
-  g.setIndex(new BufferAttribute(m.index, 1));
-  return g;
+/**
+ * Far buildings: the positions are small whole numbers, the matrix of the mesh turns them into metres. The parts share
+ * the points; each part gets its own index list later.
+ */
+export function farGeometry(m: FarMesh, parts: number): BufferGeometry[] {
+  const position = attribute(m.position, 4), tint = attribute(m.colour, 4, true);
+  return Array.from({ length: parts }, () => new BufferGeometry().setAttribute('position', position).setAttribute('tint', tint));
 }
 export const FAR_SCALE = new Vector3(FAR_XZ, FAR_Y, FAR_XZ);
 export { FAR_Y0 };

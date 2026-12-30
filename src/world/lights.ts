@@ -6,12 +6,19 @@ import { atmosphere } from './atmosphere';
 /** Radius of the shadow area for flight heights. Fixed steps, so the shadows do not swim while the bird climbs. */
 const RADII: readonly [below: number, radius: number][] = [[22, 95], [60, 190], [140, 420], [Infinity, 800]];
 
+/** Distance of the light from the middle of the shadow area, metres. */
+const AWAY = 1300;
+/** Height of the tallest building, metres. */
+const TALLEST = 175;
+
 export class Lights {
   readonly group = new Group();
   readonly sun = new DirectionalLight(0xffffff, 3);
   readonly sky = new HemisphereLight(0xffffff, 0x888888, 1);
   private radius = 0;
   private frame = 0;
+  /** False until the shadow map is drawn with the present settings. */
+  private shown = false;
   private readonly right = new Vector3();
   private readonly up = new Vector3();
   private readonly focus = new Vector3();
@@ -19,9 +26,6 @@ export class Lights {
   constructor() {
     this.group.add(this.sun, this.sun.target, this.sky);
     this.sun.name = 'sun';
-    const camera = this.sun.shadow.camera;
-    camera.near = 10;
-    camera.far = 2600;
   }
 
   update(ctx: GameContext, ground: number): void {
@@ -33,11 +37,18 @@ export class Lights {
     this.sun.intensity = a.keyIntensity;
 
     const { quality, renderer, player } = ctx;
-    if (this.sun.castShadow !== quality.shadows) this.sun.castShadow = quality.shadows;
-    if (quality.shadows && this.sun.shadow.mapSize.x !== quality.shadowMapSize) {
+    // The shadow code is part of every shader. When the quality goes down during play the shaders stay as they are and
+    // the shadow only becomes invisible: to compile all of them again would stop the game for some seconds.
+    renderer.shadowMap.enabled = this.sun.castShadow;
+    this.sun.shadow.intensity = quality.shadows ? 1 : 0;
+    if (!quality.shadows) {
+      renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;
+      this.shown = false;
+    } else if (this.sun.shadow.mapSize.x !== quality.shadowMapSize) {
       this.sun.shadow.mapSize.setScalar(quality.shadowMapSize);
       this.sun.shadow.map?.dispose();
       this.sun.shadow.map = null;
+      this.shown = false;
     }
     const height = Math.max(0, player.position.y - ground);
     let k = 0;
@@ -49,10 +60,19 @@ export class Lights {
       c.left = c.bottom = -radius;
       c.right = c.top = radius;
       c.updateProjectionMatrix();
-      const texel = (2 * radius) / Math.max(256, quality.shadowMapSize);
-      this.sun.shadow.normalBias = texel * 1.6;
-      this.sun.shadow.bias = -0.00012 - texel * 0.0002;
       this.sun.shadow.radius = 1.6;
+    }
+    // The shadow camera starts just above the highest roof that can throw a shadow into the area, so it does not
+    // draw the whole city between the sun and the player. Coarse steps keep the depth range steady.
+    const near = Math.max(10, AWAY - Math.ceil((radius * 1.6 + TALLEST / Math.max(0.08, a.keyDirection.y)) / 60) * 60);
+    const camera = this.sun.shadow.camera;
+    if (camera.near !== near || camera.far !== AWAY + radius * 1.6 + 60) {
+      camera.near = near;
+      camera.far = AWAY + radius * 1.6 + 60;
+      camera.updateProjectionMatrix();
+      const pixel = (2 * radius) / Math.max(256, quality.shadowMapSize);
+      this.sun.shadow.normalBias = pixel * 1.6;
+      this.sun.shadow.bias = -(0.3 + pixel * 0.5) / (camera.far - camera.near);
     }
 
     // Look ahead a little, then move in whole shadow pixels.
@@ -65,11 +85,13 @@ export class Lights {
     const u = f.dot(this.right), v = f.dot(this.up), w = f.dot(d);
     f.set(0, 0, 0).addScaledVector(this.right, Math.round(u / texel) * texel).addScaledVector(this.up, Math.round(v / texel) * texel).addScaledVector(d, w);
     this.sun.target.position.copy(f);
-    this.sun.position.copy(f).addScaledVector(d, 1300);
+    this.sun.position.copy(f).addScaledVector(d, AWAY);
 
     // From high up nothing in the shadow moves fast, so it need not be drawn in every frame.
     this.frame++;
+    if (!quality.shadows) return;
     renderer.shadowMap.autoUpdate = height < 45;
-    if (height >= 45 && this.frame % (height > 120 ? 4 : 2) === 0) renderer.shadowMap.needsUpdate = true;
+    if (height >= 45 && (!this.shown || this.frame % (height > 120 ? 4 : 2) === 0)) renderer.shadowMap.needsUpdate = true;
+    this.shown = true;
   }
 }

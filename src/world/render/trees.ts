@@ -7,7 +7,7 @@ import {
   MeshLambertMaterial, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, WebGLRenderTarget, type BufferGeometry, type Texture, type WebGLRenderer,
 } from 'three';
 import type { GameContext } from '../../core/contracts';
-import { shared } from '../atmosphere';
+import { LAMP_MAP_GLSL, shared } from '../atmosphere';
 import { TREE_STRIDE, type TreeList } from '../build/trees';
 import { broadleaf, conifer, leafPicture, palm } from './tree-shapes';
 
@@ -28,7 +28,7 @@ varying float vTone;
 /** Colour of bark, leaves, twigs, needles or palm leaves. r = random number of the leaf card. */
 vec3 leafColour( float grey, float cell, float r ) {
   if ( cell < - 0.5 ) return vec3( 0.13, 0.105, 0.08 ) * ( 0.7 + 0.6 * vTone );
-  if ( cell > 0.5 && cell < 1.5 ) return vec3( 0.15, 0.12, 0.095 ) * ( 0.5 + grey );
+  if ( cell > 0.5 && cell < 1.5 ) return vec3( 0.112, 0.1, 0.086 ) * ( 0.45 + grey );
   vec3 c = mix( vec3( 0.075, 0.125, 0.028 ), vec3( 0.15, 0.2, 0.05 ), vTone );
   if ( cell > 1.5 ) c = cell > 2.5 ? vec3( 0.12, 0.17, 0.055 ) : vec3( 0.045, 0.085, 0.04 );
   vec3 fall = mix( vec3( 0.36, 0.2, 0.035 ), vec3( 0.32, 0.09, 0.03 ), fract( vTone * 7.0 + r * 0.6 ) );
@@ -39,11 +39,16 @@ vec3 leafColour( float grey, float cell, float r ) {
 float leafDither() { return fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) ); }
 `;
 
+/** The lamps shine from below: less light at the top of the crown and on leaves that look up. */
+const LAMP_VERTEX = (height: string) => `vLamp = lampAt( transformed.xz ) * mix( 1.0, 0.28, smoothstep( 6.0, 16.0, ${height} ) ) * ( 0.75 - 0.3 * objectNormal.y );`;
+const LAMP_FRAGMENT = 'totalEmissiveRadiance += ( diffuseColor.rgb + 0.004 ) * vec3( 1.0, 0.64, 0.32 ) * vLamp * uLamps * 1.3;';
+
 const TURN = /* glsl */ `
   float wC = cos( aMore.x ), wS = sin( aMore.x );
   mat3 wRot = mat3( wC, 0.0, wS, 0.0, 1.0, 0.0, - wS, 0.0, wC );
 `;
 const MODEL_HEAD = 'attribute vec4 aTree; attribute vec2 aMore; attribute vec3 aLeaf; varying vec3 vLeaf; varying float vTone; varying vec2 vCard; varying float vRange; uniform vec3 uWind; uniform float uTime;';
+const LAMP_HEAD = `varying float vLamp;\n${LAMP_MAP_GLSL}`;
 const MODEL_PLACE = /* glsl */ `
   vec3 transformed;
   {
@@ -57,8 +62,8 @@ const MODEL_PLACE = /* glsl */ `
     transformed = p + aTree.xyz;
     vLeaf = aLeaf; vTone = aMore.y; vCard = uv; vRange = distance( aTree.xyz, cameraPosition );
   }`;
-/** A leaf card turns into a card with bare twigs when its time in autumn has come. */
-const FALL = 'if ( cell > - 0.5 && cell < 0.5 && vLeaf.y < uSeason * 1.02 ) { cell = 1.0; card.x += 0.25; }';
+/** A leaf card turns into a card with bare twigs when its time in autumn has come. Half of them go, so the branches can be seen. */
+const FALL = 'if ( cell > - 0.5 && cell < 0.5 && vLeaf.y < uSeason * 1.02 ) { cell = 1.0; card.x += 0.25; if ( fract( vLeaf.y * 7.31 ) > 0.5 ) discard; }';
 
 interface Slot {
   mesh: Mesh<InstancedBufferGeometry, MeshLambertMaterial>;
@@ -101,7 +106,7 @@ export class Trees {
     this.leaves = leafPicture();
     this.shapes = [broadleaf(5, 0.22, 0.36, 74), broadleaf(12, 0.3, 0.3, 66), broadleaf(31, 0.16, 0.42, 88), broadleaf(8, 0.04, 0.5, 40), conifer(3), palm(9)];
     for (let m = 0; m < MODELS; m++) this.slots.push(this.model(m));
-    this.far = this.pictures(this.photograph(renderer));
+    this.far = this.pictures(this.photograph(renderer), renderer.getContext().getContextAttributes()?.antialias === true);
     this.shade = this.shadows();
     this.group.add(...this.slots.map((s) => s.mesh), this.far, this.shade);
   }
@@ -121,11 +126,11 @@ export class Trees {
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>\n${MODEL_HEAD}`)
+        .replace('#include <common>', `#include <common>\n${MODEL_HEAD}\n${LAMP_HEAD}`)
         .replace('#include <beginnormal_vertex>', `vec3 objectNormal;\n{ ${TURN} objectNormal = normalize( wRot * normal ); }`)
-        .replace('#include <begin_vertex>', MODEL_PLACE);
+        .replace('#include <begin_vertex>', `${MODEL_PLACE}\n${LAMP_VERTEX('transformed.y - aTree.y')}`);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${LEAF_GLSL}\nvarying vec3 vLeaf; varying vec2 vCard; varying float vRange; uniform sampler2D tLeaf; uniform vec3 uKeyDir; uniform vec3 uKeyColour;`)
+        .replace('#include <common>', `#include <common>\n${LEAF_GLSL}\nvarying vec3 vLeaf; varying vec2 vCard; varying float vRange; uniform sampler2D tLeaf; uniform vec3 uKeyDir; uniform vec3 uKeyColour; uniform float uLamps; varying float vLamp;`)
         .replace('#include <color_fragment>', /* glsl */ `
           float cell = vLeaf.x;
           vec2 card = vCard;
@@ -139,10 +144,12 @@ export class Trees {
           }
           if ( leafDither() < ( vRange - ${f1(NEAR)} ) / ${f1(BLEND)} ) discard;
           diffuseColor.rgb = leafColour( leaf.r, cell, vLeaf.y );
+          if ( cell > 0.5 && cell < 1.5 ) diffuseColor.rgb *= 1.7;
           if ( uSnow > 0.0 ) diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.8, 0.84, 0.9 ), uSnow * smoothstep( 0.35, 0.8, leaf.r ) * 0.75 );`)
         // The card is lit by the shape of the crown on both sides, so its normal must not flip.
         .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;')
         .replace('#include <emissivemap_fragment>', /* glsl */ `
+          ${LAMP_FRAGMENT}
           // Sun light that shines through the leaves.
           if ( cell > - 0.5 && cell < 0.5 ) totalEmissiveRadiance += diffuseColor.rgb * uKeyColour * 0.1 * pow( clamp( dot( normalize( - vViewPosition ), ( viewMatrix * vec4( uKeyDir, 0.0 ) ).xyz ), 0.0, 1.0 ), 3.0 );`);
     };
@@ -223,7 +230,7 @@ export class Trees {
     return target.texture;
   }
 
-  private pictures(album: Texture): Mesh<InstancedBufferGeometry> {
+  private pictures(album: Texture, smooth: boolean): Mesh<InstancedBufferGeometry> {
     const quad = new PlaneGeometry(1.04, 1.04).translate(0, 0.5, 0);
     const g = new InstancedBufferGeometry();
     // The shader makes its own normals, but without this attribute Three.js would switch to flat shading.
@@ -232,11 +239,13 @@ export class Trees {
     g.setAttribute('aTree', this.farTree);
     g.setAttribute('aMore', this.farMore);
     g.instanceCount = 0;
-    const material = new MeshLambertMaterial({ side: DoubleSide });
+    // With multisampling the edges and the bare twigs can be partly see-through without any sorting.
+    const material = new MeshLambertMaterial({ side: DoubleSide, alphaToCoverage: smooth });
+    if (smooth) material.defines = { SMOOTH_EDGES: '' };
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, shared, { tTrees: { value: album }, uAutumn: this.uAutumn, uReach: this.uReach });
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec4 aTree; attribute vec2 aMore; varying float vTone; varying vec3 vCard; varying float vRange; uniform float uReach;')
+        .replace('#include <common>', '#include <common>\nattribute vec4 aTree; attribute vec2 aMore; varying float vTone; varying vec3 vCard; varying float vRange; uniform float uReach;\n' + LAMP_HEAD)
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal;')
         .replace('#include <defaultnormal_vertex>', '')
         .replace('#include <normal_vertex>', '')
@@ -255,10 +264,12 @@ export class Trees {
             transformed = aTree.xyz + ( right * position.x + up * position.y ) * size;
             objectNormal = normalize( right * position.x * 1.1 + up * ( position.y - 0.35 ) + vec3( way.x, 0.25, way.y ) * 0.5 );
             vTone = aMore.y; vCard = vec3( uv, aMore.x );
+            ${LAMP_VERTEX('position.y * size')}
           }`)
         .replace('#include <project_vertex>', '#include <project_vertex>\n vec3 transformedNormal = normalize( ( viewMatrix * vec4( objectNormal, 0.0 ) ).xyz );\n vNormal = transformedNormal;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${LEAF_GLSL}\nvarying vec3 vCard; varying float vRange; uniform sampler2D tTrees;`)
+        .replace('#include <common>', `#include <common>\n${LEAF_GLSL}\nvarying vec3 vCard; varying float vRange; uniform sampler2D tTrees; uniform float uLamps; varying float vLamp;`)
+        .replace('#include <emissivemap_fragment>', LAMP_FRAGMENT)
         .replace('#include <color_fragment>', /* glsl */ `
           vec2 at = vec2( ( vCard.z + clamp( vCard.x, 0.01, 0.99 ) ) / ${f1(MODELS)}, clamp( vCard.y, 0.01, 0.99 ) * 0.5 );
           vec4 t = texture2D( tTrees, at );
@@ -266,12 +277,27 @@ export class Trees {
           // Leaves fall one card after the other, as on the models. Conifers and palms stay green.
           bool fallen = vCard.z < 3.5 && t.b < uSeason * 1.02 * max( t.a, 0.01 );
           if ( fallen || t.a < 0.05 ) t = bare;
-          float a = t.a * ( 1.0 + clamp( vRange / 500.0, 0.0, 1.4 ) * ( fallen ? 1.1 : 0.4 ) );
-          if ( a < 0.4 || leafDither() > ( vRange - ${f1(NEAR)} ) / ${f1(BLEND)} ) discard;
-          t.rgb /= max( t.a, 0.01 );
+          if ( leafDither() > ( vRange - ${f1(NEAR)} ) / ${f1(BLEND)} ) discard;
+          float solid = max( t.a, 0.01 );
+          t.rgb /= solid;
           float cell = floor( t.g * 4.0 + 0.5 ) - 1.0;
-          if ( fallen && cell > - 0.5 ) cell = 1.0;
-          diffuseColor.rgb = leafColour( t.r * 1.25, cell, t.b );
+          float a;
+          if ( fallen ) {
+            // The sky shows through the twigs, but not through the branches.
+            float twigs = clamp( t.g * 2.0, 0.0, 1.0 );
+            a = solid * mix( 1.15, 0.5 - clamp( vRange / 6000.0, 0.0, 0.12 ), twigs );
+            if ( cell > - 0.5 ) cell = 1.0;
+          } else {
+            // Small pictures lose their thin parts, so the limit falls with the distance.
+            a = ( t.a - 0.4 / ( 1.0 + 0.4 * clamp( vRange / 500.0, 0.0, 1.4 ) ) ) * 4.0 + 0.5;
+          }
+          #ifdef SMOOTH_EDGES
+            if ( a < 0.06 ) discard;
+            diffuseColor.a = min( a, 1.0 );
+          #else
+            if ( a < leafDither() ) discard;
+          #endif
+          diffuseColor.rgb = leafColour( t.r * 1.25, cell, t.b ) * ( fallen ? 0.72 : 1.0 );
           if ( uSnow > 0.0 ) diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.8, 0.84, 0.9 ), uSnow * 0.55 * smoothstep( 0.3, 0.7, t.r ) );`)
         .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;');
     };
@@ -318,6 +344,11 @@ export class Trees {
     mesh.renderOrder = -19;
     mesh.name = 'tree shade';
     return mesh;
+  }
+
+  /** One tree mesh, to compile the shadow shader of the trees. */
+  get sample(): Mesh {
+    return this.slots[0]!.mesh;
   }
 
   add(list: TreeList): void {
