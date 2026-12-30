@@ -1,0 +1,273 @@
+/**
+ * City data: loads the .fpb files in /city and gives typed, decoded views to all systems.
+ * The data is an ODbL derivative of OpenStreetMap. See city/README.md.
+ */
+import { decodeLines, loadContainer, type Column, type Container, type Lines } from './container';
+
+export const REGION_SIZE = 2000;
+export const CHUNK_SIZE = 500;
+
+export const GROUND = {
+  sea: 0, urban: 1, grass: 2, pitch: 3, garden: 4, shingle: 5, sand: 6, mud: 7, lake: 8, asphalt: 9, paved: 10,
+  yard: 11, wood: 12, cemetery: 13, allotment: 14, rail: 15, playground: 16, dock: 17, saltmarsh: 18, promenade: 19,
+} as const;
+
+export const ROAD = {
+  motorway: 0, trunk: 1, primary: 2, secondary: 3, tertiary: 4, residential: 5, service: 6, livingStreet: 7,
+  pedestrian: 8, footway: 9, cycleway: 10, path: 11, steps: 12, track: 13, rail: 14,
+} as const;
+
+export const ROAD_FLAG = {
+  oneway: 1, bridge: 2, tunnel: 4, roundabout: 8, lit: 16, pavementLeft: 32, pavementRight: 64, cycleLane: 128,
+  busOnly: 256, noMotor: 512, seafront: 1024,
+} as const;
+
+/** Traffic controls that sit on an edge. */
+export const CONTROL = { signal: 1, crossingSignal: 2, zebra: 3, giveWay: 4, stop: 5 } as const;
+
+export const BUILDING = {
+  generic: 0, terrace: 1, semi: 2, detached: 3, flats: 4, tower: 5, shop: 6, office: 7, industrial: 8, warehouse: 9,
+  school: 10, church: 11, garage: 12, hospital: 13, civic: 14, hotel: 15, pub: 16, university: 17, station: 18,
+  military: 19, shed: 20, canopy: 21, carPark: 22, stadium: 23, pier: 24, fort: 25, outline: 26,
+} as const;
+
+export const ROOF = { flat: 0, gabled: 1, hipped: 2, pyramid: 3, lean: 4, dome: 5, mansard: 6 } as const;
+
+export const BUILDING_FLAG = {
+  /** A hand-made landmark model replaces this building. Do not draw it when the model is shown. */
+  landmark: 1,
+  /** The ground floor has a shop front. */
+  shopfront: 2,
+  /** Outside the council boundary: draw it simply, without windows. */
+  outline: 4,
+  /** Bay windows on the front, common in Southsea and North End terraces. */
+  bay: 8,
+} as const;
+
+export const PLACE = {
+  busStop: 1, busShelter: 2, bench: 3, bin: 4, postBox: 5, phoneBox: 6, streetLamp: 7, signalPost: 8,
+  fastFood: 10, cafe: 11, restaurant: 12, pub: 13, iceCream: 14, shop: 15,
+  statue: 20, memorial: 21, artwork: 22, fountain: 23, flagpole: 24, viewpoint: 25, attraction: 26, museum: 27,
+  bikeBay: 30, scooterBay: 31, taxi: 32, station: 33, ferryTerminal: 34, toilets: 35, lifebuoy: 36,
+  buoy: 40, playground: 41, fishing: 42, bollard: 43, bandstand: 44, beachHut: 45,
+} as const;
+
+export interface Manifest {
+  version: number;
+  built: string;
+  regions: { i: number; j: number; buildings: number; bytes: number }[];
+  attribution: string[];
+}
+
+export interface TerrainData {
+  /** Fine grid that covers the city. */
+  x0: number; z0: number; step: number; nx: number; nz: number; h: Float32Array;
+  /** Coarse grid that covers the far surroundings. */
+  far: { x0: number; z0: number; step: number; nx: number; nz: number; h: Float32Array };
+}
+
+/** One entry is one edge between two junction nodes. Shape points run from node a to node b. */
+export interface RoadData {
+  count: number;
+  lines: Lines;
+  cls: Uint8Array;
+  /** Carriageway width, metres. */
+  width: Float32Array;
+  lanesF: Uint8Array;
+  lanesB: Uint8Array;
+  /** Miles per hour. */
+  speed: Uint8Array;
+  flags: Uint16Array;
+  layer: Int8Array;
+  /** Index into places.names; 0 = no name. */
+  name: Uint16Array;
+  a: Uint16Array;
+  b: Uint16Array;
+  /** Annual average daily flow of motor vehicles, in hundreds. 0 = unknown. */
+  flow: Uint16Array;
+  nodeX: Float32Array;
+  nodeZ: Float32Array;
+  controls: {
+    edge: Uint16Array;
+    /** Distance along the edge from node a, metres. */
+    at: Float32Array;
+    type: Uint8Array;
+    /** 1 = for traffic from a to b, -1 = from b to a, 0 = both. */
+    dir: Int8Array;
+    /** Controls with the same group belong to one junction. */
+    group: Uint16Array;
+  };
+}
+
+export interface GroundData {
+  /** Rings in paint order. ring = 1 marks a hole of the outer ring before it. */
+  rings: Lines;
+  type: Uint8Array;
+  ring: Uint8Array;
+  /** Coast lines with the land on the left. kind: 0 beach or natural, 1 wall or quay, 2 pier, 3 rocks. */
+  coast: Lines;
+  coastKind: Uint8Array;
+  /** Council boundary, closed ring, metres. */
+  boundary: { xs: Float32Array; zs: Float32Array };
+}
+
+export interface PlaceData {
+  count: number;
+  type: Uint8Array;
+  x: Float32Array;
+  z: Float32Array;
+  /** Heading in radians, 0 = north, clockwise. */
+  yaw: Float32Array;
+  /** Index into names; 0 = no name. */
+  name: Uint16Array;
+  names: string[];
+}
+
+export interface RegionData {
+  i: number;
+  j: number;
+  count: number;
+  /** Outer rings, open (the last point is not repeated), counter-clockwise when seen from above. */
+  rings: Lines;
+  /** Ground height at the building, metres AOD. */
+  base: Float32Array;
+  /** Height of the walls above base, metres. */
+  eaves: Float32Array;
+  /** Height of the roof above the eaves, metres. */
+  rise: Float32Array;
+  roof: Uint8Array;
+  /** Direction of the ridge in radians, 0 = north, clockwise, below pi. */
+  ridge: Float32Array;
+  type: Uint8Array;
+  /** Index into WALL_COLOURS and ROOF_COLOURS in src/core/palette.ts. */
+  wall: Uint8Array;
+  roofColour: Uint8Array;
+  flags: Uint8Array;
+  trees: { count: number; x: Float32Array; z: Float32Array; height: Float32Array; kind: Uint8Array };
+}
+
+const files = import.meta.glob('/city/*.fpb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+const manifests = import.meta.glob('/city/manifest.json', { import: 'default', eager: true }) as Record<string, Manifest>;
+
+const scaled = (source: Column, scale: number): Float32Array => {
+  const out = new Float32Array(source.length);
+  for (let i = 0; i < source.length; i++) out[i] = source[i]! * scale;
+  return out;
+};
+
+function undelta(source: Int16Array, nx: number, nz: number): Float32Array {
+  const out = new Float32Array(nx * nz);
+  let first = 0;
+  for (let row = 0; row < nz; row++) {
+    let value = (first = (first + source[row * nx]!) | 0);
+    out[row * nx] = value / 10;
+    for (let k = 1; k < nx; k++) {
+      value += source[row * nx + k]!;
+      out[row * nx + k] = value / 10;
+    }
+  }
+  return out;
+}
+
+export function decodeTerrain(c: Container<{ fine: number[]; far: number[] }>): TerrainData {
+  const [x0, z0, step, nx, nz] = c.meta.fine as [number, number, number, number, number];
+  const [fx0, fz0, fstep, fnx, fnz] = c.meta.far as [number, number, number, number, number];
+  return {
+    x0, z0, step, nx, nz, h: undelta(c.col('h'), nx, nz),
+    far: { x0: fx0, z0: fz0, step: fstep, nx: fnx, nz: fnz, h: undelta(c.col('far'), fnx, fnz) },
+  };
+}
+
+export function decodeRoads(c: Container): RoadData {
+  return {
+    count: c.col('n').length,
+    lines: decodeLines(c.col('n'), c.col('x0'), c.col('z0'), c.col('dx'), c.col('dz')),
+    cls: c.col('cls'), width: scaled(c.col('width'), 0.1), lanesF: c.col('lanesF'), lanesB: c.col('lanesB'),
+    speed: c.col('speed'), flags: c.col('flags'), layer: c.col('layer'), name: c.col('name'),
+    a: c.col('a'), b: c.col('b'), flow: c.col('flow'),
+    nodeX: scaled(c.col('nodeX'), 0.1), nodeZ: scaled(c.col('nodeZ'), 0.1),
+    controls: {
+      edge: c.col('cEdge'), at: scaled(c.col('cAt'), 0.1), type: c.col('cType'), dir: c.col('cDir'), group: c.col('cGroup'),
+    },
+  };
+}
+
+export function decodeGround(c: Container): GroundData {
+  return {
+    rings: decodeLines(c.col('n'), c.col('x0'), c.col('z0'), c.col('dx'), c.col('dz')),
+    type: c.col('type'), ring: c.col('ring'),
+    coast: decodeLines(c.col('cn'), c.col('cx0'), c.col('cz0'), c.col('cdx'), c.col('cdz')),
+    coastKind: c.col('ckind'),
+    boundary: { xs: scaled(c.col('bx'), 0.1), zs: scaled(c.col('bz'), 0.1) },
+  };
+}
+
+export function decodePlaces(c: Container<{ names: string[] }>): PlaceData {
+  return {
+    count: c.col('type').length, type: c.col('type'), x: scaled(c.col('x'), 0.1), z: scaled(c.col('z'), 0.1),
+    yaw: scaled(c.col('yaw'), (Math.PI * 2) / 256), name: c.col('name'), names: c.meta.names,
+  };
+}
+
+export function decodeRegion(c: Container<{ i: number; j: number }>): RegionData {
+  return {
+    i: c.meta.i, j: c.meta.j, count: c.col('n').length,
+    rings: decodeLines(c.col('n'), c.col('x0'), c.col('z0'), c.col('dx'), c.col('dz')),
+    base: scaled(c.col('base'), 0.1), eaves: scaled(c.col('eaves'), 0.1), rise: scaled(c.col('rise'), 0.1),
+    roof: c.col('roof'), ridge: scaled(c.col('ridge'), Math.PI / 256), type: c.col('type'), wall: c.col('wall'),
+    roofColour: c.col('roofColour'), flags: c.col('flags'),
+    trees: {
+      count: c.col('tx').length, x: scaled(c.col('tx'), 0.1), z: scaled(c.col('tz'), 0.1),
+      height: scaled(c.col('th'), 0.2), kind: c.col('tk'),
+    },
+  };
+}
+
+export class CityStore {
+  readonly manifest: Manifest;
+  terrain!: TerrainData;
+  roads!: RoadData;
+  ground!: GroundData;
+  places!: PlaceData;
+  private readonly regions = new Map<string, Promise<RegionData>>();
+
+  constructor() {
+    const manifest = manifests['/city/manifest.json'];
+    if (!manifest) throw new Error('city/manifest.json is missing. Run tools/citydata/build_city.py.');
+    this.manifest = manifest;
+  }
+
+  private url(name: string): string {
+    const url = files[`/city/${name}.fpb`];
+    if (!url) throw new Error(`city/${name}.fpb is missing`);
+    return url;
+  }
+
+  /** Loads the parts that the whole city needs: terrain, roads, ground areas and places. */
+  async loadBase(onProgress?: (done: number, total: number) => void): Promise<void> {
+    let done = 0;
+    const step = <T>(value: T): T => (onProgress?.(++done, 4), value);
+    [this.terrain, this.roads, this.ground, this.places] = await Promise.all([
+      loadContainer<{ fine: number[]; far: number[] }>(this.url('terrain')).then(decodeTerrain).then(step),
+      loadContainer<Record<string, unknown>>(this.url('roads')).then(decodeRoads).then(step),
+      loadContainer<Record<string, unknown>>(this.url('ground')).then(decodeGround).then(step),
+      loadContainer<{ names: string[] }>(this.url('places')).then(decodePlaces).then(step),
+    ]);
+  }
+
+  hasRegion(i: number, j: number): boolean {
+    return this.manifest.regions.some((r) => r.i === i && r.j === j);
+  }
+
+  /** Buildings and trees of one 2 km square. The result is cached. */
+  region(i: number, j: number): Promise<RegionData> {
+    const key = `${i}_${j}`;
+    let promise = this.regions.get(key);
+    if (!promise) {
+      promise = loadContainer<{ i: number; j: number }>(this.url(`region_${key}`)).then(decodeRegion);
+      promise.catch(() => this.regions.delete(key));
+      this.regions.set(key, promise);
+    }
+    return promise;
+  }
+}

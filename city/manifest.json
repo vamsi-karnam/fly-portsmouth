@@ -1,0 +1,130 @@
+{
+ "version": 1,
+ "built": "2026-12-30",
+ "regions": [
+  {
+   "i": -1,
+   "j": -4,
+   "buildings": 519,
+   "bytes": 10081
+  },
+  {
+   "i": -1,
+   "j": -3,
+   "buildings": 73,
+   "bytes": 2893
+  },
+  {
+   "i": -1,
+   "j": -1,
+   "buildings": 100,
+   "bytes": 3365
+  },
+  {
+   "i": -1,
+   "j": 0,
+   "buildings": 22,
+   "bytes": 3186
+  },
+  {
+   "i": 0,
+   "j": -4,
+   "buildings": 993,
+   "bytes": 21420
+  },
+  {
+   "i": 0,
+   "j": -3,
+   "buildings": 756,
+   "bytes": 16983
+  },
+  {
+   "i": 0,
+   "j": -2,
+   "buildings": 3337,
+   "bytes": 64766
+  },
+  {
+   "i": 0,
+   "j": -1,
+   "buildings": 2713,
+   "bytes": 56302
+  },
+  {
+   "i": 0,
+   "j": 0,
+   "buildings": 3151,
+   "bytes": 85007
+  },
+  {
+   "i": 0,
+   "j": 1,
+   "buildings": 1,
+   "bytes": 267
+  },
+  {
+   "i": 1,
+   "j": -4,
+   "buildings": 308,
+   "bytes": 7651
+  },
+  {
+   "i": 1,
+   "j": -3,
+   "buildings": 1740,
+   "bytes": 40637
+  },
+  {
+   "i": 1,
+   "j": -2,
+   "buildings": 6749,
+   "bytes": 97132
+  },
+  {
+   "i": 1,
+   "j": -1,
+   "buildings": 7478,
+   "bytes": 113376
+  },
+  {
+   "i": 1,
+   "j": 0,
+   "buildings": 4198,
+   "bytes": 79961
+  },
+  {
+   "i": 2,
+   "j": -4,
+   "buildings": 231,
+   "bytes": 6160
+  },
+  {
+   "i": 2,
+   "j": -3,
+   "buildings": 364,
+   "bytes": 9988
+  },
+  {
+   "i": 2,
+   "j": -2,
+   "buildings": 390,
+   "bytes": 9112
+  },
+  {
+   "i": 2,
+   "j": -1,
+   "buildings": 435,
+   "bytes": 8594
+  },
+  {
+   "i": 2,
+   "j": 0,
+   "buildings": 497,
+   "bytes": 10132
+  }
+ ],
+ "attribution": [
+  "Map data (c) OpenStreetMap contributors, available under the Open Database License",
+  "Heights (c) Environment Agency copyright and/or database right 2022. All rights reserved. Open Government Licence v3.0"
+ ]
+}

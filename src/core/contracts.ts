@@ -1,0 +1,225 @@
+/**
+ * Shared contracts between the game systems.
+ *
+ * World frame (metres): x = east, y = up (above Ordnance Datum), z = south.
+ *   x = British National Grid easting - 463000
+ *   z = -(northing - 100000)
+ * Yaw 0 looks north (-z). Positive yaw turns clockwise when seen from above (towards east).
+ */
+import type { Camera, Object3D, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import type { CityStore } from './city';
+import type { EventBus } from './events';
+import type { Quality } from './quality';
+import type { GameOptions } from './options';
+
+// ---------------------------------------------------------------- systems
+
+/** Every part of the game is a system. The game loop calls the systems in a fixed order. */
+export interface GameSystem {
+  readonly name: string;
+  init?(ctx: GameContext): Promise<void> | void;
+  /** dt is in seconds, clamped to 0.1. It is 0 while the game is paused. */
+  update?(dt: number, ctx: GameContext): void;
+}
+
+export interface GameContext {
+  readonly renderer: WebGLRenderer;
+  readonly scene: Scene;
+  readonly camera: PerspectiveCamera;
+  readonly city: CityStore;
+  readonly events: EventBus;
+  readonly quality: Quality;
+  readonly options: GameOptions;
+  /** Seconds of unpaused play. */
+  time: number;
+  paused: boolean;
+  env: EnvironmentState;
+  world: WorldQuery;
+  player: PlayerApi;
+  life: LifeApi;
+  audio: AudioApi;
+}
+
+// ---------------------------------------------------------------- environment (src/env)
+
+export type WeatherKind = 'clear' | 'cloudy' | 'overcast' | 'fog' | 'drizzle' | 'rain' | 'snow' | 'thunder';
+
+export interface EnvironmentState {
+  /** Current instant in Portsmouth, as a JavaScript Date (absolute time). */
+  now: Date;
+  /** Local clock hours in Europe/London, 0 to 24. */
+  hours: number;
+  /** 0 = Sunday. Local day in Portsmouth. */
+  weekday: number;
+  /** Unit vector from the ground towards the sun. */
+  sunDir: Vector3;
+  /** Sun elevation in degrees. Negative is below the horizon. */
+  sunElevation: number;
+  moonDir: Vector3;
+  /** Lit fraction of the moon, 0 to 1. */
+  moonPhase: number;
+  /** 0 = full night, 1 = full day. Smooth through twilight. */
+  daylight: number;
+  /** 0 = lamps off, 1 = street lamps and windows fully on. */
+  lamps: number;
+  weather: WeatherKind;
+  temperatureC: number;
+  /** 0 to 1. */
+  cloudCover: number;
+  /** Rain rate in mm/h. */
+  rain: number;
+  snow: number;
+  visibilityM: number;
+  /** 0 = dry ground, 1 = soaked. Follows the rain slowly. */
+  wetness: number;
+  /** Air movement in m/s, world frame (the direction the air moves TO). */
+  wind: Vector3;
+  gust: number;
+  /** Sea level in metres above Ordnance Datum. */
+  tide: number;
+  /** m/h, positive when the tide rises. */
+  tideRate: number;
+  /** Tells the player where the values come from. */
+  source: { weather: 'live' | 'cached' | 'typical' | 'override'; tide: 'live' | 'cached' | 'typical' | 'override' };
+  clock: ClockApi;
+}
+
+/** The clock button on the screen uses this. Time always flows smoothly, it never jumps. */
+export interface ClockApi {
+  /** True when the game shows the real time in Portsmouth. */
+  readonly live: boolean;
+  /** True while the world runs fast towards the chosen time. */
+  readonly warping: boolean;
+  /** Runs the world forward to the next moment with this local time (0 to 24 h). Takes about 6 seconds. */
+  fastForwardTo(hours: number): void;
+  /** Runs the world back to the real time. */
+  goLive(): void;
+}
+
+// ---------------------------------------------------------------- world (src/world)
+
+export type SurfaceKind = 'ground' | 'roof' | 'water' | 'vehicle' | 'prop' | 'boat';
+
+export interface SurfaceHit {
+  y: number;
+  kind: SurfaceKind;
+  /** Set for moving surfaces such as car roofs. */
+  carrier?: Carrier;
+  /** Human-readable name when the surface is a known landmark or building. */
+  label?: string;
+}
+
+export interface WorldQuery {
+  /** True when the ground and the first buildings are ready to be seen. */
+  ready: boolean;
+  /** Terrain height, on land and on the sea bed. */
+  groundHeight(x: number, z: number): number;
+  isWater(x: number, z: number): boolean;
+  /** The highest solid or water surface at or below maxY at this position. Static world only. */
+  surface(x: number, z: number, maxY?: number): SurfaceHit;
+  /**
+   * Pushes a sphere out of buildings and the ground. Writes the corrected centre into pos and the
+   * surface normal into outNormal. Returns true when there was contact.
+   */
+  collide(pos: Vector3, radius: number, outNormal: Vector3): boolean;
+  /** Signed distance to the council boundary: positive inside, negative outside, metres. */
+  boundaryDistance(x: number, z: number): number;
+  /** Ground class at a position, see GROUND in city.ts. */
+  groundType(x: number, z: number): number;
+}
+
+/** Anything that adds perchable or solid surfaces that move (vehicles, boats, landmarks with moving parts). */
+export interface SurfaceProvider {
+  /** The highest surface of this provider at or below maxY, or null. */
+  surfaceAt(x: number, z: number, maxY: number): SurfaceHit | null;
+}
+
+// ---------------------------------------------------------------- player (src/bird)
+
+export type PlayerMode = 'perched' | 'flying' | 'swooping' | 'returning' | 'riding' | 'floating';
+export type ViewMode = 'third' | 'first';
+
+/** A moving object that the bird can stand on. */
+export interface Carrier {
+  readonly id: number;
+  readonly kind: 'car' | 'van' | 'bus' | 'lorry' | 'boat' | 'ferry';
+  /** Writes the position and heading (yaw, radians) of the middle of the roof. Returns false when it is gone. */
+  roof(outPos: Vector3): { yaw: number; speed: number } | false;
+  /** Half size of the roof: x = half width, z = half length. */
+  readonly half: { x: number; z: number };
+}
+
+export interface SnatchTarget {
+  readonly id: number;
+  readonly kind: 'food' | 'fish';
+  /** Name for the screen, for example "chips" or "mackerel". */
+  readonly label: string;
+  /** Position now. Returns false when the target is gone. */
+  position(out: Vector3): boolean;
+  /** Called at the moment of contact. Returns false when the snatch missed. */
+  grab(): boolean;
+  /** Small mesh to hold in the beak. May be null. */
+  carryMesh(): Object3D | null;
+}
+
+export interface PlayerApi {
+  readonly position: Vector3;
+  readonly velocity: Vector3;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  mode: PlayerMode;
+  view: ViewMode;
+  /** Horizontal speed, m/s. */
+  speed: number;
+  /** Height above the surface below, metres. */
+  clearance: number;
+  /** The target under the crosshair, or null. */
+  target: SnatchTarget | null;
+  carrier: Carrier | null;
+  /** Makes a perched bird take off, for example when a person shoos it. */
+  launch(reason: 'input' | 'shooed' | 'shaken'): void;
+  /** Moves the bird at once. Used by the map, the challenges and the tests. */
+  teleport(x: number, y: number, z: number, yaw?: number): void;
+  /** Adds a push in m/s (gusts, near misses, boundary). */
+  impulse(v: Vector3): void;
+}
+
+// ---------------------------------------------------------------- city life (src/life)
+
+export interface LifeApi {
+  /** Snatch targets near a position. The array is reused between calls. */
+  targets(x: number, z: number, radius: number): readonly SnatchTarget[];
+  readonly surfaces: SurfaceProvider;
+  /** Numbers for the debug panel and the audio mix. */
+  stats: { people: number; vehicles: number; boats: number };
+  /** 0 to 1: how busy the street is near the player. Drives the crowd and traffic sound beds. */
+  bustle: number;
+  /** 0 to 5: the "Most Wanted Gull" level. */
+  wanted: number;
+}
+
+// ---------------------------------------------------------------- audio (src/audio)
+
+/** Groups of spoken lines. The text and the takes are in src/audio/lines.ts. */
+export type LineGroup =
+  | 'shoo' | 'snatched' | 'startled' | 'driver' | 'splat' | 'chat' | 'fisher' | 'tourist' | 'wanted';
+
+export type SoundId =
+  | 'gull-cry' | 'gull-squawk' | 'flap' | 'splat' | 'gulp' | 'splash' | 'horn-car' | 'horn-van' | 'horn-bus'
+  | 'horn-ship' | 'bike-bell' | 'crossing-beep' | 'postcard' | 'challenge-start' | 'challenge-win' | 'thunder' | 'shutter';
+
+export interface AudioApi {
+  play(id: SoundId, at?: Vector3, gain?: number): void;
+  /**
+   * Speaks a random line of the group from a position. The voice can be heard only within a few
+   * metres. Returns the text (for the speech bubble), or null when the speaker is out of range.
+   */
+  say(group: LineGroup, at: Vector3, voice: number): string | null;
+  muted: boolean;
+  volume: number;
+  /** Must be called from a user gesture. */
+  unlock(): void;
+}
+
+export type AnyCamera = Camera;

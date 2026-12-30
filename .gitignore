@@ -1,0 +1,35 @@
+# Private working notes (never published)
+MEMORY.md
+PLAN.md
+AUTHOR-NOTES.md
+
+# Dependencies and builds
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+
+# Raw downloaded source data and pipeline caches (only processed tiles are published)
+data/raw/
+data/cache/
+tools/**/__pycache__/
+.venv*/
+*.pyc
+
+# Local environment, secrets and host state
+.env
+.env.*
+!.env.example
+.netlify/
+
+# Test output
+test-output/
+playwright-report/
+test-results/
+
+# OS and editor
+.DS_Store
+Thumbs.db
+.vscode/
+*.log
+.claude/

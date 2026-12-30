@@ -1,0 +1,25 @@
+{
+  "name": "fly-portsmouth",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Fly a herring gull over a real-scale digital twin of Portsmouth, in the browser.",
+  "license": "GPL-3.0-or-later",
+  "author": "Vamsi Karnam",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5317 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4317 --strictPort",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

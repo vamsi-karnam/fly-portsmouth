@@ -1,0 +1,184 @@
+import { Vector3 } from 'three';
+import type { ClockApi, EnvironmentState, GameContext, GameSystem, WeatherKind } from '../core/contracts';
+import type { GameOptions } from '../core/options';
+import { averageWeather } from './climate';
+import { fetchLive, kindFromCode, readCache, REFRESH_MS, type HourWeather, type LiveData } from './live';
+import { localTime, moonDirection, parseLocal, sunDirection, tideAt } from './sky-maths';
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const WARP_SECONDS = 6;
+
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+const smooth = (a: number, b: number, v: number) => {
+  const t = clamp01((v - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+
+/** Base values for the weather that a test option forces. */
+const TYPICAL: HourWeather = {
+  t: 0, code: 2, temperature: 12, rain: 0, snow: 0, cloud: 0.45, visibility: 22_000, wind: 5, windFrom: 235, gust: 8,
+};
+
+const OVERRIDES: Record<WeatherKind, Partial<HourWeather>> = {
+  clear: { code: 0, cloud: 0.08, visibility: 40_000 },
+  cloudy: { code: 2, cloud: 0.5 },
+  overcast: { code: 3, cloud: 1, visibility: 16_000 },
+  fog: { code: 45, cloud: 1, visibility: 350, wind: 1, gust: 2 },
+  drizzle: { code: 53, cloud: 1, rain: 0.6, visibility: 8000 },
+  rain: { code: 63, cloud: 1, rain: 4, visibility: 5000, wind: 8, gust: 14 },
+  snow: { code: 73, cloud: 1, snow: 1, visibility: 2500, temperature: 0 },
+  thunder: { code: 95, cloud: 1, rain: 9, visibility: 4000, wind: 10, gust: 18 },
+};
+
+export class Environment implements GameSystem, EnvironmentState {
+  readonly name = 'environment';
+
+  now = new Date();
+  hours = 12;
+  weekday = 0;
+  readonly sunDir = new Vector3(0, 1, 0);
+  sunElevation = 45;
+  readonly moonDir = new Vector3(0, -1, 0);
+  moonPhase = 0.5;
+  daylight = 1;
+  lamps = 0;
+  weather: WeatherKind = 'cloudy';
+  temperatureC = 12;
+  cloudCover = 0.4;
+  rain = 0;
+  snow = 0;
+  visibilityM = 20_000;
+  wetness = 0;
+  readonly wind = new Vector3();
+  gust = 6;
+  tide = 0;
+  tideRate = 0;
+  source: EnvironmentState['source'] = { weather: 'typical', tide: 'typical' };
+  readonly clock: ClockApi;
+
+  private live: LiveData | null = readCache();
+  private lastFetch = -Infinity;
+  /** Game time minus real time, ms. */
+  private shift = 0;
+  private warp: { from: number; to: number; t: number; live: boolean } | null = null;
+  private readonly frozen: number | null;
+  private started = false;
+  private readonly forced: HourWeather | null;
+
+  constructor(private readonly options: GameOptions) {
+    this.frozen = options.time ? parseLocal(options.time) : null;
+    if (this.frozen !== null) this.shift = this.frozen - Date.now();
+    this.forced = options.weather ? { ...TYPICAL, ...OVERRIDES[options.weather] } : null;
+    if (this.live) this.source.weather = 'cached';
+    const self = this;
+    this.clock = {
+      get live() {
+        return self.warp ? self.warp.live : Math.abs(self.shift) < 1000;
+      },
+      get warping() {
+        return self.warp !== null;
+      },
+      fastForwardTo(hours: number) {
+        const current = localTime(Date.now() + self.shift).hours;
+        const ahead = (((hours - current) % 24) + 24) % 24;
+        self.warp = { from: self.shift, to: self.shift + ahead * HOUR, t: 0, live: false };
+      },
+      goLive() {
+        // Go forward to the real clock time when that is possible, so the sun always moves the natural way.
+        const behind = ((-self.shift % DAY) + DAY) % DAY;
+        self.warp = { from: self.shift, to: self.shift + behind, t: 0, live: true };
+      },
+    };
+  }
+
+  init(): void {
+    this.refresh();
+    this.apply(0);
+  }
+
+  update(dt: number, _ctx: GameContext): void {
+    if (this.warp) {
+      this.warp.t += dt / WARP_SECONDS;
+      const k = smooth(0, 1, this.warp.t);
+      this.shift = this.warp.from + (this.warp.to - this.warp.from) * k;
+      if (this.warp.t >= 1) {
+        // A whole number of days ahead looks the same as today, so live mode drops the extra days.
+        this.shift = this.warp.live ? 0 : this.warp.to % (7 * DAY);
+        this.warp = null;
+      }
+    }
+    if (performance.now() - this.lastFetch > REFRESH_MS) this.refresh();
+    this.apply(dt);
+  }
+
+  private refresh(): void {
+    this.lastFetch = performance.now();
+    if (this.forced && this.options.tide !== null) return;
+    void fetchLive(this.live).then((data) => {
+      this.live = data;
+      if (data.now && Date.now() - data.fetched < REFRESH_MS * 2) this.source.weather = 'live';
+      if (data.tide && Date.now() - data.tide.t < 3 * HOUR) this.source.tide = 'live';
+    });
+  }
+
+  /** Weather at a game time: the live value now, or the forecast hour when the clock is shifted. */
+  private weatherAt(ms: number): HourWeather {
+    if (this.forced) return this.forced;
+    const live = this.live;
+    if (!live) return averageWeather(ms);
+    if (live.now && Math.abs(ms - live.now.t) < 1.5 * HOUR) return live.now;
+    const hours = live.hours;
+    const index = hours.length ? Math.round((ms - hours[0]!.t) / HOUR) : -1;
+    return hours[index] ?? averageWeather(ms);
+  }
+
+  private apply(dt: number): void {
+    // With a fixed test time the clock still runs, but only during unpaused play.
+    if (this.frozen !== null && !this.warp && dt >= 0 && !this.started) this.shift = this.frozen - Date.now();
+    this.started = true;
+    const ms = Date.now() + this.shift;
+    this.now.setTime(ms);
+    const local = localTime(ms);
+    this.hours = local.hours;
+    this.weekday = local.weekday;
+    sunDirection(ms, this.sunDir);
+    this.moonPhase = moonDirection(ms, this.moonDir);
+    this.sunElevation = (Math.asin(this.sunDir.y) * 180) / Math.PI;
+
+    const w = this.weatherAt(ms);
+    const first = dt === 0;
+    const ease = (from: number, to: number, seconds: number) => (first ? to : from + (to - from) * Math.min(1, dt / (this.warp ? 0.6 : seconds)));
+    this.weather = kindFromCode(w.code, w.cloud);
+    this.temperatureC = ease(this.temperatureC, w.temperature, 20);
+    this.cloudCover = ease(this.cloudCover, w.cloud, 20);
+    this.rain = ease(this.rain, w.rain, 12);
+    this.snow = ease(this.snow, w.snow, 12);
+    this.visibilityM = ease(this.visibilityM, w.visibility, 20);
+    this.gust = ease(this.gust, w.gust, 15);
+    this.wetness = ease(this.wetness, clamp01(w.rain * 0.8 + (w.snow > 0 ? 0.3 : 0)), w.rain > 0 ? 30 : 180);
+    if (this.options.wind) this.wind.set(this.options.wind[0], 0, this.options.wind[1]);
+    else {
+      // "windFrom" is the compass direction the wind comes from, so the air moves the opposite way.
+      const angle = (w.windFrom * Math.PI) / 180;
+      this.wind.set(ease(this.wind.x, -Math.sin(angle) * w.wind, 15), 0, ease(this.wind.z, Math.cos(angle) * w.wind, 15));
+    }
+
+    // Civil twilight ends at -6 degrees, nautical at -12.
+    this.daylight = smooth(-9, 6, this.sunElevation);
+    this.lamps = 1 - smooth(-3.5, 2.5, this.sunElevation + (0.5 - this.cloudCover) * 2);
+
+    if (this.options.tide !== null) {
+      this.tide = this.options.tide;
+      this.tideRate = 0;
+      this.source.tide = 'override';
+    } else {
+      const reading = this.live?.tide;
+      // The gauge also shows the weather surge. Keep it near the reading time and fade it over a day.
+      const surge = reading ? (reading.level - tideAt(reading.t)) * Math.exp(-Math.abs(ms - reading.t) / DAY) : 0;
+      this.tide = tideAt(ms) + surge;
+      this.tideRate = (tideAt(ms + 600_000) - tideAt(ms - 600_000)) * 3;
+    }
+    if (this.forced) this.source.weather = 'override';
+  }
+}
