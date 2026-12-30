@@ -83,7 +83,7 @@ export class Audio implements GameSystem, AudioApi {
     const again = () => {
       if (!this.game?.paused) this.wake();
     };
-    for (const type of ['pointerdown', 'keydown', 'touchend'] as const) addEventListener(type, again, { passive: true });
+    for (const type of ['pointerdown', 'keydown', 'touchend'] as const) addEventListener(type, again, { passive: true, capture: true });
     return audio;
   }
 

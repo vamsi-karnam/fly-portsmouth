@@ -1,5 +1,6 @@
 /** Puts all sounds together: one set of loudspeaker nodes, one listener, and the messages of the game. */
-import type { Carrier, GameContext, LineGroup, SoundId } from '../core/contracts';
+import { Vector3 } from 'three';
+import type { Carrier, GameContext, LineGroup, SoundId, SoundSource } from '../core/contracts';
 import { Rng } from '../core/rng';
 import { Ambience } from './ambience';
 import { Bank } from './bank';
@@ -39,6 +40,7 @@ export class Engine {
   private warping = false;
   private later: { at: number; run: () => void }[] = [];
   private age = 0;
+  private stocked = false;
   /** Messages of the game make sound only while somebody can hear it. */
   live = (): boolean => this.audio?.state === 'running' && !this.ctx.audio.muted;
 
@@ -90,10 +92,21 @@ export class Engine {
     events.on('snatch:end', ({ success }) => live() && success && this.play('gulp'));
     events.on('life:splat', ({ at }) => live() && this.play('splat', at));
     events.on('life:horn', ({ at, kind }) => live() && this.play(HORNS[kind], at));
+    events.on('player:dodge', ({ source }) => live() && this.warn(source));
     // These can come while the game is paused, so they go through the switch, which wakes the sound.
     events.on('postcard:found', () => this.ctx.audio.play('postcard'));
     events.on('challenge:start', () => this.ctx.audio.play('challenge-start'));
     events.on('challenge:end', ({ success }) => this.ctx.audio.play(success ? 'challenge-win' : 'challenge-end'));
+  }
+
+  /** The bird jumped away in front of a vehicle: the driver uses the horn, a cyclist the bell, and the gull complains. */
+  private warn({ kind, pose }: SoundSource): void {
+    const { x, y, z } = pose;
+    const id: SoundId = /cycle$|bike|scooter/.test(kind) && kind !== 'motorcycle' ? 'bike-bell'
+      : /bus|decker/.test(kind) ? 'horn-bus' : /lorry|artic/.test(kind) ? 'horn-lorry' : /van|ambulance/.test(kind) ? 'horn-van'
+      : /ferry|hovercraft|ship/.test(kind) ? 'horn-ferry' : /yacht|fishing|patrol/.test(kind) ? 'splash' : 'horn-car';
+    this.play(id, new Vector3(x, y + 1, z));
+    this.after(0.25, () => this.gulls.own('alarm', this.mixer!.world, 0.5));
   }
 
   /** The player calls. Wild gulls often answer. */
@@ -114,7 +127,8 @@ export class Engine {
     if (this.later.length < 12) this.later.push({ at: this.age + seconds, run });
   }
 
-  play(id: SoundId, at?: Position, gain = 1): void {
+  /** `again`: a sound that is not made yet comes a moment later instead of never. */
+  play(id: SoundId, at?: Position, gain = 1, again = 4): void {
     const { mixer, audio } = this;
     if (!mixer || !audio) return;
     if (id === 'flap') return this.flight.flap(0.6, this.ctx.player.view === 'first', audio.currentTime);
@@ -125,9 +139,13 @@ export class Engine {
       return;
     }
     const e = EFFECTS[id];
-    if (!e || this.repeated(id, at)) return;
+    if (!e || (again === 4 && this.repeated(id, at))) return;
     const buffer = e.takes ? this.bank.take(e.sound, e.takes, this.rng) : this.bank.get(e.sound);
-    if (!buffer) return;
+    if (!buffer) {
+      const place = at && { x: at.x, y: at.y, z: at.z };
+      if (again) this.after(0.1, () => this.play(id, place, gain, again - 1));
+      return;
+    }
     const vary = e.vary ?? 0;
     const rate = vary ? this.rng.range(1 - vary, 1 + vary) : 1;
     if (!at || SCREEN_SOUNDS.has(id)) this.shots.flat(buffer, SCREEN_SOUNDS.has(id) ? mixer.screens : mixer.world, { gain: e.gain * gain, rate });
@@ -149,7 +167,7 @@ export class Engine {
     const { player } = this.ctx;
     const p = player.position;
     this.ear.move(p.x, p.y, p.z, this.heading());
-    return this.voices.say(group, at, voice, this.ear, this.ctx.time, audible, group === 'driver' ? player.carrier : null);
+    return this.voices.say(group, at, voice, this.ear, this.ctx.time, audible);
   }
 
   /** The camera shows what is left and right for the player, in both views. */
@@ -191,6 +209,11 @@ export class Engine {
       if (this.warping) this.play('clock-swish');
     }
     for (let i = this.later.length - 1; i >= 0; i--) if (this.age >= this.later[i]!.at) this.later.splice(i, 1)[0]!.run();
+    if (this.age > 8 && !this.stocked) {
+      // Everything that must answer at once is made before somebody asks for it. Thunder waits for its weather.
+      this.stocked = true;
+      for (const e of Object.values(EFFECTS)) if (e.sound !== 'thunder') e.takes ? this.bank.wantTakes(e.sound, e.takes) : this.bank.want(e.sound);
+    }
     // The talk of the streets comes when the first rush of the start is over.
     if (this.age > 6 && this.voices.packs[0]!.loaded) void this.voices.packs[1]!.load();
   }

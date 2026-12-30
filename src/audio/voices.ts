@@ -1,6 +1,5 @@
 /** People who speak: which line, how far it carries, and at most three voices at the same time. */
-import { Vector3 } from 'three';
-import type { Carrier, LineGroup } from '../core/contracts';
+import type { LineGroup } from '../core/contracts';
 import type { Rng } from '../core/rng';
 import { LinePicker, PACKS, REACH, type Line } from './lines';
 import { ClipPack } from './packs';
@@ -38,13 +37,11 @@ export function makeRoom(active: readonly Speech[], group: LineGroup, voice: num
 interface Sound {
   source: AudioBufferSourceNode | null;
   place: Place;
-  x: number;
-  y: number;
-  z: number;
-  carrier: Carrier | null;
+  /** The caller's own object: a person who walks or a driver in a moving car takes the voice along. */
+  at: Position;
 }
 
-type Position = { x: number; y: number; z: number };
+type Position = { readonly x: number; readonly y: number; readonly z: number };
 
 export class Voices {
   readonly packs: ClipPack[] = [];
@@ -55,7 +52,6 @@ export class Voices {
   private audio: BaseAudioContext | null = null;
   private out: AudioNode | null = null;
   private hrtf = false;
-  private readonly spot = new Vector3();
 
   constructor(rng: Rng) {
     this.picker = new LinePicker(rng);
@@ -69,7 +65,7 @@ export class Voices {
   }
 
   /** See AudioApi.say. The text also comes back when the sound is off, so the speech bubbles still tell the joke. */
-  say(group: LineGroup, at: Position, voice: number, ear: Ear, time: number, audible: boolean, carrier: Carrier | null): string | null {
+  say(group: LineGroup, at: Position, voice: number, ear: Ear, time: number, audible: boolean): string | null {
     const { reach, rank } = REACH[group];
     if (ear.look(at.x, at.y, at.z) >= reach) return null;
     this.tidy(time);
@@ -82,13 +78,13 @@ export class Voices {
     this.active.push(speech);
     if (audible && this.audio && this.out) {
       const place = new Place(this.audio, this.out, this.hrtf);
-      const sound: Sound = { source: null, place, x: at.x, y: at.y, z: at.z, carrier };
+      const sound: Sound = { source: null, place, at };
       speech.sound = sound;
       void this.packs[line.pack]!.clip(line.clip).then((buffer) => {
         // The speech can be over or replaced while the clip was decoded.
         if (!buffer || speech.sound !== sound || !this.audio) return;
         const t = this.audio.currentTime;
-        ear.look(sound.x, sound.y, sound.z);
+        ear.look(sound.at.x, sound.at.y, sound.at.z);
         place.set(ear, this.gain(speech, ear.distance), t);
         const source = this.audio.createBufferSource();
         source.buffer = buffer;
@@ -113,13 +109,7 @@ export class Voices {
     for (const s of this.active) {
       const sound = s.sound;
       if (!sound) continue;
-      if (sound.carrier && sound.carrier.roof(this.spot)) {
-        // The driver sits under the roof.
-        sound.x = this.spot.x;
-        sound.y = this.spot.y - 0.6;
-        sound.z = this.spot.z;
-      }
-      ear.look(sound.x, sound.y, sound.z);
+      ear.look(sound.at.x, sound.at.y, sound.at.z);
       const gain = this.gain(s, ear.distance);
       if (!sound.source) continue;
       sound.place.set(ear, gain, t);

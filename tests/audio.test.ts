@@ -15,7 +15,7 @@ import { waveEnergy } from '../src/audio/sea';
 import { airCutoff, carry, doppler, Ear } from '../src/audio/space';
 import { flap, noise } from '../src/audio/synth';
 import { HumMap, songbirds, thunderAt, trafficAt } from '../src/audio/town';
-import { engineRate, motorFor, MOTORS } from '../src/audio/vehicles';
+import { engineRate, motorFor, MOTORS, Vehicles } from '../src/audio/vehicles';
 import { Voices } from '../src/audio/voices';
 import { decodeGround, decodeRoads, decodeTerrain } from '../src/core/city';
 import { parseContainer, type Container } from '../src/core/container';
@@ -210,10 +210,10 @@ describe('who can be heard', () => {
   it('gives the text in range and nothing out of range', () => {
     ear.move(100, 20, -50, 0);
     const v = voices();
-    expect(v.say('chat', { x: 100, y: 20, z: -40 }, 1, ear, 0, false, null)).toMatch(/\w/);
-    expect(v.say('chat', { x: 100, y: 20, z: -27 }, 3, ear, 0, false, null)).toBeNull();
-    expect(v.say('shoo', { x: 100, y: 20, z: -20 }, 3, ear, 0, false, null)).toMatch(/\w/);
-    expect(v.say('shoo', { x: 100, y: 20, z: -4 }, 0, ear, 0, false, null)).toBeNull();
+    expect(v.say('chat', { x: 100, y: 20, z: -40 }, 1, ear, 0, false)).toMatch(/\w/);
+    expect(v.say('chat', { x: 100, y: 20, z: -27 }, 3, ear, 0, false)).toBeNull();
+    expect(v.say('shoo', { x: 100, y: 20, z: -20 }, 3, ear, 0, false)).toMatch(/\w/);
+    expect(v.say('shoo', { x: 100, y: 20, z: -4 }, 0, ear, 0, false)).toBeNull();
   });
 
   it('is full at 3 m, clearly weaker at 12 m and silent at the end of the range', () => {
@@ -228,13 +228,13 @@ describe('who can be heard', () => {
     ear.move(0, 0, 0, 0);
     const v = voices();
     const at = { x: 2, y: 0, z: 0 };
-    expect(v.say('chat', at, 0, ear, 0, false, null)).not.toBeNull();
-    expect(v.say('chat', at, 0, ear, 0.1, false, null)).toBeNull();
-    expect(v.say('chat', at, 1, ear, 0.2, false, null)).not.toBeNull();
-    expect(v.say('chat', at, 3, ear, 0.3, false, null)).toBeNull();
-    expect(v.say('snatched', at, 2, ear, 0.4, false, null)).not.toBeNull();
+    expect(v.say('chat', at, 0, ear, 0, false)).not.toBeNull();
+    expect(v.say('chat', at, 0, ear, 0.1, false)).toBeNull();
+    expect(v.say('chat', at, 1, ear, 0.2, false)).not.toBeNull();
+    expect(v.say('chat', at, 3, ear, 0.3, false)).toBeNull();
+    expect(v.say('snatched', at, 2, ear, 0.4, false)).not.toBeNull();
     expect(v.speaking).toBe(3);
-    expect(v.say('snatched', at, 3, ear, 0.5, false, null)).not.toBeNull();
+    expect(v.say('snatched', at, 3, ear, 0.5, false)).not.toBeNull();
     expect(v.speaking).toBe(3);
     v.update(ear, 10, 0);
     expect(v.speaking).toBe(0);
@@ -449,6 +449,37 @@ describe('vehicles', () => {
     const share = Array.from({ length: 2000 }, (_, i) => motorFor('hatch', i)).filter((m) => m === MOTORS.electric).length / 2000;
     expect(share).toBeGreaterThan(0.08);
     expect(share).toBeLessThan(0.16);
+  });
+
+  it('never use more voices than the limit, and take the near ones', () => {
+    // A sound card that only counts: every node has every parameter, and nothing is heard.
+    let running = 0;
+    const param = () => ({ value: 0, setValueAtTime() {}, setTargetAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {} });
+    const node = () => ({ gain: param(), frequency: param(), Q: param(), pan: param(), playbackRate: param(), connect: (n: unknown) => n, disconnect() {}, start: () => void running++, stop: () => void running-- });
+    const audio = { currentTime: 0, sampleRate: 44100, createGain: node, createBiquadFilter: node, createStereoPanner: node, createBufferSource: node } as unknown as BaseAudioContext;
+    const cars = Array.from({ length: 60 }, (_, i) => ({ id: i * 7, kind: 'van', pose: { x: 4 + i * 1.5, y: 1, z: 0 }, v: 9, a: 0 }));
+    const life = { vehicles: cars as typeof cars | undefined };
+    const v = new Vehicles(audio, { get: () => ({ duration: 2 }) } as never, {} as never, {} as never, false, 8, { life, env: { wetness: 0 } } as never);
+    const ear = new Ear();
+    const play = (seconds: number) => {
+      for (let t = 0; t < seconds; t += 0.05) {
+        (audio as { currentTime: number }).currentTime += 0.05;
+        v.update(0.05, audio.currentTime, ear);
+        expect(v.sounding).toBeLessThanOrEqual(8);
+      }
+    };
+    play(2);
+    expect(v.sounding).toBe(8);
+    expect(running).toBe(24);
+    // The bird flies to the other end of the row: the voices follow.
+    ear.move(92, 1, 0, 0);
+    play(2);
+    expect(v.sounding).toBe(8);
+    expect(running).toBe(24);
+    life.vehicles = undefined;
+    play(1);
+    expect(v.sounding).toBe(0);
+    expect(running).toBe(0);
   });
 
   it('sound higher when they come and lower when they go', () => {

@@ -68,7 +68,7 @@ export class Sea {
     }
     // Groups of waves: sines without a common period, so nobody hears a loop.
     const swell = 1 + 0.2 * Math.sin(t * 0.71) + 0.13 * Math.sin(t * 1.13 + 2) + 0.09 * Math.sin(t * 0.37 + 4);
-    this.bed.set(0.45 * swell * Math.max(open, shoreBed), t, 700 + 7000 * Math.exp(-Math.min(height, this.distance) / 120), side);
+    this.bed.set(0.3 * swell * Math.max(open, shoreBed), t, 700 + 7000 * Math.exp(-Math.min(height, this.distance) / 120), side);
     if (k < 0) return;
 
     if (this.shore !== 'wall') {
@@ -78,7 +78,7 @@ export class Sea {
         const stones = this.shore === 'shingle';
         const at = coast.along(k, rng.range(-75, 75));
         const buffer = stones ? this.bank.take('shingle', 4, rng) : this.bank.take('sand', 2, rng);
-        const gain = (stones ? 0.5 : 0.34) * (this.shore === 'mud' ? 0.35 : 1) * Math.min(1.15, this.energy) * rng.range(0.65, 1.1);
+        const gain = (stones ? 0.6 : 0.4) * (this.shore === 'mud' ? 0.35 : 1) * Math.min(1.15, this.energy) * rng.range(0.65, 1.1);
         // A strong wave is slow and deep, a small one is quick.
         if (buffer) this.shots.at(buffer, this.out, coast.x[at]!, env.tide, coast.z[at]!, { gain, rate: rng.range(0.96, 1.16) - 0.12 * this.energy, full: 14, reach: 300 });
       }
