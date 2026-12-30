@@ -79,6 +79,8 @@ export class Vehicle {
   why: 'free' | 'leader' | 'signal' | 'crossing' | 'junction' | 'person' | 'stop' = 'free';
   busStop = -1;
   dwell = 0;
+  /** Somebody comes the other way close by. */
+  meets = false;
   /** The bird rides here: extra braking and a swerve that the ride script sets. */
   force = 0;
   swerve = 0;
@@ -102,9 +104,13 @@ export class Vehicle {
 
 const COMFORT = 2.2;
 const STAND = 1.9;
+/** A bus or lorry cannot follow a bend with a radius of six metres: it would sweep over both sides of the corner. */
+const TIGHT = 3.8;
 const SAMPLE = 25;
 const point: PathPoint = { x: 0, y: 0, z: 0, tx: 0, tz: 0 };
 const axle: PathPoint = { x: 0, y: 0, z: 0, tx: 0, tz: 0 };
+/** Second result of leadsInBend. */
+let beside = 0;
 
 export class Traffic {
   readonly vehicles: Vehicle[] = [];
@@ -119,6 +125,7 @@ export class Traffic {
   /** A bus has stopped, and it goes on. */
   onBus: ((v: Vehicle, place: number, open: boolean) => void) | null = null;
   private readonly rng: Rng;
+  private turn = 0;
   private ids = 1;
   private readonly cells = new Map<number, number[]>();
   private sampleLink = new Uint16Array(0);
@@ -182,12 +189,30 @@ export class Traffic {
   step(dt: number): void {
     const { vehicles, signals } = this;
     signals.update(dt);
+    this.turn = (this.turn + 1) % 6;
+    for (let i = this.turn; i < vehicles.length; i += 6) this.lookOut(vehicles[i]!);
     for (const v of vehicles) this.plan(v);
     for (const v of vehicles) v.a = this.drive(v, dt);
     for (const v of vehicles) this.move(v, dt);
     for (let i = vehicles.length - 1; i >= 0; i--) {
       const v = vehicles[i]!;
       if (v.leaving && v.shown <= 0 && !v.held) this.remove(i);
+    }
+  }
+
+  /** In a narrow street or a tight bend drivers keep more to the left while somebody passes the other way. */
+  private lookOut(v: Vehicle): void {
+    v.meets = false;
+    if (v.info.slim) return;
+    const { x, z, yaw } = v.pose;
+    const fx = Math.sin(yaw), fz = -Math.cos(yaw);
+    for (const u of this.vehicles) {
+      const dx = u.pose.x - x, dz = u.pose.z - z;
+      if (dx > 24 || dx < -24 || dz > 24 || dz < -24 || u === v || u.info.slim) continue;
+      const ahead = dx * fx + dz * fz, across = -dx * fz + dz * fx;
+      if (ahead < -v.length || across < -2 || across > 3.4 || fx * Math.sin(u.pose.yaw) - fz * Math.cos(u.pose.yaw) > -0.2) continue;
+      v.meets = true;
+      return;
     }
   }
 
@@ -207,6 +232,12 @@ export class Traffic {
     }
   }
 
+  /** True for a lane that only leads into corners that are too sharp for a bus or lorry. */
+  private isTight(lane: Track): boolean {
+    if (!lane.next.length) this.net.build(this.net.junctions[lane.link!.junctionOut]!);
+    return lane.next.length > 0 && lane.next.every((c) => c.speed < TIGHT);
+  }
+
   private choose(v: Vehicle, lane: Track, avoid: Link | null): Track | null {
     const link = lane.link!;
     if (!lane.next.length) this.net.build(this.net.junctions[link.junctionOut]!);
@@ -215,12 +246,13 @@ export class Traffic {
     const weigh = (c: Track): number => {
       const to = c.to!.link!;
       if (to.dead || to === avoid || (to.busOnly && v.info.carrier !== 'bus') || (major && !to.major && link.major)) return 0;
+      if (v.info.wide && (c.speed < TIGHT || this.isTight(c.to!))) return 0;
       const straight = Math.abs(c.turn) < 0.6 ? 1.5 : 1;
       // Lanes that are full are less attractive.
       return Math.sqrt(to.flow) * straight * (to.cls > 4 && link.cls <= 4 ? 0.55 : 1) / (1 + c.to!.users.length * 0.4);
     };
     for (const c of lane.next) sum += weigh(c);
-    if (sum <= 0) return lane.next[0] ?? null;
+    if (sum <= 0) return lane.next.reduce<Track | null>((best, c) => (c.to!.link!.dead || c.to!.link === avoid || (best && Math.abs(best.turn) <= Math.abs(c.turn)) ? best : c), null) ?? lane.next[0] ?? null;
     let r = this.rng.next() * sum;
     for (const c of lane.next) {
       r -= weigh(c);
@@ -249,7 +281,7 @@ export class Traffic {
       let a = info.pull * (1 - (target / g) ** 2);
       // The model is soft for things that appear late. Never plan to stop behind them.
       if (v.v > speed) {
-        const need = (v.v * v.v - speed * speed) / (2 * Math.max(0.05, g - s0 * 0.45));
+        const need = (v.v * v.v - speed * speed) / (2 * Math.max(0.05, reason === 'leader' ? g - s0 * 0.45 : distance));
         if (need > 2.6) a = Math.min(a, -need * 1.08);
       }
       if (a < least) {
@@ -302,23 +334,39 @@ export class Traffic {
             const u = record.v;
             if (u === v) continue;
             const front = u.s + record.base, rear = front - u.length;
-            if ((own && front <= v.s) || rear > c.otherTo) continue;
+            // A cycle keeps to the side, so it needs more room before the ways are clear of each other. The same goes for
+            // a bus or lorry, and a trailer cuts the corner on top of that.
+            const clear = v.info.slim || v.info.wide || u.info.wide ? c.otherWideTo + (v.info.trailer || u.info.trailer ? 2.5 : 0) : c.otherTo;
+            if ((own && front <= v.s) || rear > clear) continue;
             obstacle(offset + rear, u.v, 'leader');
           }
         }
       }
-      // Slow down in time for the bend.
+      // Slow down in time for the bend, and keep that speed until the middle of the vehicle is past it.
+      for (let b = 0; b < track.bends.length; b += 2) {
+        const d = offset + track.bends[b]!, limit = track.bends[b + 1]! * Math.min(1.1, v.eager);
+        if (d > -info.length / 2 && limit < wish) wish = Math.min(wish, Math.sqrt(limit * limit + 2 * 1.7 * Math.max(0, d)));
+      }
       if (!own) {
         const limit = Math.min(info.top, track.link ? track.link.speed * v.eager : track.speed);
         if (limit < v.v || limit < wish) wish = Math.min(wish, Math.sqrt(limit * limit + 2 * 1.7 * Math.max(0, offset)));
       }
       offset += track.length;
     }
-    if (!info.slim && v.side > 0.25) this.stayBeside(v);
+    if (!info.slim) {
+      if (v.side > 0.25) this.stayBeside(v);
+      const lead = this.leadsInBend(v);
+      if (lead) {
+        if (beside > 0) obstacle(beside, lead.v, 'leader');
+        else wish = Math.min(wish, Math.max(1.5, lead.v * 0.75));
+      }
+    }
     v.waited = atMouth && v.v < 1.5 ? v.waited + dt : v.v > 2.5 ? 0 : v.waited;
     const person = this.personAhead(v, stopping + 7);
     if (person < Infinity) obstacle(person, 0, 'person');
     if (info.slim && v.track.link && v.v > 1) v.sideWish += Math.sin(v.rolled * 0.35 + v.id) * 0.06;
+    // Not beside a cycle or at a bus stop: there the place in the lane is taken already.
+    if (v.meets && v.sideWish === 0) v.sideWish = -this.spare(v);
     v.sideWish += v.swerve;
 
     v.why = least < 0.3 ? why : 'free';
@@ -338,6 +386,13 @@ export class Traffic {
     return -Math.max(0, width / 2 - 0.75);
   }
 
+  /** How far a vehicle can move to the left in its lane. Parked cars are a hard limit, a kerb is not. */
+  private spare(v: Vehicle): number {
+    const { link } = v.track;
+    if (link && (link.along ? link.chain.parkLeft : link.chain.parkRight)) return clamp((this.laneWidth(link) - v.info.width) / 2, 0, 0.35);
+    return v.info.wide ? 0.15 : 0.35;
+  }
+
   private laneWidth(link: Link): number {
     const { chain } = link;
     const w = this.net.roads.width[chain.pieces[0]!.edge]!;
@@ -349,15 +404,21 @@ export class Traffic {
   private passes(v: Vehicle, u: Vehicle, track: Track, gap: number): boolean {
     // A cycle does not brake for the car that passes it.
     if (v.info.slim && !u.info.slim) return u.side - v.side > (v.info.width + u.info.width) / 2 + 0.1;
-    if (!u.info.slim || v.info.slim || !track.link || v.info.wide) return false;
-    const width = this.laneWidth(track.link);
-    if (width < 3.1) return false;
+    if (!u.info.slim || v.info.slim || v.info.wide) return false;
     const apart = (v.info.width + u.info.width) / 2 + 0.45;
     const front = gap + u.length;
+    if (!track.link) {
+      // Side by side into a junction: stay side by side, nobody can stop here.
+      if (gap > 1 || Math.abs(v.side - u.side) < apart - 0.35) return false;
+      v.sideWish = Math.max(v.sideWish, u.side + apart + 0.12);
+      return true;
+    }
+    const width = this.laneWidth(track.link);
+    if (width < 3.1) return false;
     if (gap > 24 || front < -0.5) return Math.abs(v.side - u.side) > apart && gap < 24;
-    // Not when the end of the road is near: then stay behind.
-    const end = track.length - (v.track === track ? v.s : 0);
-    if (end < front + 22 && Math.abs(v.side - u.side) < apart) return false;
+    // Only when the whole vehicle is past the cycle before the end of the road: otherwise stay behind.
+    const end = track.length - (v.track === track ? v.s : 0), pace = Math.max(v.v, track.link.speed * v.eager * 0.8);
+    if (gap > 1 && end < 4 + (pace * (front + v.length + 2)) / Math.max(0.5, pace - u.v)) return false;
     v.sideWish = Math.max(v.sideWish, u.side + apart + 0.12);
     return Math.abs(v.side - u.side) >= apart - 0.05;
   }
@@ -370,9 +431,46 @@ export class Traffic {
         const u = r.v;
         const front = u.s + r.base;
         if (!u.info.slim || front > mine || front < mine - v.length - 1.2) continue;
-        v.sideWish = Math.max(v.sideWish, u.side + (v.info.width + u.info.width) / 2 + 0.57);
+        // In a turn the tail swings out.
+        v.sideWish = Math.max(v.sideWish, u.side + (v.info.width + u.info.width) / 2 + (v.track.turns ? 0.85 : 0.57));
       }
     }
+  }
+
+  /**
+   * A bus or lorry in a bend uses some of the next lane. Of two vehicles side by side the one behind drops back before the
+   * bend. This gives the one in front, and "beside" is the distance to its rear.
+   */
+  private leadsInBend(v: Vehicle): Vehicle | null {
+    let bend = false;
+    let offset = -v.s;
+    for (let i = -1; i < v.route.length && offset < 25 && !bend; i++) {
+      const track = i < 0 ? v.track : v.route[i]!;
+      bend = track.turns;
+      for (let b = 0; b < track.bends.length && !bend; b += 2) bend = offset + track.bends[b]! > -v.length && offset + track.bends[b]! < 25;
+      offset += track.length;
+    }
+    if (!bend) return null;
+    let lead: Vehicle | null = null;
+    beside = Infinity;
+    offset = -v.s;
+    for (let i = -1; i < v.route.length && offset < 25; i++) {
+      const track = i < 0 ? v.track : v.route[i]!;
+      for (const other of track.link ? track.link.tracks : track.beside) {
+        if (!other || other === track) continue;
+        for (const r of other.users as { v: Vehicle; base: number }[]) {
+          const u = r.v;
+          if (u.info.slim || !(u.info.wide || v.info.wide)) continue;
+          // A car is away from a line before a bus is, so it goes first when they stand side by side.
+          const front = offset + u.s + r.base, first = front - (u.info.wide ? 3 : 0) + (v.info.wide ? 3 : 0);
+          if (first < 0 || (first === 0 && u.id > v.id) || front - u.length > Math.min(12, beside)) continue;
+          beside = front - u.length;
+          lead = u;
+        }
+      }
+      offset += track.length;
+    }
+    return lead;
   }
 
   private mustStop(v: Vehicle, stop: Stop, gap: number): boolean {
@@ -417,12 +515,14 @@ export class Traffic {
     for (const r of lane.users as { v: Vehicle; base: number }[]) if (r.v !== v && r.v.s + r.base > front + 0.01 && !this.permittedFrom(r.v, lane)) return false;
     for (const h of j.holders as { v: Vehicle; track: Track }[]) {
       if (h.v === v || h.track === c) continue;
-      const k = c.conflicts.find((o) => o.other === h.track);
-      if (!k || k.diverge) continue;
+      // The trailers of two long lorries sweep over each other's lane in a bend, so they never turn side by side.
+      if (v.info.trailer && h.v.info.trailer) return !(v.refused = true);
       const wide = v.info.wide || h.v.info.wide;
-      if (!k.narrow && !wide) continue;
       const record = h.v.on.find((o) => o.track === h.track);
       const rear = record ? h.v.s + record.record.base - h.v.length : -Infinity;
+      if (wide && c.turns && rear < h.track.length - 1 && c.beside.includes(h.track)) return !(v.refused = true);
+      const k = c.conflicts.find((o) => o.other === h.track);
+      if (!k || k.diverge || (!k.narrow && !wide)) continue;
       if (rear < (wide ? k.otherWideTo : k.otherTo) + 0.6) return !(v.refused = true);
     }
     // Do not stop inside the junction: the other side must have room.
@@ -477,7 +577,7 @@ export class Traffic {
   private oncoming(link: Link, v: Vehicle): boolean {
     const back = link.reverse;
     if (!back) return false;
-    for (const t of back.tracks) if (t) for (const r of t.users as { v: Vehicle; base: number }[]) if (r.v !== v && r.v.s + r.base - r.v.length < t.length - (t.length < 48 ? 0 : 6.5)) return true;
+    for (const t of back.tracks) if (t) for (const r of t.users as { v: Vehicle; base: number }[]) if (r.v !== v && r.v.s + r.base - r.v.length < t.length - this.net.mouth(back)) return true;
     const far = this.net.junctions[back.junctionIn]!;
     return far.holders.some((h) => h.track.to!.link === back && h.v !== v);
   }
@@ -529,7 +629,10 @@ export class Traffic {
         const across = -px * axle.tz + pz * axle.tx - v.side;
         // People who walk away from the lane are no reason to stop for long.
         const leaves = (-w.vx * axle.tz + w.vz * axle.tx) * Math.sign(across);
-        if (Math.abs(across) < half - (leaves > 0.4 ? 0.35 : 0)) best = Math.min(best, d - 0.6);
+        const beside = Math.abs(across), arrives = d / Math.max(v.v, 2);
+        if (beside < half - (leaves > 0.4 ? 0.35 : 0)) best = Math.min(best, d - 0.6);
+        // Somebody who walks towards the lane and would be on it when the vehicle comes.
+        else if (leaves < -0.5 && (beside - half) / -leaves < arrives + 0.4 && (beside + half) / -leaves > arrives - 0.6) best = Math.min(best, d - 0.6);
         break;
       }
     }
@@ -644,8 +747,9 @@ export class Traffic {
    * Keeps the number of vehicles right for the place and the time. Call it once for each step.
    * "limit" is the largest number of vehicles, "fresh" fills the streets at once, also in view.
    */
-  populate(viewer: Viewer, radius: number, limit: number, c: Conditions, dt: number, fresh = false): void {
-    if (!this.ready) return;
+  /** "fresh" = most new vehicles in this call at any place, also in sight: after a jump of the player. Returns true when there are enough. */
+  populate(viewer: Viewer, radius: number, limit: number, c: Conditions, dt: number, fresh = 0): boolean {
+    if (!this.ready) return false;
     if (Math.hypot(viewer.x - this.nearX, viewer.z - this.nearZ) > SAMPLE || radius !== this.nearR) this.gather(viewer.x, viewer.z, radius);
     const level = trafficLevel(c.hours, c.weekday);
     const busiest = (this.sums[this.sums.length - 1] ?? 0) * 0.08 / 3600;
@@ -670,12 +774,16 @@ export class Traffic {
     }
     this.spawnIn -= dt;
     if (fresh) {
-      for (let i = 0; i < this.wanted * 6 && count < this.wanted; i++) if (this.spawn(viewer, radius, c, true)) count++;
-      return;
+      const enough = Math.min(this.wanted, count + fresh);
+      let i = 0;
+      for (; i < enough * 6 && count < enough; i++) if (this.spawn(viewer, radius, c, true)) count++;
+      // A street that is already full takes no more.
+      return count >= this.wanted || count < enough;
     }
     if (count < this.wanted && this.spawnIn <= 0) {
       this.spawnIn = this.spawn(viewer, radius, c, false) ? 0.25 : 0.1;
     }
+    return true;
   }
 
   private gather(x: number, z: number, radius: number): void {
@@ -747,6 +855,7 @@ export class Traffic {
         }
       }
       kind ??= 'hatch';
+      if (KINDS[kind].wide && this.isTight(track)) kind = 'van';
       if (KINDS[kind].carrier === 'bus' && this.vehicles.filter((v) => v.info.carrier === 'bus').length > 3) kind = 'hatch';
     }
     const length = fullLength(KINDS[kind]);
@@ -758,6 +867,9 @@ export class Traffic {
       if (f - r.v.length < front + 9 + r.v.v * 0.4 && f > front - length - 9 - r.v.v * 1.6) return null;
     }
     if (link.chain.single && this.oncoming(link, null as never)) return null;
+    // Nor over or close in front of somebody who crosses the road.
+    track.path.at(front, axle);
+    for (const w of this.walkers) if (Math.hypot(w.x - axle.x, w.z - axle.z) < length + 9) return null;
     let paint = 0;
     let pick = rng.next() * 100;
     for (const [colour, share] of PAINTS) {
@@ -770,6 +882,11 @@ export class Traffic {
     v.s = front;
     this.put(v, track, 0);
     v.v = Math.min(KINDS[kind].top, link.speed) * 0.75 * Math.min(1, (track.length - front) / 60 + 0.2);
+    // Slow enough for the vehicle in front.
+    for (const r of track.users as { v: Vehicle; base: number }[]) {
+      const gap = r.v.s + r.base - r.v.length - front;
+      if (r.v !== v && gap > 0) v.v = Math.min(v.v, Math.sqrt(Math.max(0, r.v.v ** 2 + 4 * (gap - 4))));
+    }
     if (v.info.slim) v.side = this.kerbSide(v);
     this.plan(v);
     this.place(v);

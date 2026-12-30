@@ -43,8 +43,8 @@ export interface Departure {
   empty?: boolean;
 }
 /** Which week of the table is used on a date: 0 = the normal one, 1 = the first season, or -1 without any boats. */
-export function season(table: Table, date: number): number {
-  if (table.closed?.includes(date)) return -1;
+export function season(table: Table, date: number, evenClosed = false): number {
+  if (!evenClosed && table.closed?.includes(date)) return -1;
   let found = 0;
   table.seasons?.forEach(({ from, to }, i) => {
     if (from <= to ? date >= from && date <= to : date >= from || date <= to) found = i + 1;
@@ -100,6 +100,14 @@ const PATIENCE = 540;
  * on each side. "missed" = departures without a boat, "late" = minutes that boats wait for a berth.
  */
 export function rotate(departures: readonly Departure[], boats: number, cross: readonly [number, number], turn: number, berths: readonly [number, number]): Rota {
+  const steps = rotating(departures, boats, cross, turn, berths);
+  let r = steps.next();
+  while (!r.done) r = steps.next();
+  return r.value;
+}
+
+/** The same with a stop after each week of the plan, for the game. */
+export function* rotating(departures: readonly Departure[], boats: number, cross: readonly [number, number], turn: number, berths: readonly [number, number]): Generator<void, Rota> {
   interface Ship { side: 0 | 1; berth: number; ready: number; run: Run | null }
   const quay = [new Array<number>(berths[0]).fill(-1), new Array<number>(berths[1]).fill(-1)];
   const fleet: Ship[] = Array.from({ length: boats }, (_, i) => {
@@ -110,7 +118,7 @@ export function rotate(departures: readonly Departure[], boats: number, cross: r
   // Where there is little room, the boat that came first goes first. On the other side a boat that is not needed can stay.
   const last = [berths[0] > berths[1], berths[1] >= berths[0]];
   const runs: Run[] = [];
-  let missed = 0, late = 0, weeks = 0;
+  let missed = 0, late = 0;
   /** Everybody who arrives before "t" gets a berth. */
   const land = (t: number): void => {
     for (;;) {
@@ -120,7 +128,7 @@ export function rotate(departures: readonly Departure[], boats: number, cross: r
       const s = fleet[next]!, run = s.run!, berth = quay[s.side]!.indexOf(-1);
       if (berth < 0) {
         // The berth is taken: leave a little later.
-        if (weeks === 1) late++;
+        late++;
         run.at += 60;
         s.ready += 60;
         continue;
@@ -138,14 +146,23 @@ export function rotate(departures: readonly Departure[], boats: number, cross: r
     s.side = side ? 0 : 1;
     s.ready = at + cross[side];
   };
-  // Three weeks: the plan of the second one starts and ends in the same way.
-  const places: string[][] = [];
-  let idle: Rota['idle'] = [];
-  for (let w = 0; w < 3; w++) {
-    weeks = w;
+  // Week after week, until one starts and ends in the same way: with every place taken, but perhaps by another boat. Some
+  // plans change between two berths for ever: then the right side is enough.
+  let places: string[] = [], idle: Rota['idle'] = [], swap: number[] = [], w = 0;
+  for (; ; w++) {
+    if (w) yield;
     land(w * WEEK);
-    if (w === 1) idle = fleet.map((s) => [s.side, s.berth] as const);
-    places.push(fleet.map((s) => (s.run ? `${s.side} ${s.run.at - w * WEEK}` : `${s.side} at ${s.berth}`)));
+    const now = fleet.map((s) => (s.run ? `${s.side} ${s.run.at - w * WEEK}` : `${s.side} at ${s.berth}`));
+    const key = (place: string) => (w > 6 ? place.replace(/ at .*/, '') : place), left = now.map(key);
+    swap = places.map((place) => {
+      const i = left.indexOf(key(place));
+      if (i >= 0) left[i] = '';
+      return i;
+    });
+    if (w > 1 && (!swap.includes(-1) || w > 9)) break;
+    places = now;
+    idle = fleet.map((s) => [s.side, s.berth] as const);
+    if (w) missed = late = 0;
     for (const d of departures) {
       const t = d.at + w * WEEK;
       land(t);
@@ -161,8 +178,8 @@ export function rotate(departures: readonly Departure[], boats: number, cross: r
       else if (soon >= 0) {
         const at = fleet[soon]!.ready + turn;
         land(at);
-        if (fleet[soon]!.run) { missed += w === 1 ? 1 : 0; continue; }
-        late += w === 1 ? 1 : 0;
+        if (fleet[soon]!.run) { missed++; continue; }
+        late++;
         go(soon, at, false);
       } else {
         // Fetch a boat from the other side in time.
@@ -173,16 +190,16 @@ export function rotate(departures: readonly Departure[], boats: number, cross: r
         }
         const s = fleet[best];
         const at = s ? Math.max(s.ready + turn, t - cross[other] - turn - 120) : Infinity;
-        if (!s || at + cross[other] + turn > t + PATIENCE) { missed += w === 1 ? 1 : 0; continue; }
+        if (!s || at + cross[other] + turn > t + PATIENCE) { missed++; continue; }
         go(best, at, true);
         land(s.ready);
-        if (s.run) { missed += w === 1 ? 1 : 0; continue; }
+        if (s.run) { missed++; continue; }
         go(best, Math.max(t, s.ready + turn), false);
       }
     }
   }
-  const swap = places[1]!.map((place) => places[2]!.indexOf(place));
-  return { idle, swap: swap.includes(-1) ? swap.map((_, i) => i) : swap, runs: runs.filter((r) => r.at >= WEEK && r.at < WEEK * 2).map((r) => ({ ...r, at: r.at - WEEK })), missed, late };
+  const from = (w - 1) * WEEK;
+  return { idle, swap: swap.includes(-1) ? swap.map((_, i) => i) : swap, runs: runs.filter((r) => r.at >= from && r.at < from + WEEK).map((r) => ({ ...r, at: r.at - from })), missed, late };
 }
 
 // ---------------------------------------------------------------- the published times

@@ -13,6 +13,7 @@ import { apply, box, pushOut } from './solid';
 import { SECTIONS, WAVES_NEAR, Wakes } from './wake';
 
 const MODELS = Object.keys(BOATS) as BoatModel[];
+const MOST_BOATS = 110;
 /** The hovercraft floats this high on its cushion. Without air the skirt is flat. */
 const CUSHION = 0.95;
 
@@ -82,14 +83,18 @@ export class Flotilla {
   readonly views: BoatView[];
   /** A boat leaves its berth. */
   onHorn: ((v: BoatView) => void) | null = null;
-  private readonly batch: Batch;
   private readonly wakes: Wakes;
   private readonly lamps: ShipLights[];
   private readonly eye = new Vector3(Infinity, 0, 0);
 
-  constructor(readonly boats: Boats, private readonly sea: Sea, most: number) {
+  /** All models, one after the other. */
+  static models(): Generator<void, Batch> {
+    return Batch.make('boats', MOST_BOATS, MODELS.flatMap((m) => [() => boatShape(m, false), () => boatShape(m, true)]));
+  }
+
+  /** "most" = boats with a wake at the same time. */
+  constructor(readonly boats: Boats, private readonly sea: Sea, most: number, private readonly batch: Batch) {
     this.views = boats.all.map((b) => new BoatView(b));
-    this.batch = new Batch('boats', this.views.length, MODELS.flatMap((m) => [boatShape(m, false).build(), boatShape(m, true).build()]));
     this.lamps = MODELS.map(shipLights);
     this.wakes = new Wakes(most);
     this.group.add(this.batch.mesh, this.wakes.mesh);
@@ -117,7 +122,7 @@ export class Flotilla {
       pose.y = v.y;
       // A yacht goes home or comes out while nobody looks at it.
       if (boat.wants === boat.away && (v.shown <= 0 || jump || !this.seen(camera, v, far))) boat.away = !boat.wants;
-      v.show(boat.away ? 0 : Math.min(1, (reach - far) / (reach * 0.08)), dt, far, jump);
+      v.show(boat.away ? 0 : Math.max(0, Math.min(1, (reach - far) / (reach * 0.08))), dt, far, jump);
       if (v.shown <= 0) {
         if (v.slot >= 0) batch.remove(v.slot);
         v.slot = -1;

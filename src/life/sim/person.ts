@@ -179,6 +179,10 @@ export class Person {
   before: Mode = 'walk';
   /** Stands on a road although this is no crossing: some junctions leave no other way. The traffic must know. */
   road = false;
+  /** One step more and it is on a road with cars. */
+  kerbside = false;
+  /** Seconds until the warden looks again for a straight way to the gull. */
+  sight = 0;
   /** On the way to the door of a bus. */
   boards = false;
   spot: Spot | null = null;

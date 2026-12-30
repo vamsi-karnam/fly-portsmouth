@@ -46,6 +46,10 @@ export interface Scrap {
 
 /** People for each sample of the ways at the busiest time. */
 const DENSITY = 0.24;
+/** From this distance the warden walks straight to the gull, metres. */
+const HUNT = 45;
+/** Directions of a step away from a vehicle, radians from the straight one. */
+const AWAY = [0, 0.7, -0.7, 1.25, -1.25] as const;
 const STEP_AHEAD = 0.9;
 const LOOKS_AT_GULL = 11;
 
@@ -74,6 +78,10 @@ export class People {
   private again = 0;
   private spawnIn = 0;
   private turn = 0;
+  /** Distances to the gull for the warden, and the place that they belong to. */
+  private trail: Map<number, number> = new Map();
+  private trailX = Infinity;
+  private trailZ = 0;
   private c: Conditions | null = null;
   readonly gull: Gull = { x: 0, y: 1e4, z: 0, sits: false };
 
@@ -87,10 +95,11 @@ export class People {
   // ---------------------------------------------------------------- coming and going
 
   /** Keeps the right number of people. "fresh" fills the streets at once, also in view. */
-  populate(viewer: Viewer, radius: number, limit: number, c: Conditions, dt: number, fresh = false): void {
+  /** "fresh" = most new people in this call at any place, also in sight: after a jump of the player. Returns true when there are enough. */
+  populate(viewer: Viewer, radius: number, limit: number, c: Conditions, dt: number, fresh = 0): boolean {
     this.c = c;
     this.again -= dt;
-    if (fresh || this.again <= 0 || Math.hypot(viewer.x - this.nearX, viewer.z - this.nearZ) > 14 || radius !== this.nearR) this.gather(viewer.x, viewer.z, radius, c);
+    if (this.again <= 0 || Math.hypot(viewer.x - this.nearX, viewer.z - this.nearZ) > 14 || radius !== this.nearR) this.gather(viewer.x, viewer.z, radius, c);
     const total = this.sums[this.sums.length - 1] ?? 0;
     const walkers = Math.min(limit * 0.68, total * DENSITY + (total > 0.5 ? 1 : 0));
     let stay = 0;
@@ -112,19 +121,25 @@ export class People {
       if (!viewer.sees(p.x, p.z) && !p.busy && (moving > walkers * 1.2 + 2 ? !p.spot : p.spot !== null)) this.leave(p.leader ?? p);
     }
     if (fresh) {
-      for (let i = 0; i < 400 && still < staying; i++) {
-        const n = this.fillSpot(viewer, true);
-        if (!n) break;
+      let made = 0, n = 1;
+      while (n && made < fresh && still < staying) {
+        n = this.fillSpot(viewer, true);
         still += n;
+        made += n;
       }
-      for (let i = 0; i < walkers * 5 && moving < walkers; i++) moving += this.spawnWalkers(viewer, radius, true);
-      return;
+      for (let i = Math.min(fresh, walkers) * 5; i > 0 && made < fresh && moving < walkers; i--) {
+        n = this.spawnWalkers(viewer, radius, true);
+        moving += n;
+        made += n;
+      }
+      return made < fresh;
     }
     this.spawnIn -= dt;
-    if (this.spawnIn > 0) return;
+    if (this.spawnIn > 0) return true;
     this.spawnIn = 0.2;
     if (moving < walkers) moving += this.spawnWalkers(viewer, radius, false);
     if (still < staying) this.fillSpot(viewer, false);
+    return true;
   }
 
   private gather(x: number, z: number, radius: number, c: Conditions): void {
@@ -188,6 +203,8 @@ export class People {
       const i = this.near[lo]!;
       const x = ways.sampleX[i]!, z = ways.sampleZ[i]!;
       if (!anywhere && (viewer.sees(x, z) || Math.hypot(x - viewer.x, z - viewer.z) < radius * 0.22)) continue;
+      // Nobody appears in front of a vehicle.
+      if (this.traffic?.vehicles.some((v) => Math.hypot(v.pose.x - x, v.pose.z - z) < v.length / 2 + 4 + v.v * 1.5)) continue;
       const e = ways.sampleEdge[i]!;
       const side = rng.chance(0.5) ? 1 : -1;
       if (!ways.hasSide(e, side)) continue;
@@ -454,6 +471,12 @@ export class People {
       } else {
         for (const c of ways.crossingsOn(e)) if ((c.at - p.at) * p.dir > 1.5 && rng.chance(0.4)) kerb = { crossing: c.crossing, at: c.at };
         if (!kerb && ways.isQuiet(e) && Math.abs(node - p.at) > 25 && rng.chance(0.1)) kerb = { crossing: null, at: p.at + (node - p.at) * rng.range(0.25, 0.75) };
+        // The warden changes sides only when the way to the gull starts over there.
+        if (p.goal) {
+          const near = p.dir > 0 ? e * 2 + 1 : e * 2;
+          const here = this.shortest(p.goal, near, p.side), there = this.shortest(p.goal, near, -p.side as 1 | -1);
+          kerb = there < here - 20 ? { crossing: null, at: clamp(p.at + p.dir * 2, Math.min(1.5, length / 2), Math.max(length - 1.5, length / 2)) } : null;
+        }
       }
       if (kerb && ways.hasSide(e, -p.side as 1 | -1)) {
         p.kerb = kerb;
@@ -470,9 +493,9 @@ export class People {
     for (const x of exits) {
       if (!this.footing.firm(x.end >> 1)) x.weight = 0;
       else if (p.goal) {
-        // The end of the way that is nearest to the goal wins nearly always.
-        const { roads } = ways, far = x.end & 1 ? roads.a[x.end >> 1]! : roads.b[x.end >> 1]!;
-        x.weight = Math.exp(-Math.hypot(roads.nodeX[far]! - p.goal.x, roads.nodeZ[far]! - p.goal.z) / 7) + 1e-9;
+        // The shortest way to the goal wins nearly always.
+        const far = x.end & 1 ? ways.roads.a[x.end >> 1]! : ways.roads.b[x.end >> 1]!;
+        x.weight = Math.exp(-(ways.lengthOf(x.end >> 1) + this.toGoal(p.goal, far)) / 7) + 1e-9;
       }
       sum += x.weight;
     }
@@ -496,6 +519,27 @@ export class People {
     if ((leave - p.at) * p.dir > 0.3) ways.trace(e, offset, p.at, leave, p.path);
     p.path.push(out.x, out.z, leave);
     p.next.weight = out.join;
+  }
+
+  /** The shortest way to the goal from a way end, for somebody on one side of the street. */
+  private shortest(goal: { x: number; z: number }, from: number, side: 1 | -1): number {
+    const { roads } = this.ways;
+    let least = Infinity;
+    for (const { end } of this.ways.waysOn(from, side, this.levels)) {
+      const e = end >> 1;
+      if (this.footing.firm(e)) least = Math.min(least, this.ways.lengthOf(e) + this.toGoal(goal, end & 1 ? roads.a[e]! : roads.b[e]!));
+    }
+    return least;
+  }
+
+  /** Walking distance from a node to the goal of the warden. */
+  private toGoal(goal: { x: number; z: number }, node: number): number {
+    if (Math.hypot(goal.x - this.trailX, goal.z - this.trailZ) > 8) {
+      this.trailX = goal.x;
+      this.trailZ = goal.z;
+      this.trail = this.ways.distances(goal.x, goal.z, 220);
+    }
+    return this.trail.get(node) ?? 240;
   }
 
   /** The edge of the pavement at a crossing. */
@@ -617,8 +661,11 @@ export class People {
     for (const p of people) {
       this.move(p, dt);
       if (p.mode === 'stay' || p.mode === 'play') continue;
-      if (p.id % 6 === this.turn) p.road = p.v > 0.05 && this.ways.roadAt(p.x, p.z, -0.1) >= 0;
-      if (p.road || p.mode === 'cross') this.onRoad.push(p);
+      if (p.id % 6 === this.turn) {
+        p.road = p.v > 0.05 && this.ways.roadAt(p.x, p.z, -0.1) >= 0;
+        p.kerbside = !p.road && (p.mode === 'walk' || p.mode === 'follow' || p.goal !== null) && this.ways.roadAt(p.x + Math.sin(p.yaw) * 1.7, p.z - Math.cos(p.yaw) * 1.7) >= 0;
+      }
+      if (p.road || p.kerbside || p.mode === 'cross') this.onRoad.push(p);
     }
     this.stepAside(dt);
     this.keepApart(dt);
@@ -669,7 +716,7 @@ export class People {
         }
         this.beside(p, l);
         const dx = p.besideX - p.x, dz = p.besideZ - p.z, d = Math.hypot(dx, dz);
-        const v = stopped ? 0 : Math.min(l.v + d * 1.6, d * 5, p.pace * 2.2);
+        const v = stopped || this.lets(p) ? 0 : Math.min(l.v + d * 1.6, d * 5, p.pace * 2.2);
         p.v += clamp(v - p.v, -5 * dt, 4 * dt);
         if (d > 0.02) {
           p.vx = (dx / d) * p.v;
@@ -688,15 +735,22 @@ export class People {
       case 'cross': wish = this.goRound(p, dt) ? 0 : p.pace * 1.18; break;
       case 'chase':
         wish = p.goal ? 2.1 : 1.9;
-        if (p.goal) this.hunt(p);
+        if (p.goal) {
+          this.hunt(p);
+          if (this.lets(p)) wish = 0;
+        }
         break;
       case 'walk':
         if (p.goal) {
           wish = 1.9;
-          if (Math.hypot(p.goal.x - p.x, p.goal.z - p.z) < 15 && !this.crosses(p.x, p.z, p.goal.x, p.goal.z)) this.chase(p, p.goal.x, p.goal.z);
+          p.sight -= dt;
+          if (p.sight <= 0) {
+            p.sight = 0.7;
+            if (this.isOpen(p, p.goal)) this.chase(p, p.goal.x, p.goal.z);
+          }
         }
         // At the mouth of a street a car can stand across the way.
-        if (p.road && this.goRound(p, dt)) wish = 0;
+        if ((p.road && this.goRound(p, dt)) || this.lets(p)) wish = 0;
         break;
       default: break;
     }
@@ -815,7 +869,10 @@ export class People {
   private stepAside(dt: number): void {
     if (!this.traffic) return;
     for (const v of this.traffic.vehicles) {
-      if (v.v < 0.4) continue;
+      if (v.v < 0.4) {
+        this.keepOut(v);
+        continue;
+      }
       const { x, y, z, yaw } = v.pose;
       const { length, width } = v.info;
       const fx = Math.sin(yaw), fz = -Math.cos(yaw);
@@ -828,11 +885,39 @@ export class People {
         const across = -dx * fz + dz * fx;
         const lack = room - Math.abs(across);
         if (lack <= 0) continue;
-        const k = Math.min(lack, 2.6 * dt) * (across < 0 ? -1 : 1);
-        const px = p.x - fz * k, pz = p.z + fx * k;
-        if (!this.footing.free(px, pz)) continue;
-        p.x = px;
-        p.z = pz;
+        const k = Math.min(lack, 2.6 * dt), away = across < 0 ? -1 : 1;
+        // Somebody who waits can stand on the edge of the road already, where a wide junction rounds the corner.
+        const onEdge = p.road || this.ways.roadAt(p.x, p.z) >= 0;
+        // Straight away from the vehicle, or at an angle when there is no room.
+        for (const turn of AWAY) {
+          const c = Math.cos(turn), s = Math.sin(turn);
+          const px = p.x + (-fz * away * c + fx * s) * k, pz = p.z + (fx * away * c + fz * s) * k;
+          // In a bend a vehicle points at people on the pavement. They never step out into the road for that.
+          if (!this.footing.free(px, pz) || (!onEdge && this.ways.roadAt(px, pz) >= 0)) continue;
+          p.x = px;
+          p.z = pz;
+          break;
+        }
+      }
+    }
+  }
+
+  /** Nobody walks through a vehicle that stands. Pushed by others or in a group, people slide along its side. */
+  private keepOut(v: Vehicle): void {
+    const { x, y, z, yaw } = v.pose;
+    const l = v.info.length / 2 + 0.2, w = v.info.width / 2 + 0.2, fx = Math.sin(yaw), fz = -Math.cos(yaw);
+    for (const p of this.people) {
+      const dx = p.x - x, dz = p.z - z;
+      if (dx > l || dx < -l || dz > l || dz < -l) continue;
+      const along = dx * fx + dz * fz, across = -dx * fz + dz * fx;
+      const a = l - Math.abs(along), b = w - Math.abs(across);
+      if (a <= 0 || b <= 0 || p.mode === 'stay' || Math.abs(p.y - y) > 2) continue;
+      if (a < b) {
+        p.x += along < 0 ? -fx * a : fx * a;
+        p.z += along < 0 ? -fz * a : fz * a;
+      } else {
+        p.x += across < 0 ? fz * b : -fz * b;
+        p.z += across < 0 ? -fx * b : fx * b;
       }
     }
   }
@@ -897,6 +982,22 @@ export class People {
       } else if (v.v < 0.2 ? ahead < 2.5 : ahead / Math.max(v.v, 2) < need) return false;
     }
     return true;
+  }
+
+  /** A footpath can run over a road without a crossing. Nobody steps out in front of a vehicle there, but nobody waits for ever. */
+  private lets(p: Person): boolean {
+    if (!p.kerbside || !this.traffic || p.idle > 8) return false;
+    const x = p.x + Math.sin(p.yaw) * 2, z = p.z - Math.cos(p.yaw) * 2;
+    for (const v of this.traffic.vehicles) {
+      if (v.v < 1.5) continue;
+      const dx = x - v.pose.x, dz = z - v.pose.z;
+      if (dx * dx + dz * dz > 55 * 55) continue;
+      const fx = Math.sin(v.pose.yaw), fz = -Math.cos(v.pose.yaw);
+      const ahead = dx * fx + dz * fz;
+      // A bend can bring the vehicle here from the side.
+      if (ahead > -1 && ahead < v.v * 3.2 && Math.abs(-dx * fz + dz * fx) < 2.6 + ahead * 0.3) return true;
+    }
+    return false;
   }
 
   /** A vehicle stands in the way on the road: walk round it. */
@@ -1032,11 +1133,19 @@ export class People {
     }
   }
 
+  /** True when nothing stands between a person and a point. A road does not stop the warden, but he looks before he steps out. */
+  private isOpen(p: Person, to: { x: number; z: number }): boolean {
+    const dx = to.x - p.x, dz = to.z - p.z, d = Math.hypot(dx, dz);
+    if (d > HUNT) return false;
+    for (let s = 1; s < d - 1; s += 1.2) if (!this.footing.free(p.x + (dx / d) * s, p.z + (dz / d) * s)) return false;
+    return true;
+  }
+
   /** The warden follows the gull over open ground, and goes back to the streets when it is far away. */
   private hunt(p: Person): void {
     const g = p.goal!;
     const d = Math.hypot(g.x - p.x, g.z - p.z);
-    if (d > 20 || (d > 1.2 && !this.footing.free(p.x + ((g.x - p.x) / d) * 0.9, p.z + ((g.z - p.z) / d) * 0.9))) {
+    if (d > HUNT + 5 || (d > 1.2 && !this.footing.free(p.x + ((g.x - p.x) / d) * 0.9, p.z + ((g.z - p.z) / d) * 0.9))) {
       this.calm(p);
       return;
     }
@@ -1049,10 +1158,13 @@ export class People {
   /** The council sends somebody in a yellow jacket. Comes from a street some way off. */
   warden(x: number, z: number): Person | null {
     const { ways } = this;
+    const goal = { x, z }, { roads } = ways;
     let sample = -1, best = Infinity;
     ways.around(x, z, 75, (i, d) => {
-      const e = ways.sampleEdge[i]!;
-      const miss = Math.abs(d - 48);
+      const e = ways.sampleEdge[i]!, at = ways.sampleAt[i]!;
+      // The way on foot counts: the next street can be close by and still be a long walk.
+      const walk = Math.min(this.toGoal(goal, roads.a[e]!) + at, this.toGoal(goal, roads.b[e]!) + ways.lengthOf(e) - at);
+      const miss = Math.abs(walk - 55) + (d < 25 ? 60 : 0);
       if (miss < best && this.footing.firm(e) && (ways.isFoot(e) || ways.hasSide(e, 1))) {
         best = miss;
         sample = i;
@@ -1071,9 +1183,8 @@ export class People {
     p.shown = 0;
     p.held = 'umbrella';
     p.habit = 'umbrella';
-    p.goal = { x, z };
-    const { roads } = ways, a = roads.a[p.edge]!, b = roads.b[p.edge]!;
-    p.dir = Math.hypot(roads.nodeX[a]! - x, roads.nodeZ[a]! - z) < Math.hypot(roads.nodeX[b]! - x, roads.nodeZ[b]! - z) ? -1 : 1;
+    p.goal = goal;
+    p.dir = this.toGoal(goal, roads.a[p.edge]!) + p.at < this.toGoal(goal, roads.b[p.edge]!) + ways.lengthOf(p.edge) - p.at ? -1 : 1;
     this.plan(p);
     return p;
   }

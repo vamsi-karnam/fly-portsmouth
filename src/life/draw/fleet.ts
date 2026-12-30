@@ -15,6 +15,7 @@ import { lampPlaces, parkedScooter, vehicleModel, type Detail, type ModelKind } 
 
 const MOST_PARKED = 620;
 const MODELS: ModelKind[] = ['hatch', 'saloon', 'suv', 'estate', 'taxi', 'van', 'ambulance', 'lorry', 'artic', 'trailer', 'bus', 'doubledecker', 'motorcycle', 'bicycle', 'escooter', 'ebike'];
+const DETAILS = [0, 1, 2] as const;
 const PARKED: ModelKind[] = ['hatch', 'saloon', 'suv', 'estate', 'van'];
 export const CLOTHES = [0x2b4a6b, 0x7a2f2f, 0x33513f, 0x23262b, 0x8a8378, 0xc9b79a, 0x4d4a66, 0xb8432f, 0xd8d8d2, 0x1f5f74, 0xc79a2e, 0x5b3a55];
 const LIVERY: [number, number][] = [[0xe8e6df, 0xb5382a], [0x1f6f78, 0xf0c23a], [0x2a3f7a, 0xe9e4d4], [0x3e7d4b, 0xf1ead8]];
@@ -86,9 +87,6 @@ export class Fleet {
   readonly views = new Map<Vehicle, View>();
   readonly standing: View[] = [];
   private readonly beams: Decals;
-  private readonly solid: Batch;
-  private readonly glass: Batch;
-  private readonly still: Batch;
   private readonly rows = new Map<Row, View[]>();
   private readonly list: Row[] = [];
   private readonly solidOf = new Map<ModelKind, number>();
@@ -98,21 +96,32 @@ export class Fleet {
   private rowsAt = new Vector3(Infinity, 0, 0);
   private frame = 0;
 
-  constructor(most: number) {
-    const models = MODELS.map((k) => ([0, 1, 2] as const).map((d) => vehicleModel(k, d)));
-    this.solid = new Batch('vehicles', most * 2 + 8, models.flatMap((m) => m.map((d) => d.solid.build())));
+  /** For up to "most" moving vehicles. Makes one model after the other. */
+  static *make(most: number): Generator<void, Fleet> {
+    const models: ReturnType<typeof vehicleModel>[][] = [];
+    for (const k of MODELS) {
+      const details: ReturnType<typeof vehicleModel>[] = [];
+      for (const d of DETAILS) {
+        details.push(vehicleModel(k, d));
+        yield;
+      }
+      models.push(details);
+    }
+    const windows = MODELS.filter((_, i) => models[i]![2]!.glass);
+    const solid = yield* Batch.make('vehicles', most * 2 + 8, models.flatMap((m) => m.map((d) => () => d.solid)));
+    const glass = yield* Batch.make('vehicle windows', 72, windows.map((k) => () => models[MODELS.indexOf(k)]![2]!.glass!), true);
+    const still = yield* Batch.make('parked vehicles', MOST_PARKED + 220, [
+      ...PARKED.flatMap((k) => models[MODELS.indexOf(k)]!.map((d) => () => d.solid)), ...DETAILS.map((d) => () => parkedScooter(d)),
+    ]);
+    return new Fleet(most, windows, solid, glass, still);
+  }
+
+  private constructor(most: number, windows: readonly ModelKind[], private readonly solid: Batch, private readonly glass: Batch, private readonly still: Batch) {
     MODELS.forEach((k, i) => {
       this.solidOf.set(k, i * 3);
       this.lamps.set(k, lampPlaces(k));
     });
-    const clear = models.map((m) => m[2]!.glass);
-    const windows = MODELS.map((_, i) => i).filter((i) => clear[i]);
-    this.glass = new Batch('vehicle windows', 72, windows.map((i) => clear[i]!.build()), true);
-    windows.forEach((i, n) => this.glassOf.set(MODELS[i]!, n));
-    this.still = new Batch('parked vehicles', MOST_PARKED + 220, [
-      ...PARKED.flatMap((k) => models[MODELS.indexOf(k)]!.map((d) => d.solid.build())),
-      ...([0, 1, 2] as const).map((d) => parkedScooter(d).build()),
-    ]);
+    windows.forEach((k, n) => this.glassOf.set(k, n));
     PARKED.forEach((k, i) => this.stillOf.set(k, i * 3));
     this.stillOf.set('escooter', PARKED.length * 3);
     this.shadows = shadowDecals(700);

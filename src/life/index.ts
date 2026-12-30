@@ -13,15 +13,17 @@
  *                   sim/person.ts for the figure that belongs to each number.
  *   life.bustle     0 to 1, from the people and the vehicles near the gull.
  */
-import { Frustum, Group, Matrix4, Vector3 } from 'three';
+import { Frustum, Group, Matrix4, Vector3, type Light, type Object3D } from 'three';
 import type { EnvironmentState, GameContext, GameSystem, LifeApi, SnatchTarget, SoundId, SoundSource, SurfaceHit } from '../core/contracts';
 import type { World } from '../world';
-import { roadTopology } from '../world/build/markings';
+import { roadTopology, type RoadTopology } from '../world/build/markings';
 import { Flotilla, type BoatView } from './draw/boats';
 import { Crowd } from './draw/crowd';
 import { splatDecals } from './draw/decals';
+import type { Batch } from './draw/batch';
 import { Fleet, type View } from './draw/fleet';
 import { Nature } from './draw/nature';
+import { warmLife } from './draw/warm';
 import { Boats, wallClock } from './sim/boats';
 import type { Conditions } from './sim/demand';
 import { CityFooting } from './sim/footing';
@@ -36,7 +38,9 @@ import { Street } from './street';
 /** Seconds of one step of the simulation. */
 const STEP = 1 / 30;
 /** Milliseconds of each frame for work at the start. A slow computer has longer frames, so it gets longer slices. */
-const SLICE = 5, LONGEST_SLICE = 25;
+const SLICE = 5, LONGEST_SLICE = 10;
+/** Vehicles, and then people, that appear in one frame when the streets are filled. */
+const FILL = 6;
 const NO_SOURCES: readonly SoundSource[] = [];
 
 export class Life implements GameSystem, LifeApi {
@@ -71,7 +75,13 @@ export class Life implements GameSystem, LifeApi {
   private last = 0;
   /** The shaders are ready, so the first picture does not stop the game. */
   private drawable = false;
+  /** Things that are not drawn yet: one more in each frame, because each sends its models to the graphics card. */
+  private readonly unseen: Object3D[] = [];
   private filled = false;
+  private cold = true;
+  /** Models of the boats, and the answer of the worker. Both are made while the city loads. */
+  private hulls: Batch | null = null;
+  private topology: RoadTopology | null = null;
   private game: GameContext | null = null;
   private beep: Crossing | null = null;
   private rest = 0;
@@ -109,16 +119,57 @@ export class Life implements GameSystem, LifeApi {
     this.game = ctx;
     if (ctx.options.empty) return;
     this.ground = (x, z) => ctx.world.groundHeight(x, z);
+    this.survey(ctx);
+    void this.model(ctx);
     this.work = this.prepare(ctx);
+  }
+
+  /** The junctions of all roads, in a worker. */
+  private survey({ city: { roads } }: GameContext): void {
+    const worker = new Worker(new URL('./topology.worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = ({ data }: MessageEvent<RoadTopology>) => {
+      this.topology = data;
+      worker.terminate();
+    };
+    worker.onerror = () => {
+      this.topology ??= roadTopology(roads);
+      worker.terminate();
+    };
+    worker.postMessage(roads);
+  }
+
+  /** Builds all models and their shaders beside the loading of the city. */
+  private async model(ctx: GameContext): Promise<void> {
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 12));
+    const apart = async <T>(steps: Generator<void, T>): Promise<T> => {
+      for (let until = performance.now() + SLICE; ; ) {
+        const r = steps.next();
+        if (r.done) return r.value;
+        if (performance.now() < until) continue;
+        await pause();
+        until = performance.now() + SLICE;
+      }
+    };
+    const crowd = await apart(Crowd.make());
+    const fleet = await apart(Fleet.make(80));
+    this.hulls = await apart(Flotilla.models());
+    this.group.add(fleet.group, crowd.batch.mesh, this.hulls.mesh);
+    // The lights are a part of every program, and the world brings them.
+    const lit = () => {
+      let any = false;
+      ctx.scene.traverseVisible((o) => void (any ||= (o as Light).isLight === true));
+      return any;
+    };
+    while (!lit()) await pause();
+    await warmLife(ctx.renderer, ctx.camera, ctx.scene, this.group, crowd.batch);
+    this.crowd = crowd;
+    this.fleet = fleet;
   }
 
   private *prepare(ctx: GameContext): Generator<void> {
     const world = ctx.world as World;
-    // The heights of roads and car parks need the finished ground.
-    while (!world.ready) yield;
     const { roads, places, ground } = ctx.city;
-    const topology = roadTopology(roads);
-    yield;
+    const topology = this.topology!;
     const heights = { height: (x: number, z: number) => world.groundHeight(x, z), road: (edge: number, at: number) => world.roadHeight(edge, at) };
     const net = new Network(roads, topology, places, heights);
     yield* net.prepare();
@@ -155,13 +206,9 @@ export class Life implements GameSystem, LifeApi {
     };
     this.people = people;
     yield;
-    const crowd = new Crowd();
+    const crowd = this.crowd!, fleet = this.fleet!;
     people.onGone = (p) => crowd.drop(p);
-    this.crowd = crowd;
-    yield;
-    const fleet = new Fleet(80);
     traffic.onGone = (v) => fleet.drop(v);
-    this.fleet = fleet;
     traffic.onHorn = (v) => {
       const at = new Vector3(v.pose.x, v.pose.y + 1, v.pose.z);
       ctx.events.emit('life:horn', { at, kind: v.info.carrier ?? 'car' });
@@ -169,7 +216,7 @@ export class Life implements GameSystem, LifeApi {
     yield;
     const boats = new Boats((x, z) => world.groundHeight(x, z) < -2.6 && world.isWater(x, z));
     yield* boats.prepare(wallClock(ctx.env.now, ctx.env.hours));
-    const flotilla = new Flotilla(boats, world, ctx.quality.level === 'low' ? 5 : 10);
+    const flotilla = new Flotilla(boats, world, ctx.quality.level === 'low' ? 5 : 10, this.hulls!);
     flotilla.onHorn = (v) => this.departs(v);
     this.boatsNow = boats;
     this.flotilla = flotilla;
@@ -177,13 +224,11 @@ export class Life implements GameSystem, LifeApi {
     const nature = new Nature(ctx, world, people, crowd, boats, (x, z) => footing.free(x, z));
     this.nature = nature;
     const splats = splatDecals(40);
-    this.group.add(fleet.group, crowd.batch.mesh, flotilla.group, nature.group, splats.mesh);
+    this.group.add(flotilla.group, nature.group, splats.mesh);
     this.street = new Street(ctx, people, crowd, fleet, splats);
     this.traffic = traffic;
     yield;
-    this.group.visible = true;
-    void ctx.renderer.compileAsync(this.group, ctx.camera, ctx.scene).then(() => (this.drawable = true), () => (this.drawable = true));
-    this.group.visible = false;
+    void warmLife(ctx.renderer, ctx.camera, ctx.scene, this.group, null).then(() => (this.drawable = true));
   }
 
   update(dt: number, ctx: GameContext): void {
@@ -191,11 +236,10 @@ export class Life implements GameSystem, LifeApi {
       const now = performance.now();
       const until = now + Math.min(LONGEST_SLICE, Math.max(SLICE, (now - this.last) * 0.25));
       this.last = now;
+      // The heights of roads and car parks need the finished ground.
+      if (!(ctx.world as World).ready || !this.topology || !this.fleet) return;
       while (performance.now() < until) {
-        if (!this.work.next().done) {
-          if (!(ctx.world as World).ready) break;
-          continue;
-        }
+        if (!this.work.next().done) continue;
         this.work = null;
         break;
       }
@@ -220,10 +264,10 @@ export class Life implements GameSystem, LifeApi {
     this.close.z = this.viewer.z;
     const reach = this.radius * 0.55;
     this.footing!.tide(env.tide);
+    // First the vehicles, then the people, a few in each frame.
     if (!this.filled) {
-      this.filled = true;
-      traffic.populate(this.viewer, this.radius, most, c, STEP, true);
-      people.populate(this.close, reach, quality.maxPeople, c, STEP, true);
+      this.filled = traffic.populate(this.viewer, this.radius, most, c, STEP, FILL) && people.populate(this.close, reach, quality.maxPeople, c, STEP, FILL);
+      if (!this.started && !this.filled) return;
       this.rest = STEP;
     }
     street.before(dt);
@@ -247,6 +291,11 @@ export class Life implements GameSystem, LifeApi {
     fleet.park(parking, player.position.x, player.position.z, quality.level === 'low' ? 200 : quality.level === 'medium' ? 280 : 400, 0.74 + 0.2 * night, 0.2 + 0.5 * env.daylight);
     const k = Math.min(1, this.rest / STEP);
     fleet.update(traffic.vehicles, k, dt, ctx.camera, lit, beam, near);
+    // The very first time everything runs slowly: the rest waits for the next frame.
+    if (this.cold) {
+      this.cold = false;
+      return;
+    }
     boatsNow.update(dt, wallClock(env.now, env.hours), Math.atan2(-env.wind.x, env.wind.z), this.sailing(env), env.clock.warping);
     flotilla.update(dt, ctx.camera, env, lit, fleet.glow, quality.level === 'low' ? 0.5 : quality.level === 'medium' ? 0.8 : 1);
     crowd.begin(dt);
@@ -261,8 +310,10 @@ export class Life implements GameSystem, LifeApi {
     this.stats.boats = boatsNow.moving.length;
     if (!this.started && this.drawable) {
       this.started = true;
+      this.unseen.push(...fleet.group.children.slice(0, 3), crowd.batch.mesh, flotilla.group, nature.group);
+      for (const o of this.unseen) o.visible = false;
       this.group.visible = true;
-    }
+    } else if (this.unseen.length) this.unseen.pop()!.visible = true;
     let close = 0;
     for (const v of fleet.views.values()) close += Math.max(0, 1 - Math.hypot(v.x - player.position.x, v.z - player.position.z) / 90);
     let voices = 0;

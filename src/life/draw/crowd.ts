@@ -19,7 +19,7 @@ const point = { x: 0, y: 0, z: 0 };
 
 const meshes = new Map<Food, BufferGeometry>();
 /** A small copy of the food for the beak. All copies share one geometry and one material. */
-function beakMesh(food: Food): Object3D {
+export function beakMesh(food: Food): Object3D {
   let g = meshes.get(food);
   if (!g) meshes.set(food, (g = plainGeometry(carried(food))));
   const mesh = new Mesh(g, plainMaterial);
@@ -72,7 +72,6 @@ export class FoodTarget implements SnatchTarget {
 }
 
 export class Crowd {
-  readonly batch: Batch;
   readonly views = new Map<Person, PersonView>();
   readonly targets: FoodTarget[] = [];
   /** Decides whether a snatch works, and what happens then. */
@@ -84,12 +83,15 @@ export class Crowd {
   private stamp = 0;
   private time = 0;
 
-  constructor() {
+  static *make(): Generator<void, Crowd> {
+    return new Crowd(yield* Batch.make('people', MOST, [
+      ...BODY_KINDS.map((k) => () => bodyShape(k, true)), ...BODY_KINDS.map((k) => () => bodyShape(k, false)), ...THINGS.map((k) => () => thingShape(k)),
+    ]));
+  }
+
+  private constructor(readonly batch: Batch) {
     this.things = BODY_KINDS.length * 2;
     THINGS.forEach((k, i) => this.kinds.set(k, this.things + i));
-    this.batch = new Batch('people', MOST, [
-      ...BODY_KINDS.map((k) => bodyShape(k, true).build()), ...BODY_KINDS.map((k) => bodyShape(k, false).build()), ...THINGS.map((k) => thingShape(k).build()),
-    ]);
   }
 
   /** Starts a frame. Everything that is not shown again until end() disappears. */

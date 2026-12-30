@@ -1,9 +1,17 @@
 /** A batch of living things: many different models in one draw call. See material.ts for the table of each instance. */
 import { BatchedMesh, Matrix4, type BufferGeometry, type DataTexture } from 'three';
 import { lifeDepthMaterial, lifeMaterial, lifeTexture, TEXELS } from './material';
+import type { Shape } from './shape';
 
 const matrix = new Matrix4();
 const m = matrix.elements;
+
+/** Does all steps at once: for the model viewer and the tests. */
+export function atOnce<T>(steps: Generator<void, T>): T {
+  let r = steps.next();
+  while (!r.done) r = steps.next();
+  return r.value;
+}
 
 export class Batch {
   readonly mesh: BatchedMesh;
@@ -13,8 +21,23 @@ export class Batch {
   touched = true;
   private readonly free: number[] = [];
 
-  constructor(name: string, readonly most: number, geometries: readonly BufferGeometry[], clear = false, table?: DataTexture) {
-    this.table = table ?? lifeTexture(most);
+  /** Makes and copies one model after the other, so the game does not stop. */
+  static *make(name: string, most: number, models: readonly (() => Shape)[], clear = false): Generator<void, Batch> {
+    const geometries: BufferGeometry[] = [];
+    for (const m of models) {
+      geometries.push(m().build());
+      yield;
+    }
+    const batch = new Batch(name, most, geometries, clear, false);
+    for (const g of geometries) {
+      yield;
+      batch.take(g);
+    }
+    return batch;
+  }
+
+  constructor(name: string, readonly most: number, geometries: readonly BufferGeometry[], clear = false, full = true) {
+    this.table = lifeTexture(most);
     this.data = this.table.image.data as Float32Array;
     let corners = 0, indices = 0;
     for (const g of geometries) {
@@ -29,10 +52,12 @@ export class Batch {
     this.mesh.receiveShadow = true;
     if (clear) this.mesh.renderOrder = 6;
     else this.mesh.customDepthMaterial = lifeDepthMaterial(this.table);
-    for (const g of geometries) {
-      this.mesh.addGeometry(g);
-      g.dispose();
-    }
+    if (full) for (const g of geometries) this.take(g);
+  }
+
+  private take(g: BufferGeometry): void {
+    this.mesh.addGeometry(g);
+    g.dispose();
   }
 
   /** Makes a place for an object. Returns -1 when the batch is full. */

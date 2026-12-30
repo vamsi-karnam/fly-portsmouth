@@ -7,7 +7,7 @@
 import {
   ACESFilmicToneMapping, Color, DirectionalLight, Fog, HemisphereLight, Mesh, MeshLambertMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Scene, Vector3, WebGLRenderer,
 } from 'three';
-import { Batch } from '../src/life/draw/batch';
+import { atOnce, Batch } from '../src/life/draw/batch';
 import { boatShape } from '../src/life/draw/boat-shapes';
 import { Crowd } from '../src/life/draw/crowd';
 import { CLOTHES } from '../src/life/draw/fleet';
@@ -100,7 +100,7 @@ if (kinds) {
   });
 }
 if (set === 'people' || set === 'poses' || set === 'things' || set === 'birds') {
-  const crowd = new Crowd();
+  const crowd = atOnce(Crowd.make());
   const b = crowd.batch;
   batches.push(b);
   crowd.begin(0);
@@ -150,7 +150,7 @@ if (set === 'boats') {
   let x = -models.reduce((sum, m) => sum + BOATS[m].width * 1.25 + 1, 0) / 2;
   const hulls: Partial<Record<BoatModel, [number, number]>> = {
     harbourferry: [0x1f6b4c, 0xf1f2ee], carferry: [0xf1f2ee, 0x27466f], fastcat: [0xf1f2ee, 0x1e3557], hovercraft: [0xf1f2ee, 0x23509c], ship: [0x1e3557, 0xf1f2ee],
-    trawler: [0x2b5f9e, 0xe8862a], patrol: [0x2a3440, 0xf1f2ee], launch: [0xf1f2ee, 0x2c6d8a], moored: [0x7a2230, 0x2f4d77], yacht: [0xf1f2ee, 0xc8442e],
+    trawler: [0x2b5f9e, 0xe8862a], patrol: [0x2a3440, 0xf1f2ee], frigate: [0x8b959b, 0x6f787e], coaster: [0x2c5a46, 0xf1f2ee], tug: [0x2a3440, 0xd8a13a], launch: [0xf1f2ee, 0x2c6d8a], moored: [0x7a2230, 0x2f4d77], yacht: [0xf1f2ee, 0xc8442e],
   };
   models.forEach((m, i) => {
     const wide = BOATS[m].width * 1.25 + 1, id = b.add(i);

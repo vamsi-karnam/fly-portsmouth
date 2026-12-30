@@ -191,9 +191,9 @@ Your device cannot draw a whole city of cars, so vehicles exist only around the 
 
 | Picture quality | Moving vehicles | People | Distance from the gull |
 |---|---|---|---|
-| Low | up to 18 | up to 26 | 170 m |
-| Medium | up to 32 | up to 48 | 240 m |
-| High | up to 52 | up to 80 | 320 m |
+| Low | up to 18 | up to about 30 | 170 m |
+| Medium | up to 32 | up to about 55 | 240 m |
+| High | up to 52 | up to about 90 | 320 m |
 
 **Types of vehicle.** On main roads the mix follows the counts:
 
@@ -255,6 +255,14 @@ The signals stand where OpenStreetMap has them, and they use the British order: 
 **Step 3: the weather.** Heavy rain removes half to four fifths of the people. The sea front reacts most: at 4 °C it has about 40 % of the people of a 21 °C day, and cloud and strong wind reduce it further.
 
 **Population density.** A score of 1 at the busiest time means about 12 people walking on each kilometre. An ordinary residential street scores 0.4, so at most about 5 people for each kilometre. A pedestrian shopping street starts at about 26 and gets more from each shop. People who sit, queue or wait come on top. As with vehicles, only the surroundings of the gull are filled, up to the limits in the table above.
+
+**What that gives in the game.** These are counts of people and moving vehicles around the gull, taken from the running game at medium quality on a Wednesday in July:
+
+| Place | 13:00 | 21:00 | 03:00 | 13:00 in rain |
+|---|---|---|---|---|
+| Commercial Road, shopping street | 50 people, 24 vehicles | 27, 14 | 6, 3 | 28, 24 |
+| Guildhall Walk, pubs and theatre | 33 people, 24 vehicles | 21, 14 | 5, 3 | 18, 24 |
+| Clarence Esplanade, sea front | 8 people, 19 vehicles | 4, 11 | 2, 3 | 5, 19 |
 
 **What they do.** They walk at 1.2 to 1.55 metres per second; older people walk more slowly and runners faster. They wait at bus stops, queue for food, sit outside pubs, push prams, walk dogs, use wheelchairs and fish from the sea walls. Groups appear on the beach only from 13 °C, and it is full from 21 °C.
 

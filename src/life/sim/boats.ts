@@ -10,7 +10,7 @@
  */
 import { Rng } from '../../core/rng';
 import { aside, headingAtEnd, Line, STEP, type Leg, type Place } from './lines';
-import { boatIn, CAR_FERRY, CATAMARAN, DAWN, DAY, HARBOUR_FERRY, HAYLING, HOVERCRAFT, rotate, season, SHIPS, WEEK, week, type Table } from './timetable';
+import { boatIn, CAR_FERRY, CATAMARAN, DAWN, DAY, HARBOUR_FERRY, HAYLING, HOVERCRAFT, rotating, season, SHIPS, WEEK, week, type Rota, type Table } from './timetable';
 
 export type BoatKind = 'ferry' | 'bigferry' | 'hovercraft' | 'fishing' | 'patrol' | 'yacht' | 'ship';
 export type BoatModel = 'harbourferry' | 'carferry' | 'fastcat' | 'hovercraft' | 'ship' | 'frigate' | 'coaster' | 'tug' | 'trawler' | 'patrol' | 'yacht' | 'launch' | 'moored';
@@ -153,10 +153,10 @@ const CRAFTS: readonly Craft[] = [
     // Small cargo ship with fruit for the long quay on the east side of the port.
     model: 'coaster', boats: 1, rank: 1, turn: 3 * HOUR, patience: 5400, hull: [0x2c5a46], second: WHITE,
     out: [
-      { p: [[1125, -1504], [1130.4, -1541], [1125, -1580], [1100, -1613], [1060, -1632], [1010, -1622]], astern: true, stop: 1 },
-      { p: [[1010, -1624], [900, -1606], [800, -1604], [660, -1636], [540, -1656], [420, -1666], [230, -1680], [40, -1662], ...SEAWARD] },
+      { p: [[1124.5, -1504], [1128, -1541], [1120, -1580], [1095, -1613], [1060, -1632], [1010, -1622]], astern: true, stop: 1 },
+      { p: [[1010, -1624], [900, -1600], [790, -1588], [680, -1604], [540, -1656], [420, -1666], [230, -1680], [40, -1662], ...SEAWARD] },
     ],
-    back: [{ p: [...HOMEWARD, [-90, -1585], [70, -1640], [230, -1656], [400, -1652], [560, -1628], [680, -1594], [800, -1588], [900, -1606], [980, -1630], [1058, -1638], [1099, -1615], [1125, -1581], [1130.6, -1541], [1125, -1504]] }],
+    back: [{ p: [...HOMEWARD, [-90, -1585], [70, -1640], [230, -1656], [400, -1652], [560, -1628], [680, -1594], [800, -1588], [900, -1606], [980, -1630], [1058, -1638], [1094, -1615], [1120, -1580], [1128, -1541], [1124.5, -1504]] }],
     plan: (rng) => {
       if (!rng.chance(0.6)) return [];
       const arrives = rng.range(5.5, 13.5);
@@ -171,8 +171,8 @@ const CRAFTS: readonly Craft[] = [
     back: [{ p: [...CAR_BACK, [-212, 390], [-203, 352], [-187, 327], [-152, 313], [-112, 317], [-52, 340], [-22, 355.5], [8, 361.5]], astern: true }],
     // Along the sea wall north of the ramp.
     aside: [
-      [{ p: [[-64, 287], [-80, 249], [-96, 225], [-112, 214], [-143, 203], [-178, 210], [-208, 250], [-226, 320], [-243, 400], ...CAR_OUT] }],
-      [{ p: [...CAR_BACK, [-214, 380], [-212, 330], [-207, 280], [-197, 236], [-174, 206], [-143, 202], [-112, 214], [-96, 225], [-80, 249], [-64, 287]], astern: true }],
+      [{ p: [[-67, 279], [-82, 244], [-96, 225], [-112, 214], [-143, 203], [-178, 210], [-208, 250], [-226, 320], [-243, 400], ...CAR_OUT] }],
+      [{ p: [...CAR_BACK, [-214, 380], [-212, 330], [-207, 280], [-197, 236], [-174, 206], [-143, 202], [-112, 214], [-96, 225], [-82, 244], [-67, 279]], astern: true }],
     ],
   },
   {
@@ -220,7 +220,7 @@ const CRAFTS: readonly Craft[] = [
     back: [{ p: [[5784, -93], [5745, -88], [5650, -98], [5550, -112], [5486, -128]] }],
   },
   FISHING,
-  cruise(-832, -1352, 0, WHITE, 0xf4f2ea), cruise(-868, -1310, 180, 0x20365c, 0xc8442e), cruise(-1012, -1802, 360, WHITE, 0x2b5aa0), cruise(-960, -1760, 540, 0xf4efe0, 0xf4f2ea),
+  cruise(-832, -1352, 0, WHITE, 0xf4f2ea), cruise(-868, -1310, 180, 0x20365c, 0xc8442e), cruise(-1012, -1802, 360, WHITE, 0x2b5aa0), cruise(-1000, -1716, 540, 0xf4efe0, 0xf4f2ea),
 ];
 
 /** Harbour ferries that are not in use, on the west side of the pontoon: place and heading. */
@@ -245,6 +245,8 @@ export interface Trip {
   readonly due: number;
   start: number;
   end: number;
+  /** Seconds of the line that are already behind the boat at the start: it only lies at the end. */
+  gone?: number;
 }
 
 export class Boat {
@@ -289,7 +291,7 @@ export class Boat {
   placeAt(time: number, out: Place): number {
     if (this.loop) return this.loop.read(time + this.phase, out);
     const t = this.trip(time);
-    if (t) return t.line.read(time - t.start, out);
+    if (t) return t.line.read(time - t.start + (t.gone ?? 0), out);
     out.x = this.pose.x;
     out.z = this.pose.z;
     out.yaw = this.pose.yaw;
@@ -324,6 +326,13 @@ export class Boat {
   }
 }
 const pause = { since: 0, until: 0 };
+/** Number of the day of the boats, which begins at three o'clock in the night. */
+const dayOf = (now: number): number => Math.floor((now - DAWN) / DAY);
+/** Month * 100 + day of the month, from the number of the day. */
+function dateOf(day: number): number {
+  const date = new Date(day * DAY * 1000);
+  return (date.getUTCMonth() + 1) * 100 + date.getUTCDate();
+}
 const p: Place = { x: 0, z: 0, yaw: 0 }, q: Place = { x: 0, z: 0, yaw: 0 };
 
 /** True when two hulls touch, or come closer than "gap". */
@@ -386,7 +395,7 @@ export class Boats {
   private day = NaN;
   private readonly fleets = new Map<Craft, Boat[]>();
   private readonly lines = new Map<Craft, Map<number, Line>>();
-  private readonly rotas = new Map<Craft, Map<number, ReturnType<typeof rotate>>>();
+  private readonly rotas = new Map<Craft, Map<number, Rota>>();
   private readonly days = new Map<number, Trip[]>();
   private work: { day: number; steps: Generator<void, Trip[]> } | null = null;
 
@@ -404,17 +413,20 @@ export class Boats {
       this.rotas.set(c, new Map());
       this.all.push(...boats);
       // Where they lie when they have nothing to do.
-      boats.forEach((b, i) => {
+      for (const [i, b] of boats.entries()) {
         const theirs = c.table && c.back && (c.berths?.[1].length ?? 0) >= i;
         (theirs ? this.line(c, 1, i, 0) : this.line(c, 0, c.table ? 0 : i, 0)).read(-1, b.pose);
-      });
+        yield;
+      }
+      // The way back, which the plan needs too.
+      if (c.table) this.line(c, 1, 0, 0);
       yield;
     }
     for (const [x, z, a] of SPARE) this.lay(id++, 'harbourferry', x, z, (a * Math.PI) / 180, GREEN, WHITE).laid = true;
     id = yield* this.sails(id);
     yield;
     yield* this.moor(id);
-    const day = Math.floor((now - DAWN) / DAY);
+    const day = dayOf(now);
     for (const d of [day, day - 1, day + 1]) {
       const steps = this.plan(d);
       for (let r = steps.next(); ; r = steps.next()) {
@@ -447,7 +459,7 @@ export class Boats {
       return true;
     };
     for (let i = 0, tries = 0; i < 10 && tries < 400; tries++) {
-      if (tries % 4 === 0) yield;
+      yield;
       const [cx, cz] = i < 4 ? [rng.range(900, 3800), rng.range(2500, 3300)] : i < 7 ? [rng.range(-1300, 200), rng.range(3000, 5200)] : [rng.range(1700, 4600), rng.range(3000, 4900)];
       const n = 5 + rng.int(3), start = rng.next() * 6.283, r = rng.range(260, i < 4 ? 420 : 640);
       const points: [number, number][] = [];
@@ -460,7 +472,10 @@ export class Boats {
       const mid: [number, number] = [(points[0]![0] + points[1]![0]) / 2, (points[0]![1] + points[1]![1]) / 2];
       const line = new Line([{ p: [mid, ...points.slice(1, -1), mid] }], BOATS.yacht, true);
       let free = true;
-      for (let k = 0; k < line.gx.length && free; k += 6) free = clear(line.gx[k]!, line.gz[k]!);
+      for (let k = 0; k < line.gx.length && free; k += 6) {
+        if (k % 90 === 0) yield;
+        free = clear(line.gx[k]!, line.gz[k]!);
+      }
       if (!free) continue;
       const b = new Boat(id++, 'yacht', [WHITE, WHITE, 0x20365c, 0xf4efe0, 0x7a2230][i % 5]!, i % 4 === 1 ? 0xc8442e : i % 4 === 2 ? 0x2b5aa0 : 0xf4f2ea);
       b.loop = line;
@@ -508,14 +523,23 @@ export class Boats {
     return l;
   }
 
-  private rota(c: Craft, which: number): ReturnType<typeof rotate> {
+  private rota(c: Craft, which: number): Rota {
+    const steps = this.rotates(c, which);
+    let r = steps.next();
+    while (!r.done) r = steps.next();
+    return r.value;
+  }
+
+  /** The weekly plan of a service in one season. It is made only once, in small steps. */
+  private *rotates(c: Craft, which: number): Generator<void, Rota> {
     const known = this.rotas.get(c)!;
     let r = known.get(which);
     if (!r) {
       const cross = [this.line(c, 0, 0, 0).duration, this.line(c, 1, 0, 0).duration] as const;
       const list = week(c.table!, which).map((d) => (c.arrivals && d.side ? { ...d, at: (d.at - cross[1] + WEEK) % WEEK } : d)).sort((a, b) => a.at - b.at);
       const [ours, theirs] = c.berths ?? [[], []];
-      known.set(which, (r = rotate(list, c.boats, cross, c.turn, [ours.length + (c.aside ? 2 : 1), c.arrivals ? c.boats : theirs.length + 1])));
+      yield;
+      known.set(which, (r = yield* rotating(list, c.boats, cross, c.turn, [ours.length + (c.aside ? 2 : 1), c.arrivals ? c.boats : theirs.length + 1])));
     }
     return r;
   }
@@ -533,13 +557,22 @@ export class Boats {
       const trips: Trip[] = [];
       const add = (boat: Boat, side: 0 | 1, due: number, line: Line) => void trips.push({ boat, line, side, day, due, start: due, end: due + line.duration });
       if (c.table) {
-        const which = season(c.table, month * 100 + date.getUTCDate());
-        const rota = which < 0 ? null : this.rota(c, which);
+        const which = season(c.table, dateOf(day));
+        // open() needs these at once.
+        yield* this.rotates(c, season(c.table, dateOf(day), true));
+        for (const i of boats.keys()) {
+          this.home(c, i, day);
+          yield;
+        }
+        const rota = which < 0 ? null : yield* this.rotates(c, which), lines = this.lines.get(c)!;
         for (const r of rota?.runs ?? []) {
           const at = (r.at - monday * DAY + WEEK) % WEEK;
           // The first hours of the next day belong to this one.
           const week = Math.floor((day + 3 + Math.floor(at / DAY)) / 7);
-          if (at >= DAWN && at < DAY + DAWN) add(boats[boatIn(rota!, r.boat, week)]!, r.side, day * DAY + at, this.line(c, r.side, r.from, r.to));
+          if (at < DAWN || at >= DAY + DAWN) continue;
+          const known = lines.size;
+          add(boats[boatIn(rota!, r.boat, week)]!, r.side, day * DAY + at, this.line(c, r.side, r.from, r.to));
+          if (lines.size > known) yield;
         }
       } else for (const [side, at, boat] of c.plan!(new Rng(day * 131 + k * 7919 + 17), today)) add(boats[boat ?? 0]!, side, day * DAY + at, this.line(c, side, boat ?? 0, boat ?? 0));
       trips.sort((a, b) => a.due - b.due);
@@ -588,14 +621,23 @@ export class Boats {
       if (list) list.push(t);
       else lists.set(t.boat, [t]);
     }
-    for (const [b, list] of lists) b.trips = list.sort((x, y) => x.start - y.start);
-    for (const [c, boats] of this.fleets) if (c.table) boats.forEach((b, i) => { if (!b.trips.length) this.home(c, i, day).read(Infinity, b.pose); });
+    // With another timetable the boats begin the day at other berths. In the evening before nobody knows about that.
+    for (const [c, boats] of this.fleets) if (c.table) for (const d of [day - 1, day, day + 1]) {
+      if (d >= day && season(c.table, dateOf(d)) === season(c.table, dateOf(d - 1))) continue;
+      boats.forEach((boat, i) => {
+        const line = this.home(c, i, d), start = d * DAY + DAWN;
+        const lies: Trip = { boat, line, side: 0, day: d, due: start, start, end: start, gone: line.duration };
+        const list = lists.get(boat);
+        if (list) list.push(lies);
+        else lists.set(boat, [lies]);
+      });
+    }
+    for (const [b, list] of lists) b.trips = list.sort((x, y) => x.start - y.start || x.end - y.end);
   }
 
-  /** The last trip of a boat that is not needed on these days. */
+  /** The last trip of a boat before the start of this day. */
   private home(c: Craft, boat: number, day: number): Line {
-    const date = new Date(day * DAY * 1000), monday = (day + 3) % 7, now = Math.floor((day + 3) / 7);
-    const rota = this.rota(c, Math.max(0, season(c.table!, (date.getUTCMonth() + 1) * 100 + date.getUTCDate())));
+    const monday = (day + 3) % 7, now = Math.floor((day + 3) / 7), rota = this.rota(c, season(c.table!, dateOf(day), true));
     let k = boat;
     for (let back = 0; back < 6; back++) {
       k = rota.swap.findIndex((_, i) => boatIn(rota, i, now - back) === boat);
@@ -608,27 +650,27 @@ export class Boats {
 
   /** Makes sure that today is planned, and prepares the days beside it a little in each frame. */
   private calendar(now: number): void {
-    const day = Math.floor((now - DAWN) / DAY);
+    const day = dayOf(now);
     if (day !== this.day) {
-      if (!this.days.has(day)) {
-        const steps = this.plan(day);
-        let r = steps.next();
-        while (!r.done) r = steps.next();
-        this.days.set(day, r.value);
-      }
-      this.work = null;
+      this.planned(day, Infinity);
       this.open(day);
     }
-    if (!this.work) for (const d of [day + 1, day - 1]) if (!this.days.has(d)) { this.work = { day: d, steps: this.plan(d) }; break; }
-    if (!this.work) return;
-    for (let i = 0; i < PER_FRAME; i++) {
+    const next = this.days.has(day + 1) ? day - 1 : day + 1;
+    if (!this.days.has(next) && this.planned(next, PER_FRAME)) this.open(day);
+  }
+
+  /** Works on the plan of a day. Returns true when it is complete. */
+  private planned(day: number, steps: number): boolean {
+    if (this.days.has(day)) return true;
+    if (this.work?.day !== day) this.work = { day, steps: this.plan(day) };
+    for (let i = 0; i < steps; i++) {
       const r = this.work.steps.next();
       if (!r.done) continue;
-      this.days.set(this.work.day, r.value);
+      this.days.set(day, r.value);
       this.work = null;
-      this.open(day);
-      return;
+      return true;
     }
+    return false;
   }
 
   // ---------------------------------------------------------------- one frame
@@ -653,7 +695,8 @@ export class Boats {
         b.veil = Math.hypot(p.x - b.pose.x, p.z - b.pose.z) > 3;
       }
       this.hidden += dt;
-      if (this.hidden >= FADE && !warping) {
+      // Another day needs its plan first: some more frames.
+      if (this.hidden >= FADE && !warping && this.planned(dayOf(now), PER_FRAME * 4)) {
         this.leaping = false;
         this.hidden = 0;
         this.time = now;
@@ -674,13 +717,20 @@ export class Boats {
       b.time = this.time;
       if (b.loop) b.wants = ++n <= Math.round(this.yachts * sail);
       const v = b.placeAt(this.time, p);
-      // From one plan to another a boat can change its berth: once a week in the night at most.
-      if (Math.hypot(p.x - b.pose.x, p.z - b.pose.z) > 30 + v * dt * 3) b.fresh = true;
+      if (Math.hypot(p.x - b.pose.x, p.z - b.pose.z) > 3 + v * real * 1.5) b.fresh = true;
       if (dt > 0) {
         b.a += (Math.max(-3, Math.min(3, (v - b.v) / dt)) - b.a) * Math.min(1, dt * 2);
         b.v = v;
         const { since, until } = b.rest(this.time);
         b.laid = since > 900 && until > 1500;
+        // From one plan to another a boat can change its berth: once a week in the night at most. It fades out before that.
+        if (!this.leaping) {
+          b.veil = until > 0 && until < FADE;
+          if (b.veil) {
+            b.placeAt(this.time + until + 0.001, q);
+            b.veil = Math.hypot(q.x - p.x, q.z - p.z) > 3;
+          }
+        }
       }
       b.pose.x = p.x;
       b.pose.z = p.z;

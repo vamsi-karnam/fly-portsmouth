@@ -80,6 +80,7 @@ export class SignalSystem {
       if (c) c.crossings.push(crossing);
       else this.lone.push(new Lone(crossing));
     }
+    for (const [control, [c, k]] of this.phaseOf) this.light[control] = this.of(c, k);
   }
 
   /** Sends the state of every light once, for the start. */
@@ -109,7 +110,9 @@ export class SignalSystem {
 
   private run(c: Controller, dt: number): void {
     c.t += dt;
-    if (!c.walkers) c.walkers = c.crossings.some((x) => x.waiting > 0);
+    // Somebody who comes when the lights already change waits for the next round. Otherwise the crossing would go from
+    // green to red without amber.
+    if (!c.walkers && c.stage === 'green') c.walkers = c.crossings.some((x) => x.waiting > 0);
     const others = c.walkers || c.demand.some((d, k) => d > 0 && k !== c.phase);
     const mine = c.demand[c.phase]!;
     let next: Stage | null = null;

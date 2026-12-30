@@ -131,7 +131,8 @@ export class Line {
 
 /** Heading of a boat at the end of a trip. */
 export function headingAtEnd(legs: readonly Leg[], info: BoatInfo): number {
-  const l = new Line(legs, info);
+  // The last part is enough: the heading only depends on its own places.
+  const l = new Line(legs.slice(-1), info);
   return l.yaw[l.yaw.length - 1]!;
 }
 

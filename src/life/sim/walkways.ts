@@ -178,12 +178,13 @@ export class Walkways {
       const a = roads.a[e]!, b = roads.b[e]!;
       this.bearing[e * 2] = Math.atan2(p.x - roads.nodeX[a]!, -(p.z - roads.nodeZ[a]!));
       this.bearing[e * 2 + 1] = Math.atan2(q.x - roads.nodeX[b]!, -(q.z - roads.nodeZ[b]!));
-      if ((e & 2047) === 0) yield;
+      if ((e & 511) === 0) yield;
     }
     for (let n = 0, sum = 0; n < this.start.length; n++) {
       this.start[n] = sum;
       sum += count[n]!;
     }
+    yield;
     const fill = this.start.slice();
     for (let e = 0; e < roads.count; e++) {
       if (!this.usable(e)) continue;
@@ -193,7 +194,7 @@ export class Walkways {
     yield;
     for (let n = 0; n < this.start.length - 1; n++) {
       if (this.start[n + 1]! - this.start[n]! > 2) this.ends.subarray(this.start[n], this.start[n + 1]).sort((p, q) => this.bearing[p]! - this.bearing[q]!);
-      if ((n & 4095) === 0) yield;
+      if ((n & 1023) === 0) yield;
     }
     for (let c = 0; c < controls.edge.length; c++) {
       const id = this.net.crossingOf[c]!;
@@ -225,7 +226,7 @@ export class Walkways {
         if (list) list.push(i);
         else this.cells.set(key, [i]);
       }
-      if ((e & 1023) === 0) yield;
+      if ((e & 255) === 0) yield;
     }
     for (let p = 0; p < this.places.count; p++) {
       const type = this.places.type[p]!;
@@ -239,10 +240,11 @@ export class Walkways {
         for (let c = 0; c < C; c++) this.samplePull[i * C + c]! += pull.add[c]! * k;
         this.sampleFood[i] = Math.min(1, this.sampleFood[i]! + food * k);
       });
-      if ((p & 255) === 0) yield;
+      if ((p & 63) === 0) yield;
     }
     const share = new Uint16Array(roads.count);
     for (let i = 0; i < this.used; i++) {
+      if ((i & 4095) === 0) yield;
       const e = this.sampleEdge[i]!;
       share[e]!++;
       for (let c = 0; c < C; c++) {
@@ -252,6 +254,7 @@ export class Walkways {
         this.pull[e * C + c]! += this.samplePull[i * C + c]!;
       }
     }
+    yield;
     for (let e = 0; e < roads.count; e++) if (share[e]) for (let c = 0; c < C; c++) this.pull[e * C + c]! /= share[e]!;
   }
 
@@ -295,6 +298,26 @@ export class Walkways {
   }
   lengthOf(e: number): number {
     return this.length[e]!;
+  }
+
+  /** Walking distance from the nodes around a point to that point, for somebody who looks for it. */
+  distances(x: number, z: number, reach: number): Map<number, number> {
+    const found = new Map<number, number>(), { roads } = this;
+    const near = this.nearest(x, z, 40);
+    if (!near) return found;
+    const open: [number, number][] = [[roads.a[near.edge]!, near.at + near.distance], [roads.b[near.edge]!, this.length[near.edge]! - near.at + near.distance]];
+    while (open.length) {
+      let least = 0;
+      for (let i = 1; i < open.length; i++) if (open[i]![1] < open[least]![1]) least = i;
+      const [node, d] = open.splice(least, 1)[0]!;
+      if (found.has(node)) continue;
+      found.set(node, d);
+      for (let k = this.start[node]!; k < this.start[node + 1]!; k++) {
+        const end = this.ends[k]!, e = end >> 1, far = end & 1 ? roads.a[e]! : roads.b[e]!;
+        if (d + this.length[e]! < reach && !found.has(far)) open.push([far, d + this.length[e]!]);
+      }
+    }
+    return found;
   }
 
   /**

@@ -4,7 +4,6 @@
  */
 import { GROUND, type GroundData } from '../../core/city';
 import { hash2 } from '../../core/rng';
-import { groundAreas } from '../../world/build/prepare';
 import { tightBox } from '../../world/build/markings';
 import { KINDS, PAINTS, type VehicleKind } from './kinds';
 import { PARK, type Chain, type Ground, type Network } from './network';
@@ -56,20 +55,32 @@ export class Parking {
     yield;
     let n = 0;
     for (const chain of chains) {
-      if ((++n & 1023) === 0) yield;
+      if ((++n & 511) === 0) yield;
       if (chain.inner || (!chain.parkLeft && !chain.parkRight)) continue;
       const a = chain.pieces[0]!, b = chain.pieces[chain.pieces.length - 1]!;
       const p = this.net.edgePoint(a.edge, a.reversed ? a.length : 0), q = this.net.edgePoint(b.edge, b.reversed ? 0 : b.length);
       this.put({ id: chain.id, x: (p.x + q.x) / 2, z: (p.z + q.z) / 2, radius: chain.length / 2, cars: null, chain, ring: null, holes: [] });
     }
     yield;
-    for (const area of groundAreas(areas)) {
-      if (area.type !== GROUND.asphalt) continue;
-      const ring = area.rings[0]!;
-      const size = ringArea(ring);
+    // Asphalt areas, each with its holes: those rings follow the outer one.
+    const { type, ring: hole, rings: { start, xs, zs } } = areas;
+    const flat = (r: number): Float32Array => {
+      const out = new Float32Array((start[r + 1]! - start[r]!) * 2);
+      for (let k = start[r]!, i = 0; k < start[r + 1]!; k++) {
+        out[i++] = xs[k]!;
+        out[i++] = zs[k]!;
+      }
+      return out;
+    };
+    for (let r = 0, seen = 0; r < type.length; r++) {
+      if ((r & 2047) === 0) yield;
+      if (hole[r] || type[r] !== GROUND.asphalt) continue;
+      const ring = flat(r), size = ringArea(ring);
       if (size < 260 || size > 30000) continue;
-      const box = tightBox(ring);
-      this.put({ id: -1 - this.cells.size * 7 - n++, x: box.x, z: box.z, radius: Math.hypot(box.hl, box.hw), cars: null, chain: null, ring: ring as Float32Array, holes: area.rings.slice(1) as Float32Array[] });
+      const box = tightBox(ring), holes: Float32Array[] = [];
+      for (let h = r + 1; h < type.length && hole[h]; h++) holes.push(flat(h));
+      this.put({ id: -1 - this.cells.size * 7 - n++, x: box.x, z: box.z, radius: Math.hypot(box.hl, box.hw), cars: null, chain: null, ring, holes });
+      if ((++seen & 31) === 0) yield;
     }
     this.ready = true;
   }

@@ -70,8 +70,18 @@ export function resample(line: readonly number[], spacing: number): Path {
   return new Path(xs, zs, total);
 }
 
-/** Cuts the corners of a line. The two end points stay. */
-export function roundCorners(line: readonly number[], passes: number, most = 6): number[] {
+/** Sine of half the turn at a point of a line. */
+function sharpness(p: readonly number[], i: number): number {
+  const ax = p[i * 2]! - p[i * 2 - 2]!, az = p[i * 2 + 1]! - p[i * 2 - 1]!, bx = p[i * 2 + 2]! - p[i * 2]!, bz = p[i * 2 + 3]! - p[i * 2 + 1]!;
+  const cos = (ax * bx + az * bz) / (Math.hypot(ax, az) * Math.hypot(bx, bz) || 1);
+  return Math.sqrt(Math.max(1e-6, (1 - cos) / 2));
+}
+
+/**
+ * Cuts the corners of a line. The two end points stay. "stray" is the largest distance from the old line: at a sharp corner
+ * a long cut would lead over the pavement.
+ */
+export function roundCorners(line: readonly number[], passes: number, most = 6, stray = Infinity): number[] {
   let p = line as number[];
   for (let pass = 0; pass < passes; pass++) {
     const n = p.length / 2;
@@ -81,8 +91,14 @@ export function roundCorners(line: readonly number[], passes: number, most = 6):
       const ax = p[i * 2]!, az = p[i * 2 + 1]!, bx = p[i * 2 + 2]!, bz = p[i * 2 + 3]!;
       const l = Math.hypot(bx - ax, bz - az) || 1;
       const cut = Math.min(0.25, most / (1 << pass) / l);
-      if (i > 0) out.push(ax + (bx - ax) * cut, az + (bz - az) * cut);
-      if (i < n - 2) out.push(bx - (bx - ax) * cut, bz - (bz - az) * cut);
+      if (i > 0) {
+        const c = pass ? cut : Math.min(cut, stray / sharpness(p, i) / l);
+        out.push(ax + (bx - ax) * c, az + (bz - az) * c);
+      }
+      if (i < n - 2) {
+        const c = pass ? cut : Math.min(cut, stray / sharpness(p, i + 1) / l);
+        out.push(bx - (bx - ax) * c, bz - (bz - az) * c);
+      }
     }
     out.push(p[n * 2 - 2]!, p[n * 2 - 1]!);
     p = out;

@@ -98,6 +98,8 @@ export class Link {
   start = 0;
   end = 0;
   yields = false;
+  /** See Network.mouth(). -1 = not measured yet. */
+  mouth = -1;
   signalled = false;
   junctionIn = -1;
   junctionOut = -1;
@@ -150,6 +152,12 @@ export class Track {
   hold = 0;
   /** Left negative, right positive, radians. Connectors only. */
   turn = 0;
+  /** Bends of a lane that need less than its usual speed: place, speed, place, speed ... */
+  bends: readonly number[] = NO_BENDS;
+  /** A way of some metres that changes direction, where a long vehicle needs a part of the lane beside it. */
+  turns = false;
+  /** Connectors that begin beside this one, in the other lanes of the same road. Lanes find theirs in the link. */
+  beside: readonly Track[] = [];
   readonly length: number;
 
   constructor(
@@ -174,6 +182,7 @@ export class Junction {
 }
 
 const MPH = 0.44704;
+const NO_BENDS: readonly number[] = [];
 /** Parked cars stand partly on the pavement, as they do in the narrow terraces of the city. */
 export const PARK = { depth: 1.5, centre: 0.55, clear: 15 } as const;
 const isUsable = (roads: RoadData, e: number): boolean =>
@@ -221,6 +230,7 @@ export class Network {
         if (list) list.push(e * 2 + side);
         else ends.set(node, [e * 2 + side]);
       }
+      if ((e & 1023) === 0) yield;
     }
     const kind = (e: number) => (roads.flags[e]! & ROAD_FLAG.roundabout ? 1 : 0) | (roads.flags[e]! & ROAD_FLAG.busOnly ? 2 : 0);
     /** Lanes that run away from the given end of an edge. */
@@ -253,7 +263,7 @@ export class Network {
     let n = 0;
     for (const [node, list] of ends) {
       if (!joint(node)) for (const end of list) if (!done[end >> 1]) walk(end);
-      if ((++n & 511) === 0) yield;
+      if ((++n & 255) === 0) yield;
     }
     // Rings without any junction.
     for (const list of ends.values()) for (const end of list) if (!done[end >> 1]) walk(end);
@@ -332,10 +342,11 @@ export class Network {
         if (list) list.push(item);
         else atNode.set(node, [item]);
       }
-      if ((c.id & 511) === 0) yield;
+      if ((c.id & 255) === 0) yield;
     }
     yield;
     const setback = new Float32Array(chains.length * 2);
+    let n = 0;
     for (const list of atNode.values()) {
       for (const p of list) {
         const piece = p.end ? p.chain.pieces[p.chain.pieces.length - 1]! : p.chain.pieces[0]!;
@@ -351,6 +362,7 @@ export class Network {
         }
         setback[p.chain.id * 2 + p.end] = list.length < 2 ? 0 : Math.max(trim, 2.4);
       }
+      if ((++n & 511) === 0) yield;
     }
     yield;
     // Two signals of one junction with only a short road between them work as one junction.
@@ -365,7 +377,9 @@ export class Network {
       const at = piece.from + (piece.reversed ? piece.length - controls.at[c]! : controls.at[c]!);
       if ((toB ? chain.length - at : at) < 45) served.set(toB ? chain.nodeB : chain.nodeA, controls.group[c]!);
     }
+    yield;
     for (const c of chains) {
+      if ((c.id & 1023) === 0) yield;
       const free = c.length - setback[c.id * 2]! - setback[c.id * 2 + 1]!;
       const group = served.get(c.nodeA);
       const joined = group !== undefined && group === served.get(c.nodeB) && c.length < 34;
@@ -393,6 +407,7 @@ export class Network {
       j.z += roads.nodeZ[node]!;
       const group = served.get(node);
       if (group !== undefined) j.group = group;
+      if ((++n & 511) === 0) yield;
     }
     for (const j of this.junctions) {
       j.x /= j.nodes.length;
@@ -400,7 +415,7 @@ export class Network {
     }
     yield;
     for (const c of chains) {
-      if ((c.id & 1023) === 0) yield;
+      if ((c.id & 511) === 0) yield;
       const a = junctionAt(c.nodeA), b = junctionAt(c.nodeB);
       if (c.inner) {
         a.inner.push(c);
@@ -454,6 +469,7 @@ export class Network {
     const near = new Map<number, Crossing[]>();
     const cell = (x: number, z: number) => Math.floor(x / 8) * 65536 + Math.floor(z / 8);
     for (let c = 0; c < controls.edge.length; c++) {
+      if ((c & 255) === 255) yield;
       const type = controls.type[c]!;
       const edge = controls.edge[c]!;
       const at = clamp(controls.at[c]!, 0, this.topology.length[edge]!);
@@ -494,7 +510,7 @@ export class Network {
       else byEdge.set(controls.edge[c]!, [c]);
     }
     for (const chain of this.chains) {
-      if ((chain.id & 511) === 0) yield;
+      if ((chain.id & 255) === 0) yield;
       for (const link of [chain.forward, chain.backward]) {
         if (!link || chain.inner) continue;
         for (const p of chain.pieces) {
@@ -524,6 +540,9 @@ export class Network {
           }
         }
         link.stops.sort((p, q) => p.s - q.s);
+        // The map often has two signals of one junction a few metres apart. They change together, so there is one line for
+        // both: otherwise a driver who is too close for the first line would stop at the second one, across the first.
+        link.stops = link.stops.filter((b) => b.kind !== 'signal' || !link.stops.some((a) => a.kind === 'signal' && a.group === b.group && (a.s < b.s || (a.s === b.s && a.control < b.control)) && b.s - a.s < 12));
       }
     }
   }
@@ -549,7 +568,7 @@ export class Network {
       if (link.junctionOut < 0) continue;
       link.exits = this.waysOut(link).map((w) => w.link);
       if (!link.exits.length) link.dead = true;
-      if ((link.id & 511) === 0) yield;
+      if ((link.id & 127) === 0) yield;
     }
     // A street that leads only to dead ends is a dead end too.
     for (let changed = true; changed; ) {
@@ -607,9 +626,10 @@ export class Network {
       if (list) list.push(i);
       else cells.set(k, [i]);
     }
+    yield;
     const best = new Map<number, { d: number; link: Link; s: number }>();
     for (const link of this.links) {
-      if ((link.id & 511) === 0) yield;
+      if ((link.id & 127) === 0) yield;
       if (link.dead || link.junctionOut < 0 || link.cls > ROAD.residential || link.length < 24) continue;
       const line = this.centre(link.chain, link.along);
       let passed = 0;
@@ -662,7 +682,9 @@ export class Network {
     const known = link.tracks[lane];
     if (known) return known;
     const { chain } = link;
-    const centre = roundCorners(this.centre(chain, link.along), 3, 7);
+    // With one lane there is some width to use for a wide turn. With two, the inner lane is at the kerb already.
+    const stray = link.lanes + link.other > 1 ? 1 : 0.6 + this.roads.width[chain.pieces[0]!.edge]! / 4;
+    const centre = roundCorners(this.centre(chain, link.along), 3, 7, stray);
     const path = resample(centre, 2);
     // Corner cutting makes the line a little shorter, so map the positions.
     const scale = path.length / chain.length;
@@ -683,7 +705,24 @@ export class Network {
       const at = link.start + (link.length * i) / (n - 1);
       ys[i] = this.heightAt(chain, link.along ? at : chain.length - at, xs[i]!, zs[i]!);
     }
+    track.bends = bends(track.path, link.speed);
+    track.turns = track.length < 30 && Math.abs(wrapAngle(this.endHeading(track, true) - this.endHeading(track, false))) > 0.2;
     return (link.tracks[lane] = track);
+  }
+
+  /**
+   * In a street with room for one vehicle: the last metres of a lane where somebody can wait and another one can still
+   * come in beside.
+   */
+  mouth(link: Link): number {
+    if (link.mouth >= 0) return link.mouth;
+    const back = link.reverse!, out = this.lane(link, 0), into = this.lane(back, 0);
+    let d = 0;
+    for (; d < 9; d += 0.5) {
+      const p = out.path.at(Math.max(0, out.length - d), point), { x, z } = p, q = into.path.at(Math.min(d, into.length), point);
+      if (Math.hypot(q.x - x, q.z - z) < 2.35) break;
+    }
+    return (link.mouth = out.length < 48 ? 0 : Math.max(0, d - 0.5));
   }
 
   /** Position on a lane track for a distance from the start of the link. */
@@ -733,13 +772,18 @@ export class Network {
           else if (t.turn > 0.6) targets.push(Math.max(0, nO - (nI - lane)));
           else if (nO > nI && lane === nI - 1) for (let o = lane; o < nO; o++) targets.push(o);
           else targets.push(Math.min(lane, nO - 1));
-          for (const o of targets) all.push(this.connector(j, from, this.lane(t.link, o), t.via, t.turn));
+          for (const o of targets) {
+            const c = this.connector(j, from, this.lane(t.link, o), t.via, t.turn);
+            // A way that comes back beside itself has no room for two vehicles that follow each other.
+            if (t === straight || !folds(c.path)) all.push(c);
+          }
         }
         // Every lane must lead somewhere.
         if (!all.some((c) => c.from === from)) all.push(this.connector(j, from, this.lane(straight.link, Math.min(lane, straight.link.lanes - 1)), straight.via, straight.turn));
         from.next = all.filter((c) => c.from === from);
       }
     }
+    for (const c of all) c.beside = all.filter((o) => o.from !== c.from && o.from!.link === c.from!.link);
     this.findConflicts(all);
     return all;
   }
@@ -782,6 +826,7 @@ export class Network {
     }
     const c = new Track(this.trackCount++, path, null, from.lane, Math.min(bendSpeed(path), Math.max(from.link!.speed, to.link!.speed)), from, to, j);
     c.turn = turn;
+    c.turns = Math.abs(turn) > 0.2;
     return c;
   }
 
@@ -819,22 +864,27 @@ export class Network {
 }
 
 /** Middle lines closer than this touch: two cars, and a car beside a bus or lorry. */
-const NARROW = 2.05;
-const WIDE = 2.65;
+const NARROW = 2.3;
+const WIDE = 3;
 
 /** Narrow limit: from and to on the first path, from and to on the second. Then the same four for the wide limit. */
 const span: [number, number, number, number, number, number, number, number] = [0, 0, 0, 0, 0, 0, 0, 0];
+
+/** True when a way runs back over itself, like a turn into the opposite direction in a narrow gap. */
+function folds(p: Path): boolean {
+  const apart = Math.ceil(9 / p.step);
+  for (let i = 0; i < p.count; i += 2) for (let k = i + apart; k < p.count; k += 2) if (Math.hypot(p.xs[i]! - p.xs[k]!, p.zs[i]! - p.zs[k]!) < 2.65) return true;
+  return false;
+}
 
 /** Finds the parts of two paths that are too close to each other. Returns false when they never are. */
 function overlap(a: Path, b: Path): boolean {
   span[0] = span[2] = span[4] = span[6] = Infinity;
   span[1] = span[3] = span[5] = span[7] = -1;
-  for (let i = 0; i < a.count; ) {
+  for (let i = 0; i < a.count; i++) {
     const x = a.xs[i]!, z = a.zs[i]!;
-    let nearest = Infinity;
     for (let k = 0; k < b.count; ) {
       const d = Math.hypot(b.xs[k]! - x, b.zs[k]! - z);
-      if (d < nearest) nearest = d;
       if (d > WIDE) {
         // The next points cannot be closer than this, so skip them.
         k += Math.max(1, Math.floor((d - WIDE) / b.step));
@@ -849,20 +899,37 @@ function overlap(a: Path, b: Path): boolean {
       span[6] = Math.min(span[6], t); span[7] = Math.max(span[7], t);
       k++;
     }
-    i += nearest <= WIDE ? 1 : Math.max(1, Math.floor((nearest - WIDE) / a.step));
   }
   return span[5] >= 0;
 }
 
+/** Radius of the bend at a point of a path. */
+function radius(p: Path, i: number, span: number): number {
+  const h0 = Math.atan2(p.xs[i]! - p.xs[i - span]!, p.zs[i]! - p.zs[i - span]!);
+  const h1 = Math.atan2(p.xs[i + span]! - p.xs[i]!, p.zs[i + span]! - p.zs[i]!);
+  const turn = Math.abs(wrapAngle(h1 - h0));
+  return turn > 0.01 ? (span * p.step) / turn : Infinity;
+}
+
 /** Speed that keeps the sideways force comfortable. */
+const comfortable = (radius: number): number => Math.max(3.4, Math.sqrt(2.3 * radius));
+
+/** Points on each side that give the direction. A very short way uses all that it has. */
+const spanOf = (p: Path): number => Math.max(1, Math.min(Math.round(3 / p.step), Math.floor((p.count - 1) / 2)));
+
 export function bendSpeed(p: Path): number {
-  const span = Math.max(1, Math.round(3 / p.step));
+  const span = spanOf(p);
   let tightest = Infinity;
+  for (let i = span; i + span < p.count; i++) tightest = Math.min(tightest, radius(p, i, span));
+  return comfortable(tightest);
+}
+
+/** The bends of a lane where the usual speed is too much. */
+function bends(p: Path, usual: number): readonly number[] {
+  const span = spanOf(p), out: number[] = [];
   for (let i = span; i + span < p.count; i++) {
-    const h0 = Math.atan2(p.xs[i]! - p.xs[i - span]!, p.zs[i]! - p.zs[i - span]!);
-    const h1 = Math.atan2(p.xs[i + span]! - p.xs[i]!, p.zs[i + span]! - p.zs[i]!);
-    const turn = Math.abs(wrapAngle(h1 - h0));
-    if (turn > 0.01) tightest = Math.min(tightest, (span * p.step) / turn);
+    const v = comfortable(radius(p, i, span));
+    if (v < usual) out.push(i * p.step, v);
   }
-  return Math.max(3.4, Math.sqrt(2.3 * tightest));
+  return out.length ? out : NO_BENDS;
 }
