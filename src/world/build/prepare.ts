@@ -61,6 +61,11 @@ export const LAMP_STRIDE = 5;
 /** How far from a quay wall the land level continues, and how far the drawn ground is cut. */
 export const SHELF = 14.5;
 export const CUT = 30;
+/**
+ * At the end of a quay the ground goes over to the beach within this distance. With a sudden change the level of the
+ * quay goes on past its corner, as a tongue of sand in the sea.
+ */
+const QUAY_END = 4;
 
 export function groundAreas(ground: GroundData): Area[] {
   const { start, xs, zs } = ground.rings;
@@ -209,13 +214,15 @@ function shapeCoast(base: BaseData, areas: Area[], walls: Float32Array[], open: 
   const land = h.slice();
   const bed = h.slice();
   for (let k = 0; k < land.length; k++) {
-    if (wall[k]! > CUT || wall[k]! > beach[k]! - 0.1) continue;
+    const share = Math.min(1, (beach[k]! - wall[k]!) / QUAY_END);
+    if (wall[k]! > CUT || share <= 0) continue;
+    const deep = h[k]! + (Math.min(h[k]!, -3.2) - h[k]!) * share;
     if (coast[k]! >= 0) {
       // The water is drawn right up to the wall, so the bed must be deep below the edge of the quay too.
-      if (wall[k]! < SHELF) bed[k] = Math.min(h[k]!, -3.2);
+      if (wall[k]! < SHELF) bed[k] = deep;
       continue;
     }
-    bed[k] = Math.min(h[k]!, -3.2);
+    bed[k] = deep;
     if (wall[k]! > SHELF) {
       land[k] = bed[k]!;
       continue;
@@ -233,7 +240,7 @@ function shapeCoast(base: BaseData, areas: Area[], walls: Float32Array[], open: 
         }
       }
     }
-    land[k] = count ? sum / count : h[k]!;
+    if (count) land[k] = h[k]! + (sum / count - h[k]!) * share;
   }
   // Land right behind a wall can be measured too low when the grid point lies on the edge. Lift it to its surroundings.
   for (let k = nx + 1; k < land.length - nx - 1; k++) {

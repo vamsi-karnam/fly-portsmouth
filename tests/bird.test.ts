@@ -882,17 +882,18 @@ describe('vehicles on the road', () => {
 
 describe('camera beside walls', () => {
   /** Where the sitting gull is in the picture (-1 to 1), and where the camera is. */
-  const picture = (boxes: Box[], y = GROUND): { x: number; y: number; distance: number; eye: Vector3; gull: Vector3 } => {
+  const picture = (boxes: Box[], y = GROUND, look = 0): { x: number; y: number; distance: number; down: number; eye: Vector3; gull: Vector3 } => {
     const lens = new PerspectiveCamera(62, 16 / 9, 0.1, 1000);
     const camera = new BirdCamera(lens);
     camera.intro = 0;
     const position = new Vector3(0, y, 0);
     const sim = { position, yaw: 0, pitch: 0, roll: 0, yawRate: 0, mode: 'perched', flight: { airspeed: 0, hover: 0 }, shock: 0, clearance: 0 } as unknown as BirdSim;
     const world = new TestWorld(boxes);
-    for (let t = 0; t < 4; t += 1 / 60) camera.update(1 / 60, sim, 'third', world, { yaw: 0, pitch: 0, zoom: 1 }, true, false);
+    for (let t = 0; t < 4; t += 1 / 60) camera.update(1 / 60, sim, 'third', world, { yaw: look, pitch: 0, zoom: 1 }, true, false);
     const gull = position.clone().setY(y + 0.15);
     const at = gull.clone().project(lens);
-    return { x: at.x, y: at.y, distance: lens.position.distanceTo(gull), eye: lens.position.clone(), gull };
+    const distance = lens.position.distanceTo(gull);
+    return { x: at.x, y: at.y, distance, down: Math.asin((lens.position.y - gull.y) / distance), eye: lens.position.clone(), gull };
   };
   // The gull looks north, so the camera wants to stand to the south, where z is larger.
   const south: Box = { x0: -20, x1: 20, z0: 0.5, z1: 20, top: 40 };
@@ -903,6 +904,13 @@ describe('camera beside walls', () => {
     expect(Math.abs(p.x)).toBeLessThan(0.7);
     expect(Math.abs(p.y)).toBeLessThan(0.7);
     expect(p.distance).toBeGreaterThan(boxes.length === 3 ? 0.4 : 1);
+  });
+  it('looks from the side and not from far above when one side is open', () => {
+    for (const boxes of [[south], [south, east]]) expect(picture(boxes).down).toBeLessThan(0.75);
+  });
+  it('leaves the direction to a player who looks around', () => {
+    const { eye, gull } = picture([], GROUND, 1.2);
+    expect(Math.atan2(gull.x - eye.x, eye.z - gull.z)).toBeCloseTo(1.7, 1);
   });
   // A flat roof has a wall of up to 0.8 m along its edge that is drawn only.
   it.each([0.6, 0.9, 1.2, 1.6])('looks over the wall of a flat roof %s m behind the gull', (edge) => {

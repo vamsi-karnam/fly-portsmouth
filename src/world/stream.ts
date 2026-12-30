@@ -3,13 +3,13 @@
  * player, 500 m chunks with more detail take their place: ground pictures, facades, road paint, street furniture.
  * The workers build all of it. The main thread adds one heavy item for each frame.
  */
-import { BufferAttribute, DynamicDrawUsage, Group, Mesh, type BufferGeometry, type Material, type Object3D, type WebGLRenderer } from 'three';
+import { BufferAttribute, DynamicDrawUsage, Group, Mesh, type BufferGeometry, type Material, type Object3D, type ShaderMaterial, type WebGLRenderer } from 'three';
 import { CHUNK_SIZE, REGION_SIZE } from '../core/city';
 import type { GameContext } from '../core/contracts';
 import type { Quality } from '../core/quality';
 import { BLOCK } from './build/far-buildings';
 import { chunkRange, type FarGround } from './build/ground';
-import { disposeMaterial, facadeMaterial, farMaterial, groundMaterial, markingMaterial, solidMaterial } from './materials';
+import { depthMaterial, disposeMaterial, facadeMaterial, farMaterial, groundMaterial, markingMaterial, solidMaterial } from './materials';
 import { attribute, bounds, facadeParts, farGeometry, FAR_SCALE, FAR_Y0, markingGeometry, picture, solidGeometry } from './render/meshes';
 import type { TreeList } from './build/trees';
 import type { WorkerPool } from './worker/pool';
@@ -99,6 +99,8 @@ export class Streamer {
   private readonly steps: Step[] = [];
   private readonly uncull: Object3D[] = [];
   readonly facade = facadeMaterial();
+  /** Depth of the walls. A phone sorts hidden pixels out by itself, so the extra pass would only cost time there. */
+  readonly depth: ShaderMaterial | null;
   readonly solid = solidMaterial();
   readonly far = farMaterial();
   readonly paint = markingMaterial();
@@ -113,6 +115,7 @@ export class Streamer {
 
   constructor(private readonly ctx: GameContext, private readonly pool: WorkerPool, private readonly tide: { value: number }) {
     this.root.name = 'city';
+    this.depth = ctx.quality.touch ? null : depthMaterial();
     const empty = (): Layer => ({ have: 0, asked: 0, objects: [], release: [] });
     const range = chunkRange(ctx.city.terrain);
     for (let cx = range.x0; cx <= range.x1; cx++) {
@@ -249,7 +252,7 @@ export class Streamer {
         if (want === 0) this.clear(c, name);
         else if (want !== layer.have) this.ask(c, name, want);
       }
-      for (const o of c.layers.buildings.objects) o.renderOrder = 1 + Math.min(60, Math.floor(c.distance / 100));
+      for (const o of c.layers.buildings.objects) if ((o as Mesh).material === this.facade) o.renderOrder = 1 + Math.min(60, Math.floor(c.distance / 100));
       for (const o of c.layers.detail.objects) if (o.name.startsWith('props')) o.castShadow = c.distance < THIN_SHADOW[quality.level];
       for (const o of c.layers.ground.objects) o.renderOrder = 1.5 + Math.min(60, Math.floor(c.distance / 100));
     }
@@ -465,6 +468,11 @@ export class Streamer {
             };
           }
           meshes.push(mesh);
+          if (!this.depth) continue;
+          const depth = new Mesh(g, this.depth);
+          depth.name = 'depth of buildings';
+          depth.onBeforeRender = mesh.onBeforeRender;
+          meshes.push(depth);
         }
       }
       this.swap(c, 'buildings', level, meshes, []);

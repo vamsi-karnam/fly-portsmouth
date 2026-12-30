@@ -47,7 +47,7 @@ const TURN = /* glsl */ `
   float wC = cos( aMore.x ), wS = sin( aMore.x );
   mat3 wRot = mat3( wC, 0.0, wS, 0.0, 1.0, 0.0, - wS, 0.0, wC );
 `;
-const MODEL_HEAD = 'attribute vec4 aTree; attribute vec2 aMore; attribute vec3 aLeaf; varying vec3 vLeaf; varying float vTone; varying vec2 vCard; varying float vRange; uniform vec3 uWind; uniform float uTime;';
+const MODEL_HEAD = 'attribute vec4 aTree; attribute vec2 aMore; attribute vec3 aLeaf; varying vec3 vLeaf; varying float vTone; varying vec2 vCard; varying float vRange; uniform vec3 uWind; uniform float uTime; uniform float uSeason;';
 const LAMP_HEAD = `varying float vLamp;\n${LAMP_MAP_GLSL}`;
 const MODEL_PLACE = /* glsl */ `
   vec3 transformed;
@@ -61,8 +61,14 @@ const MODEL_PLACE = /* glsl */ `
     if ( aLeaf.x > - 0.5 ) p += 0.035 * min( breeze * 0.14, 1.6 ) * sin( uTime * vec3( 5.1, 6.3, 4.4 ) + position.yzx * 31.0 + aLeaf.y * 6.3 + aTree.x );
     transformed = p + aTree.xyz;
     vLeaf = aLeaf; vTone = aMore.y; vCard = uv; vRange = distance( aTree.xyz, cameraPosition );
+    // A card that nobody can see shrinks to a point. To throw away its pixels one by one would cost much more.
+    bool bare = aLeaf.x > - 0.5 && aLeaf.x < 0.5 && aLeaf.y < uSeason * 1.02;
+    if ( bare && fract( aLeaf.y * 7.31 ) > 0.5 ) transformed = aTree.xyz;
   }`;
-/** A leaf card turns into a card with bare twigs when its time in autumn has come. Half of them go, so the branches can be seen. */
+/**
+ * A leaf card turns into a card with bare twigs when its time in autumn has come. Half of them go, so the branches can
+ * be seen: MODEL_PLACE leaves them out, and the pictures of the trees do it here.
+ */
 const FALL = 'if ( cell > - 0.5 && cell < 0.5 && vLeaf.y < uSeason * 1.02 ) { cell = 1.0; card.x += 0.25; if ( fract( vLeaf.y * 7.31 ) > 0.5 ) discard; }';
 
 interface Slot {
@@ -87,6 +93,8 @@ export class Trees {
   private readonly shapes: BufferGeometry[];
   private readonly leaves: Texture;
   private readonly uAutumn = { value: 0 };
+  /** Leaves nearer to the camera than this begin to melt away, metres. */
+  private readonly uClear = { value: 4.5 };
   /** Distance where the last trees are drawn. */
   private readonly uReach = { value: 2000 };
   private readonly uStrength = { value: 0.4 };
@@ -120,7 +128,7 @@ export class Trees {
     g.setAttribute('aTree', tree);
     g.setAttribute('aMore', more);
     g.instanceCount = 0;
-    const uniforms = { ...shared, tLeaf: { value: this.leaves }, uAutumn: this.uAutumn };
+    const uniforms = { ...shared, tLeaf: { value: this.leaves }, uAutumn: this.uAutumn, uClear: this.uClear };
 
     const material = new MeshLambertMaterial({ side: DoubleSide });
     material.onBeforeCompile = (shader) => {
@@ -130,7 +138,7 @@ export class Trees {
         .replace('#include <beginnormal_vertex>', `vec3 objectNormal;\n{ ${TURN} objectNormal = normalize( wRot * normal ); }`)
         .replace('#include <begin_vertex>', `${MODEL_PLACE}\n${LAMP_VERTEX('transformed.y - aTree.y')}`);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${LEAF_GLSL}\nvarying vec3 vLeaf; varying vec2 vCard; varying float vRange; uniform sampler2D tLeaf; uniform vec3 uKeyDir; uniform vec3 uKeyColour; uniform float uLamps; varying float vLamp;`)
+        .replace('#include <common>', `#include <common>\n${LEAF_GLSL}\nvarying vec3 vLeaf; varying vec2 vCard; varying float vRange; uniform sampler2D tLeaf; uniform vec3 uKeyDir; uniform vec3 uKeyColour; uniform float uLamps; uniform float uClear; varying float vLamp;`)
         .replace('#include <color_fragment>', /* glsl */ `
           float cell = vLeaf.x;
           vec2 card = vCard;
@@ -142,7 +150,9 @@ export class Trees {
             float thin = cell > 0.5 && cell < 1.5 ? 0.52 : 0.32;
             if ( leaf.a * ( 1.0 + thin * max( 0.0, log2( max( size.x, size.y ) ) ) ) < 0.42 ) discard;
           }
-          if ( leafDither() < ( vRange - ${f1(NEAR)} ) / ${f1(BLEND)} ) discard;
+          // Leaves and branches right in front of the camera melt away, so a tree never hides the bird.
+          float melt = 1.0 - smoothstep( 0.55, 1.0, length( vViewPosition ) / uClear );
+          if ( leafDither() < max( ( vRange - ${f1(NEAR)} ) / ${f1(BLEND)}, melt ) ) discard;
           diffuseColor.rgb = leafColour( leaf.r, cell, vLeaf.y );
           if ( cell > 0.5 && cell < 1.5 ) diffuseColor.rgb *= 1.7;
           if ( uSnow > 0.0 ) diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.8, 0.84, 0.9 ), uSnow * smoothstep( 0.35, 0.8, leaf.r ) * 0.75 );`)
@@ -361,6 +371,8 @@ export class Trees {
     this.uAutumn.value = autumn;
     this.uStrength.value = 0.1 + 0.36 * sun;
     const { x, y, z } = ctx.camera.position;
+    // As far as the bird, so it can always be seen, but no wide hole in the tree.
+    this.uClear.value = Math.min(7, Math.max(4.5, ctx.camera.position.distanceTo(ctx.player.position) + 0.6));
     if (this.limit === ctx.quality.maxTrees && Math.abs(x - this.lastX) + Math.abs(y - this.lastY) + Math.abs(z - this.lastZ) < 5) return;
     this.lastX = x;
     this.lastY = y;

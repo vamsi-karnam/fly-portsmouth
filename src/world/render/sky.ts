@@ -36,6 +36,16 @@ vec3 skyGradient( vec3 d ) {
   return c;
 }
 
+/**
+ * Adds light of the sun to a sky colour. The glow has its own hue far from the sun and a bright yellow close to it
+ * ("close" is 0 to 1). It never becomes as bright as the disc.
+ */
+vec3 addGlow( vec3 c, float amount, float close ) {
+  vec3 core = mix( vec3( 1.0, 0.95, 0.74 ), vec3( 1.0, 0.98, 0.92 ), smoothstep( 0.04, 0.3, skySun.y ) );
+  vec3 limit = mix( skyGlow / max( max( skyGlow.r, skyGlow.g ), max( skyGlow.b, 1e-3 ) ), core, close );
+  return c + ( 1.0 - exp( - skyGlow * amount ) ) * max( limit - c, 0.0 );
+}
+
 /** Glow around the sun, without the disc. */
 vec3 sunGlow( vec3 d, vec3 c ) {
   float s = max( dot( d, skySun ), 0.0 );
@@ -44,8 +54,7 @@ vec3 sunGlow( vec3 d, vec3 c ) {
   float wide = pow( s, 7.0 ) * 0.34 + pow( s, 40.0 ) * 0.34;
   float band = exp( - abs( d.y ) * 7.0 ) * pow( s, 3.0 ) * 0.5 * low;
   float g = ( wide + band ) * smoothstep( - 0.17, 0.02, skySun.y ) + pow( s, 420.0 ) * 0.75 * smoothstep( - 0.03, 0.01, skySun.y );
-  vec3 add = skyGlow * g;
-  return c + add * ( 1.0 - c * 0.72 );
+  return addGlow( c, g * 3.2, 0.32 + 0.36 * pow( s, 24.0 ) + 0.3 * pow( s, 260.0 ) );
 }
 `;
 
@@ -191,7 +200,8 @@ vec4 clouds( vec3 d ) {
   float body = 1.0 - through;
   vec3 c = sum / max( body, 1e-3 );
   // Thin edges near the sun light up.
-  c += skyGlow * pow( max( dot( d, skySun ), 0.0 ), 5.0 ) * ( 1.0 - body * 0.72 ) * 0.7;
+  float near = max( dot( d, skySun ), 0.0 );
+  c = addGlow( c, pow( near, 5.0 ) * ( 1.0 - body * 0.82 ) * 2.4, 0.42 + 0.4 * pow( near, 24.0 ) );
   c += uFlash * vec3( 0.5, 0.55, 0.7 ) * 0.6;
   float alpha = body * smoothstep( 0.012, 0.13, y ) * mix( 0.95, 1.0, uCover );
   // High thin cloud streaks, the ones that turn pink first.
@@ -212,8 +222,11 @@ void main() {
   c = mix( c, moon( d, c, solid ), above );
   c = sunGlow( d, c );
   float s = dot( d, skySun );
-  float disc = smoothstep( 0.999925, 0.999952, s ) * above;
-  c = mix( c, mix( vec3( 1.0, 0.72, 0.4 ), vec3( 1.0, 0.98, 0.93 ), smoothstep( 0.0, 0.22, skySun.y ) ), disc * smoothstep( - 0.02, 0.0, skySun.y ) * ( 1.0 - uCover * uCover ) );
+  // The disc is the brightest part of the sky, yellow at the horizon and almost white higher up. A small bloom joins it
+  // to the glow.
+  float disc = max( smoothstep( 0.999925, 0.999952, s ), 0.62 * exp( - sqrt( max( 2.0 - 2.0 * s, 0.0 ) ) * 48.0 ) ) * above;
+  vec3 face = mix( vec3( 1.0, 0.99, 0.9 ), vec3( 1.0 ), smoothstep( 0.0, 0.17, d.y ) );
+  c = mix( c, max( c, face ), disc * smoothstep( - 0.02, 0.0, skySun.y ) * ( 1.0 - uCover * uCover ) );
   vec4 k = clouds( d );
   // The haze at the horizon also hides the clouds.
   c = mix( c, mix( skyGradient( d ), k.rgb, smoothstep( 0.0, 0.16, d.y ) * 0.9 + 0.1 ), k.a );

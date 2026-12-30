@@ -130,6 +130,9 @@ void courses( inout Surface s, vec2 p, bool isRoof, float finish ) {
   vec2 f = b - cell;
   vec2 bw = w / size;
   float near = 1.0 - smoothstep( 0.38, 1.05, slabs ? bw.y * 4.0 : bw.y );
+  if ( isRoof ) s.gloss = slate ? 0.09 + uWet * 0.25 : uWet * 0.18;
+  // Far away a course is thinner than a pixel.
+  if ( near <= 0.0 ) return;
   float tone = hash21( cell + style.y );
   tone = slabs ? 0.96 + 0.08 * tone : 0.84 + 0.32 * tone;
   float gap = isRoof ? 0.08 : slabs ? 0.012 : stone ? 0.03 : 0.1;
@@ -142,7 +145,6 @@ void courses( inout Surface s, vec2 p, bool isRoof, float finish ) {
     if ( ! slate ) c *= 0.92 + 0.16 * sin( f.x * 6.283 );
     // Moss and lichen, mostly on old tiles.
     c = mix( c, vec3( 0.13, 0.15, 0.06 ), smoothstep( 0.62, 0.86, noiseC.r ) * ( slate ? 0.14 : 0.32 ) );
-    s.gloss = slate ? 0.09 + uWet * 0.25 : uWet * 0.18;
   }
   s.colour = mix( s.colour, c, near );
 }
@@ -556,7 +558,9 @@ void facade( inout Surface s ) {
   float hours = clamp( 1.0 - smoothstep( lamps.y, lamps.y + 0.1, uEvening ) + smoothstep( lamps.z, lamps.z + 0.1, uEvening ), 0.0, 1.0 );
   s.colour = mix( s.colour, bandColour.rgb, bandColour.a * span( band.z, band.x, band.y, w.y ) );
   s.colour = mix( s.colour, panelColour.rgb, panelColour.a * rect( panelAt, panel.xy, panel.zw, w ) );
-  if ( holeGlass + holeTrim > 0.001 ) opening( s, hours );
+  // Most of a wall lies outside the window with its frame and sill.
+  vec2 away = abs( holeAt ) - holeSize - w * 0.5;
+  if ( holeGlass + holeTrim > 0.001 && away.x < 0.12 && away.y < 0.28 ) opening( s, hours );
   // Shops are bright inside by day also. After closing, some leave a small light on.
   s.light += extra * mix( uLamps * step( 0.6, fract( r.y * 7.0 ) ) * 0.35, 0.35 + 0.65 * smoothstep( 0.1, 0.5, uLamps ), hours );
   s.colour = mix( s.colour, veil.rgb, veil.a );
@@ -575,6 +579,8 @@ void facade( inout Surface s ) {
   float level2 = smoothstep( 0.45, 0.8, vFaceNormal.y ) * smoothstep( 0.0, 0.5, uSnow + noiseB.r * 0.5 - 0.35 ) * step( 0.001, uSnow );
   s.colour = mix( s.colour, vec3( 0.86, 0.89, 0.93 ), level2 );
 
+  // Dry brick reflects nothing.
+  if ( s.gloss * shine <= 0.0 ) return;
   // Reflection of the sky and the sun. Above 1 the surface is window glass: 2 = dark room, 1 = bright room.
   vec3 view = normalize( vWorld - cameraPosition );
   vec3 mirror = reflect( view, vFaceNormal );

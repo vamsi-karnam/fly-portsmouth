@@ -135,16 +135,20 @@ void main() {
   float fade = 1.0 / ( 1.0 + far * 0.0032 );
   // From high up equal waves would make a pattern, so far away wide patches of wind take their place.
   float close = exp( - far * 0.0024 );
-  vec2 slope = waveSlope( p ) * calm * ( 0.12 + 0.88 * close );
   vec4 gust = texture2D( uNoise, vec2( p.x * 0.87 + p.y * 0.5, p.y * 0.87 - p.x * 0.5 ) * 0.0039 - uWind.xz * uTime * 0.0011 );
   float patches = gust.r;
+  // The noise repeats every 12 and 32 m, and the eye finds the grid at once. Long smooth curves bend it, and the layers
+  // lie at odd angles to each other. The waves close to the eye stay where waveHeight() says.
+  vec2 bend = sin( p.yx * vec2( 0.023, 0.019 ) + vec2( 0.0, 2.0 ) ) * 6.0 + sin( vec2( p.x + p.y, p.x - p.y ) * vec2( 0.041, 0.037 ) + 4.0 ) * 3.0;
+  vec2 q = p + bend;
+  vec2 slope = waveSlope( p + bend * ( 1.0 - close ) ) * calm * ( 0.12 + 0.88 * close );
   vec2 drift = uWind.xz * 0.055 + vec2( 0.05, 0.03 );
   #if WATER_DETAIL > 0
-    vec2 n1 = texture2D( uNoise, p * 0.031 - drift * uTime * 0.09 ).rg;
-    vec2 n2 = texture2D( uNoise, vec2( p.y, - p.x ) * 0.083 + drift.yx * uTime * 0.13 ).gr;
+    vec2 n1 = texture2D( uNoise, vec2( q.x * 0.0295 + q.y * 0.0095, q.y * 0.0295 - q.x * 0.0095 ) - drift * uTime * 0.09 ).rg;
+    vec2 n2 = texture2D( uNoise, vec2( q.y * 0.0714 - q.x * 0.0423, - q.x * 0.0714 - q.y * 0.0423 ) + drift.yx * uTime * 0.13 ).gr;
     slope += ( n1 + n2 - 1.0 ) * uRough * 1.1 * ( 0.45 + 0.55 * close ) * ( 0.55 + 0.9 * patches ) + ( gust.gr - 0.5 ) * uRough * 0.8 * ( 1.0 - close );
   #else
-    vec2 n1 = texture2D( uNoise, p * 0.04 - drift * uTime * 0.09 ).rg;
+    vec2 n1 = texture2D( uNoise, vec2( q.x * 0.038 + q.y * 0.0123, q.y * 0.038 - q.x * 0.0123 ) - drift * uTime * 0.09 ).rg;
     vec2 n2 = n1.yx;
     slope += ( n1 - 0.5 ) * uRough * 1.6;
   #endif
@@ -154,11 +158,11 @@ void main() {
     slope += ( n3 + n4 - 1.0 ) * uRough * 0.75 * exp( - far * 0.012 );
     if ( uRain > 0.05 && far < 45.0 ) {
       // Rings of rain drops.
-      vec2 q = p * 2.4;
-      vec2 cell = floor( q );
+      vec2 ring = p * 2.4;
+      vec2 cell = floor( ring );
       vec3 h = fract( sin( vec3( dot( cell, vec2( 127.1, 311.7 ) ), dot( cell, vec2( 269.5, 183.3 ) ), dot( cell, vec2( 419.2, 371.9 ) ) ) ) * 43758.5 );
       float t = fract( uTime * 1.3 + h.z );
-      vec2 d = q - cell - 0.3 - 0.4 * h.xy;
+      vec2 d = ring - cell - 0.3 - 0.4 * h.xy;
       float r = length( d );
       slope += normalize( d + 1e-4 ) * smoothstep( 0.09, 0.0, abs( r - t * 0.45 ) ) * ( 1.0 - t ) * min( uRain * 0.3, 1.0 ) * 0.5 * ( 1.0 - far / 45.0 );
     }

@@ -5,10 +5,12 @@
  * of a landmark takes over, and the shader hides that landmark in the far mesh.
  */
 import { BufferGeometry, Float32BufferAttribute, Group, LineSegments, Mesh, Points } from 'three';
+import { again } from '../core/again';
 import type { GameContext, GameSystem, WorldQuery } from '../core/contracts';
 import type { Solid } from '../world/query';
 import { SquareGlow, TowerGlow } from './glow';
 import { Kit, type Model, type Mover } from './kit';
+import { StepKit } from './step-kit';
 import { farLampMaterial, farMaterial, lampMaterial, lampView, MAX_FAR, nearMaterial, ropeMaterial, shared } from './material';
 
 interface GroupSource {
@@ -29,8 +31,8 @@ export const GROUPS: GroupSource[] = [
 interface Entry {
   model: Model;
   id: number;
-  /** Shapes that wait for the next frame, which makes the meshes from them. */
-  kit: Kit | null;
+  /** Detailed shapes in work. When they are done, the next frame makes the meshes from them. */
+  kit: StepKit | null;
   near: Group | null;
   shown: boolean;
   /** Water level of its lake, known when the world is ready. */
@@ -103,6 +105,9 @@ export function buildNear(model: Model, kit = nearKit(model)): { group: Group; k
   return { group, kit, movers };
 }
 
+/** Time in one frame to build shapes while the player flies, milliseconds. */
+const SLICE = 4;
+
 /** Frames at the start in which every material is drawn once, out of sight. */
 export const WARM_FRAMES = 12;
 
@@ -117,6 +122,9 @@ function warmUp(): Group {
   group.traverse((part) => (part.frustumCulled = false));
   return group;
 }
+
+/** Gives the next picture its turn. */
+const pause = () => new Promise((done) => setTimeout(done, 12));
 
 export class Landmarks implements GameSystem {
   readonly name = 'landmarks';
@@ -144,21 +152,23 @@ export class Landmarks implements GameSystem {
   private async loadNext(ctx: GameContext): Promise<void> {
     const source = this.waiting.shift();
     if (!source) return;
-    const { models } = await source.load();
+    const { models } = await again(() => source.load());
     const kits: { kit: Kit; id: number; x: number; z: number }[] = [];
     for (const model of models) {
       const id = this.entries.length;
       if (id >= MAX_FAR) throw new Error('Too many landmarks for the far mesh');
-      const kit = new Kit(false, model.x, model.z);
+      const kit = new StepKit(false, model.x, model.z);
       model.build(kit);
+      // Small steps keep the main thread free while the player flies.
+      const flying = (): boolean => ctx.world.ready && !ctx.paused;
+      while (!kit.work(flying() ? SLICE : 50)) if (flying()) await pause();
       kits.push({ kit, id, x: model.x, z: model.z });
       if (canAddSolid(ctx.world)) for (const solid of kit.solids) ctx.world.addSolid(solid);
       this.entries.push({
         model, id, kit: null, near: null, shown: false, level: null, movers: [],
         solids: model.floats ? kit.solids.map((solid) => ({ solid, bottom: solid.bottom, top: solid.top })) : [],
       });
-      // One model for each step keeps the main thread free while the player flies.
-      if (ctx.world.ready && !ctx.paused) await new Promise((done) => setTimeout(done, 0));
+      if (flying()) await pause();
     }
     const far = new Mesh(Kit.merge(kits), farMaterial);
     far.receiveShadow = true;
@@ -204,8 +214,9 @@ export class Landmarks implements GameSystem {
       const lift = model.floats === 'lake' ? (e.level ?? 1.2) : model.floats ? env.tide : 0;
       if (close && !e.near && !built) {
         built = true;
-        // Two steps in two frames: the largest models would make one frame too long.
-        if (!e.kit) e.kit = nearKit(model);
+        // Many small steps: the largest models would stop the picture for more than a tenth of a second.
+        if (!e.kit) model.build((e.kit = new StepKit(true, model.x, model.z)));
+        else if (!e.kit.done) e.kit.work(SLICE);
         else {
           const near = buildNear(model, e.kit);
           e.kit = null;

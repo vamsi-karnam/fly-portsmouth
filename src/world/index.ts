@@ -2,7 +2,7 @@
  * The city, the sea and the sky. This class connects the parts: workers and streaming (stream.ts), water, light,
  * weather, and the queries that the other systems use (query.ts).
  */
-import { Fog, Group, SRGBColorSpace, Vector2, Vector4, type InstancedMesh, type Object3D, type Points } from 'three';
+import { Fog, Group, SRGBColorSpace, Vector2, Vector4, type Object3D, type Points } from 'three';
 import { CHUNK_SIZE } from '../core/city';
 import type { GameContext, GameSystem } from '../core/contracts';
 import { atmosphere, shared, updateAtmosphere } from './atmosphere';
@@ -23,7 +23,7 @@ import { noiseTexture } from './render/noise';
 import { Signals } from './render/signals';
 import { Sky, type Compile } from './render/sky';
 import { Trees } from './render/trees';
-import { compileApart, warmShadows, warmUp } from './render/warm';
+import { compileApart, compileShadows, IN_PLAY, warmShadows, warmUp } from './render/warm';
 import { Weather } from './render/weather';
 import { Streamer, type Chunk } from './stream';
 import { setDepth, Water } from './water';
@@ -103,8 +103,8 @@ export class World extends CityQuery implements GameSystem {
 
     // The shadow setting is part of every program, so it must be right before the shaders are compiled.
     this.lights.sun.castShadow = quality.shadows;
-    this.compile = (object) => compileApart(ctx.renderer, () => void ctx.renderer.compile(object, ctx.camera, scene));
-    const warm = warmUp(ctx, this.streamer.facade, [this.streamer.solid, this.streamer.far, this.streamer.paint], this.mask, this.tide);
+    this.compile = (object) => compileApart(ctx.renderer, () => void ctx.renderer.compile(object, ctx.camera, scene), IN_PLAY);
+    const warm = warmUp(ctx, this.streamer.facade, [this.streamer.solid, this.streamer.far, this.streamer.paint, ...(this.streamer.depth ? [this.streamer.depth] : [])], this.mask, this.tide);
     this.warm.push(...warm.keep);
     void warm.facade.then(() => this.streamer.openFacades());
     let drawable = false;
@@ -131,41 +131,15 @@ export class World extends CityQuery implements GameSystem {
   private prepared = false;
   private compile: Compile = async () => {};
   private adding = false;
+  /** Work for the next frame only, before the picture. */
+  private chore: (() => void) | null = null;
 
-  /**
-   * A game that started without shadows gets shaders with shadows. The old ones draw the picture until these are ready.
-   * All steps share the frames with the game: some forty programs at once would stop it for two seconds.
-   */
-  private async addShadows({ renderer, scene, camera }: GameContext): Promise<void> {
+  /** A game that started without shadows gets shaders with shadows, beside the running game. */
+  private async addShadows(ctx: GameContext): Promise<void> {
     if (this.adding) return;
     this.adding = true;
-    const { sun } = this.lights;
-    let since = performance.now();
-    const pause = async () => {
-      if (performance.now() - since < 5) return;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      since = performance.now();
-    };
-    // One object for each kind of program: it depends on the material, the attributes and the kind of mesh.
-    const kinds = new Map<string, Object3D>();
-    for (const root of [scene, ...this.warm]) root.traverse((o) => {
-      const { material, geometry, type, isInstancedMesh, instanceColor } = o as InstancedMesh;
-      if (!material || !geometry) return;
-      const materials = Array.isArray(material) ? material : [material];
-      kinds.set([type, isInstancedMesh, !!instanceColor, o.receiveShadow, ...materials.map((m) => m.id), ...Object.keys(geometry.attributes)].join(), o);
-    });
-    await compileApart(renderer, async () => {
-      for (const o of kinds.values()) {
-        // The renderer reads both settings during the call only, so the frames in between keep their old programs.
-        sun.castShadow = renderer.shadowMap.enabled = true;
-        renderer.compile(o, camera, scene);
-        sun.castShadow = renderer.shadowMap.enabled = false;
-        await pause();
-      }
-    });
-    renderer.shadowMap.enabled = true;
-    warmShadows(renderer, [this.streamer.solid, this.streamer.facade], this.trees.sample);
-    sun.castShadow = true;
+    await compileShadows(ctx, this.lights.sun, this.warm, (work) => new Promise((resolve) => (this.chore = () => (work(), resolve())))).catch((error: unknown) => console.error(error));
+    this.lights.start();
     this.adding = false;
   }
 
@@ -257,6 +231,9 @@ export class World extends CityQuery implements GameSystem {
     ctx.renderer.toneMappingExposure = atmosphere.exposure;
 
     if (quality.shadows && !this.lights.sun.castShadow) void this.addShadows(ctx);
+    const { chore } = this;
+    this.chore = null;
+    chore?.();
     this.sky.update(env, real, quality.waterDetail, camera, this.compile);
     this.lights.update(ctx, Math.max(this.groundHeight(player.position.x, player.position.z), this.seaLevel));
     this.water.update(env, camera.position, quality.waterDetail, this.compile);

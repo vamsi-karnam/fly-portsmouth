@@ -4,8 +4,9 @@
  * picture of each kind of mesh would stop the game.
  */
 import {
-  BufferAttribute, BufferGeometry, DataTexture, DirectionalLight, Group, HemisphereLight, Mesh, PerspectiveCamera, Points, Scene, WebGLRenderTarget,
-  type Material, type Object3D, type WebGLRenderer,
+  BackSide, BufferAttribute, BufferGeometry, DataTexture, DirectionalLight, DoubleSide, FrontSide, Group, HemisphereLight, InstancedBufferAttribute,
+  InstancedBufferGeometry, Mesh, MeshDepthMaterial, PerspectiveCamera, Points, Scene, WebGLRenderTarget,
+  type BatchedMesh, type InstancedInterleavedBuffer, type InstancedMesh, type InterleavedBufferAttribute, type Light, type Material, type Object3D, type ShaderMaterial, type Side, type WebGLRenderer,
 } from 'three';
 import type { GameContext } from '../../core/contracts';
 import { groundMaterial, overviewMaterial, type SeaMask } from '../materials';
@@ -13,6 +14,8 @@ import { bulbMaterial, glowMaterial, mirrorMaterial } from './glow';
 
 /** New shaders wait this long at most for the driver, milliseconds. */
 const LONGEST_COMPILE = 20000;
+/** Time between two programs while the player flies: at least one frame of the game without extra work. */
+export const IN_PLAY = 40;
 
 type Program = { isReady(): boolean; getUniforms(): unknown };
 
@@ -22,7 +25,7 @@ type Program = { isReady(): boolean; getUniforms(): unknown };
  * driver does its last step, 10 to 170 ms, only when a program is used for the first time: here one after the other,
  * with frames of the game in between, and not all in one frame.
  */
-export async function compileApart(renderer: WebGLRenderer, request: () => void | Promise<void>): Promise<void> {
+export async function compileApart(renderer: WebGLRenderer, request: () => void | Promise<void>, gap = 16): Promise<void> {
   const programs = () => renderer.info.programs as unknown as Program[];
   const before = new Set(programs());
   // No pause without a reason: the next request would add its programs to this list.
@@ -33,8 +36,110 @@ export async function compileApart(renderer: WebGLRenderer, request: () => void 
   while (fresh.length && performance.now() < end) {
     const next = fresh.findIndex((p) => p.isReady());
     if (next >= 0) fresh.splice(next, 1)[0]!.getUniforms();
-    if (fresh.length) await new Promise((resolve) => setTimeout(resolve, 16));
+    if (fresh.length) await new Promise((resolve) => setTimeout(resolve, gap));
   }
+}
+
+const isLit = (m: Material): boolean =>
+  (m as { isMeshLambertMaterial?: boolean }).isMeshLambertMaterial || (m as { isMeshStandardMaterial?: boolean }).isMeshStandardMaterial || (m as { isMeshPhongMaterial?: boolean }).isMeshPhongMaterial || (m as ShaderMaterial).lights === true;
+
+/** What the program of an object depends on, besides the state of the lights. */
+const kindOf = (o: Object3D, materials: readonly Material[]): string => {
+  const { geometry, type, isInstancedMesh, instanceColor, receiveShadow } = o as InstancedMesh;
+  return [type, isInstancedMesh, !!instanceColor, receiveShadow, ...materials.map((m) => m.id), ...Object.keys(geometry.attributes)].join();
+};
+
+/** Three corners with the same attributes as "from": a program sees no difference. */
+function tiny(from: BufferGeometry): BufferGeometry {
+  const { isInstancedBufferGeometry } = from as InstancedBufferGeometry;
+  const g = isInstancedBufferGeometry ? new InstancedBufferGeometry() : new BufferGeometry();
+  if (isInstancedBufferGeometry) (g as InstancedBufferGeometry).instanceCount = 1;
+  for (const [name, a] of Object.entries(from.attributes)) {
+    const array = new (a.array.constructor as Float32ArrayConstructor)(3 * a.itemSize);
+    const perCopy = (a as InstancedBufferAttribute).isInstancedBufferAttribute || (a as InterleavedBufferAttribute & { data?: Partial<InstancedInterleavedBuffer> }).data?.isInstancedInterleavedBuffer;
+    g.setAttribute(name, perCopy ? new InstancedBufferAttribute(array, a.itemSize, a.normalized) : new BufferAttribute(array, a.itemSize, a.normalized));
+  }
+  return g;
+}
+
+/** The shadow pass of Three.js draws the back of solid things. */
+const SHADOW_SIDE: Record<Side, Side> = { [FrontSide]: BackSide, [BackSide]: FrontSide, [DoubleSide]: DoubleSide };
+
+/**
+ * Programs with shadows for a game that started without them. The present ones draw the picture until these are ready.
+ * All steps share the frames with the game: some fifty programs at once would stop it for two seconds. "inFrame" runs
+ * work in the next frame, before the picture is drawn.
+ */
+export async function compileShadows({ renderer, scene, camera }: GameContext, sun: DirectionalLight, more: readonly Object3D[], inFrame: (work: () => void) => Promise<void>): Promise<void> {
+  const lit = new Map<string, Mesh>(), casters = new Map<string, Mesh>();
+  const lights: Light[] = [];
+  const plain = new Map<Side, MeshDepthMaterial>();
+  // The same object with small changes. A second mesh would need its skeleton and its instances too.
+  const like = (o: Object3D, material: Material) => Object.create(o, {
+    material: { value: material }, children: { value: [] }, visible: { value: true }, frustumCulled: { value: false }, geometry: { value: (o as Mesh).geometry, writable: true },
+  }) as Mesh;
+  for (const root of [scene, ...more]) root.traverse((o) => {
+    if ((o as Light).isLight) lights.push(o as Light);
+    const { material, geometry, customDepthMaterial } = o as Mesh;
+    if (!material || !geometry) return;
+    const list = Array.isArray(material) ? material : [material];
+    // The other materials know nothing about shadows. Three.js would switch them to the new program at once, ready or not.
+    if (list.some(isLit)) lit.set(kindOf(o, list), like(o, list[0]!));
+    if (!o.castShadow) return;
+    const side = list[0]!.shadowSide ?? SHADOW_SIDE[list[0]!.side];
+    let depth = customDepthMaterial;
+    if (depth) depth.side = side;
+    else if (!(depth = plain.get(side))) plain.set(side, (depth = new MeshDepthMaterial({ side })));
+    casters.set(kindOf(o, [depth]), like(o, depth));
+  });
+  // The shadow pass has no fog and draws into a texture, and both are a part of the program. The lights are the real ones.
+  const picture = new Scene(), pass = new Scene(), map = new WebGLRenderTarget(1, 1);
+  picture.fog = scene.fog;
+  picture.matrixWorldAutoUpdate = pass.matrixWorldAutoUpdate = false;
+  const all = [...[...lit.values()].map((o) => ({ o, stage: picture })), ...[...casters.values()].map((o) => ({ o, stage: pass }))];
+  const { shadowMap } = renderer;
+  /** The renderer reads these settings during the call only, so the frames in between keep their old programs. */
+  const withShadows = (stage: Scene, o: Object3D, work: () => void): void => {
+    sun.castShadow = shadowMap.enabled = true;
+    shadowMap.autoUpdate = shadowMap.needsUpdate = false;
+    stage.children = [...lights, o];
+    if (stage === pass) renderer.setRenderTarget(map);
+    work();
+    renderer.setRenderTarget(null);
+    sun.castShadow = shadowMap.enabled = false;
+  };
+  let since = performance.now();
+  /** The objects for each program. */
+  const users = new Map<unknown, typeof all>();
+  await compileApart(renderer, async () => {
+    for (const user of all) {
+      const { o, stage } = user;
+      withShadows(stage, o, () => void renderer.compile(o, camera, stage));
+      const program = (renderer.properties.get(o.material) as { currentProgram: unknown }).currentProgram;
+      users.set(program, [...(users.get(program) ?? []), user]);
+      if (performance.now() - since < 5) continue;
+      await new Promise((resolve) => setTimeout(resolve, IN_PLAY));
+      since = performance.now();
+    }
+  }, IN_PLAY);
+  // The driver does a last step when a program draws for the first time. One pixel is enough, and the picture covers it.
+  for (const list of users.values()) await inFrame(() => {
+    // Tiles come and go while the player flies, and a dead one would return to the memory of the graphics chip.
+    const user = list.find(({ o }) => {
+      let top: Object3D = o;
+      while (top.parent) top = top.parent;
+      return top === scene || more.includes(top);
+    });
+    if (!user) return;
+    const { o, stage } = user;
+    if (!(o as unknown as BatchedMesh).isBatchedMesh) o.geometry = tiny(o.geometry);
+    renderer.setScissor(0, 0, 1, 1);
+    renderer.setScissorTest(true);
+    withShadows(stage, o, () => renderer.render(stage, camera));
+    renderer.setScissorTest(false);
+    if (!(o as unknown as BatchedMesh).isBatchedMesh) o.geometry.dispose();
+  });
+  map.dispose();
 }
 
 export interface WarmUp {

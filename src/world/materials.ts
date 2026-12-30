@@ -8,7 +8,7 @@
  * fill a FacadeBuffer with look(), size() and vertex(), then use facadeParts() from render/meshes.ts.
  * Create each material once and share it.
  */
-import { DoubleSide, FrontSide, MeshLambertMaterial, type Material, type Texture, Vector3, type Vector4, type WebGLProgramParametersWithUniforms } from 'three';
+import { DoubleSide, FrontSide, MeshLambertMaterial, ShaderMaterial, type Material, type Texture, Vector3, type Vector4, type WebGLProgramParametersWithUniforms } from 'three';
 import { LAMP_MAP_GLSL, shared } from './atmosphere';
 import { FIELD_RANGE } from './build/ground';
 import { MARK } from './build/markings';
@@ -74,6 +74,19 @@ export function facadeMaterial(): MeshLambertMaterial {
   });
 }
 
+/**
+ * Draws only the depth of the walls and roofs, before their colours. In a street most houses stand behind other houses,
+ * and the facade shader is the most expensive part of the picture: with this it runs only for walls that can be seen.
+ * The small offset keeps a difference in rounding between the two shaders from making holes.
+ */
+export function depthMaterial(): ShaderMaterial {
+  return new ShaderMaterial({
+    name: 'fp-depth', colorWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 4,
+    vertexShader: 'void main() {\n#include <begin_vertex>\n#include <project_vertex>\n}',
+    fragmentShader: 'void main() { gl_FragColor = vec4( 1.0 ); }',
+  });
+}
+
 /** Plain coloured things: street furniture, quay walls, bridges, trunks. */
 export function solidMaterial(): MeshLambertMaterial {
   return patch(new MeshLambertMaterial({ side: DoubleSide }), {
@@ -131,6 +144,9 @@ uniform float uTide;
 uniform float uSeason;
 uniform float uRain;
 
+/** Steps on the ground to the next pixel at the right (xy) and above (zw). */
+vec4 across;
+
 struct Ground {
   vec3 colour;
   vec3 light;
@@ -138,7 +154,14 @@ struct Ground {
   vec2 bump;
 };
 
-float puddles( vec2 p ) { return smoothstep( 0.52, 0.66, texture2D( uNoise, p * 0.043 ).r * 0.75 + texture2D( uNoise, p * 0.19 ).g * 0.25 ); }
+/**
+ * Noise for a block that not every pixel needs. A plain texture read inside "if" makes Direct3D run the block for all
+ * pixels, because the read needs the neighbours. With a given level the block is really left out.
+ */
+float detail;
+#define DETAIL( p, scale ) textureLod( uNoise, ( p ) * ( scale ), detail + log2( scale ) )
+
+float puddles( vec2 p ) { return smoothstep( 0.52, 0.66, DETAIL( p, 0.043 ).r * 0.75 + DETAIL( p, 0.19 ).g * 0.25 ); }
 
 /** Expanding rings of rain drops in standing water. */
 float ripples( vec2 p ) {
@@ -155,7 +178,9 @@ float ripples( vec2 p ) {
   return sum;
 }
 
-void ground( inout Ground g, vec2 uvG, vec3 paint, float natural, float road, float path, float shade, float lamp, vec2 p, float w ) {
+void ground( inout Ground g, vec2 uvG, vec3 paint, float natural, float road, float path, float shade, float lamp, vec2 p, float w, float fp, float fr ) {
+  // The picture has 256 points. A little sharper than the longest side of the pixel, as the filter of the texture is.
+  detail = log2( w * 256.0 ) - 0.7;
   float n1 = texture2D( uNoise, p * 0.0071 ).r;
   float n2 = texture2D( uNoise, p * 0.043 ).r;
   float n3 = texture2D( uNoise, p * 0.31 ).g;
@@ -181,18 +206,17 @@ void ground( inout Ground g, vec2 uvG, vec3 paint, float natural, float road, fl
   c = mix( c, winter, green * uSeason * ( 0.34 + 0.4 * n2 ) );
   c = mix( c, vec3( 0.19, 0.15, 0.095 ), green * smoothstep( 0.68, 0.92, n2 * 0.6 + n3 * 0.45 ) * ( 0.25 + 0.4 * uSeason ) );
   if ( fine > 0.0 ) {
-    vec4 grain = texture2D( uNoise, p * 0.9 );
-    vec4 blade = texture2D( uNoise, vec2( p.x * 3.7 + p.y * 1.3, p.y * 1.1 - p.x * 0.7 ) );
+    vec4 grain = DETAIL( p, 0.9 );
     c *= 1.0 + fine * ( grain.b - 0.5 ) * mix( 0.2, 0.32, soft );
-    c *= 1.0 + close * green * ( blade.g - 0.5 ) * 1.15;
+    if ( close * green > 0.0 ) c *= 1.0 + close * green * ( DETAIL( vec2( p.x * 3.7 + p.y * 1.3, p.y * 1.1 - p.x * 0.7 ) / 2.8, 2.8 ).g - 0.5 ) * 1.15;
     g.bump += ( vec2( grain.r, grain.g ) - 0.5 ) * soft * 0.5 * fine;
   }
   if ( stones > 0.0 ) {
-    float s1 = texture2D( uNoise, p * 0.33 ).a;
-    float s2 = texture2D( uNoise, p * 0.71 + 0.31 ).a;
+    float s1 = DETAIL( p, 0.33 ).a;
+    float s2 = DETAIL( p + 0.437, 0.71 ).a;
     float pebble = mix( 0.72, s1 * 0.75 + s2 * 0.45, 1.0 - smoothstep( 0.03, 0.22, w ) );
     c = mix( c, c * ( 0.42 + 0.95 * pebble ) * mix( vec3( 1.0 ), vec3( 1.12, 0.98, 0.82 ), n3 ), stones );
-    g.bump += vec2( dFdx( s1 ), dFdy( s1 ) ) * stones * close * 2.0;
+    if ( close > 0.0 ) g.bump += ( vec2( DETAIL( p + across.xy, 0.33 ).a, DETAIL( p + across.zw, 0.33 ).a ) - s1 ) * stones * close * 2.0;
   }
   // Below the high water mark: wet sand and mud, and a dark line of weed.
   float above = vWorld.y - uTide;
@@ -203,7 +227,6 @@ void ground( inout Ground g, vec2 uvG, vec3 paint, float natural, float road, fl
   g.gloss = max( g.gloss, damp * 0.75 );
 
   // Paths and pavements.
-  float fp = max( fwidth( path ), 1e-3 );
   float paved = clamp( 0.5 - path / fp, 0.0, 1.0 );
   if ( paved > 0.0 ) {
     vec3 slab = mix( vec3( 0.29, 0.275, 0.25 ), vec3( 0.2, 0.198, 0.195 ), smoothstep( 0.4, 0.6, n1 ) );
@@ -222,17 +245,16 @@ void ground( inout Ground g, vec2 uvG, vec3 paint, float natural, float road, fl
       vec2 along = cos( angle ) * p.y - sin( angle ) * p.x;
       float row = floor( ( path + 4.0 ) / 0.6 );
       vec2 s = along / 0.9 + 0.5 * mod( row, 2.0 );
-      vec2 across = vec2( span( fract( s.x ) * 0.9, 0.0, 0.014, max( w, 1e-3 ) ), span( fract( s.y ) * 0.9, 0.0, 0.014, max( w, 1e-3 ) ) );
-      vec2 tone = vec2( hash21( vec2( row, floor( s.x ) ) ), hash21( vec2( row, floor( s.y ) ) ) ) * 0.2 - 0.1 - across * 0.3;
+      vec2 gaps = vec2( span( fract( s.x ) * 0.9, 0.0, 0.014, max( w, 1e-3 ) ), span( fract( s.y ) * 0.9, 0.0, 0.014, max( w, 1e-3 ) ) );
+      vec2 tone = vec2( hash21( vec2( row, floor( s.x ) ) ), hash21( vec2( row, floor( s.y ) ) ) ) * 0.2 - 0.1 - gaps * 0.3;
       float joint = span( fract( ( path + 4.0 ) / 0.6 ) * 0.6, 0.0, 0.014, fp );
       // Some pavements are asphalt, without slabs.
       slab *= 1.0 + ( mix( tone.x, tone.y, smoothstep( 0.3, 0.7, turn - first ) ) - 0.3 * joint ) * fine * sure * ( 1.0 - 0.9 * smoothstep( 0.45, 0.55, n1 ) );
     }
-    slab *= 1.0 + ( texture2D( uNoise, p * 1.9 ).b - 0.5 ) * 0.16 * fine;
+    if ( fine > 0.0 ) slab *= 1.0 + ( DETAIL( p, 1.9 ).b - 0.5 ) * 0.16 * fine;
     c = mix( c, slab, paved );
   }
   // Carriageway.
-  float fr = max( fwidth( road ), 1e-3 );
   float lane = clamp( 0.5 - road / fr, 0.0, 1.0 );
   if ( road < 0.3 + fr ) {
     vec3 tar = vec3( 0.098, 0.099, 0.103 ) * ( 0.76 + 0.34 * n1 + 0.22 * n2 );
@@ -240,9 +262,11 @@ void ground( inout Ground g, vec2 uvG, vec3 paint, float natural, float road, fl
     float repair = step( 0.9, hash21( floor( p / vec2( 2.3, 3.1 ) ) ) ) * smoothstep( 0.45, 0.55, n2 );
     tar *= 1.0 - 0.09 * repair * ( 1.0 - smoothstep( 0.1, 1.2, w ) );
     tar *= 1.0 + 0.13 * smoothstep( 0.7, 0.2, abs( - road - 1.25 ) );
-    tar *= 1.0 + ( texture2D( uNoise, p * 2.3 ).b - 0.5 ) * 0.5 * fine;
-    float crack = smoothstep( 0.012, 0.0, abs( texture2D( uNoise, p * 0.083 ).g - 0.5 ) ) * smoothstep( 0.66, 0.8, n2 ) * smoothstep( 0.45, 0.6, n3 );
-    tar *= 1.0 - 0.2 * crack * fine;
+    if ( fine > 0.0 ) {
+      tar *= 1.0 + ( DETAIL( p, 2.3 ).b - 0.5 ) * 0.5 * fine;
+      float crack = smoothstep( 0.012, 0.0, abs( DETAIL( p, 0.083 ).g - 0.5 ) ) * smoothstep( 0.66, 0.8, n2 ) * smoothstep( 0.45, 0.6, n3 );
+      tar *= 1.0 - 0.2 * crack * fine;
+    }
     c = mix( c, tar, lane );
     c = mix( c, c * 0.62, span( road, - 0.16, 0.0, fr ) * 0.7 * step( path, 3.9 ) );
     // Kerb stone, with a lit top edge and a dark face to the road.
@@ -256,7 +280,7 @@ void ground( inout Ground g, vec2 uvG, vec3 paint, float natural, float road, fl
   c *= shade;
   // Rain makes everything darker, and hard ground shines.
   c *= mix( 1.0, mix( 0.8, 0.58, hard ), uWet );
-  float pool = puddles( p ) * uWet * hard;
+  float pool = uWet > 0.0 ? puddles( p ) * uWet * hard : 0.0;
   g.gloss = max( g.gloss, uWet * hard * 0.42 + pool * 0.55 );
   if ( uRain > 0.02 && w < 0.03 ) g.light += vec3( 0.06, 0.066, 0.072 ) * ripples( p ) * ( 0.3 + pool ) * hard * min( uRain * 0.4, 1.0 ) * ( 0.15 + uDaylight ) * ( 1.0 - smoothstep( 0.01, 0.03, w ) );
   if ( uSnow > 0.0 ) {
@@ -300,10 +324,14 @@ export function groundMaterial(paint: Texture, field: Texture, x0: number, z0: n
       // The ground ends at quay walls and lake shores.
       if ( texP.a < 0.25 ) discard;
       vec4 texF = texture2D( tField, uvG );
-      vec2 spread = fwidth( vWorld.xz );
+      across = vec4( dFdx( vWorld.xz ), dFdy( vWorld.xz ) );
+      vec2 spread = abs( across.xy ) + abs( across.zw );
+      // The distances to the edges of roads and paths, metres.
+      vec2 kerbs = ( texF.rg - 0.502 ) * ${(FIELD_RANGE * 2).toFixed(1)};
+      vec2 kerbSize = max( fwidth( kerbs ), vec2( 1e-3 ) );
       float lampHere = texF.a * 1.5;
       Ground gr = Ground( vec3( 0.0 ), vec3( 0.0 ), 0.0, vec2( 0.0 ) );
-      ground( gr, uvG, texP.rgb, clamp( ( texP.a - 0.5 ) * 2.0, 0.0, 1.0 ), ( texF.r - 0.502 ) * ${(FIELD_RANGE * 2).toFixed(1)}, ( texF.g - 0.502 ) * ${(FIELD_RANGE * 2).toFixed(1)}, texF.b, lampHere, vWorld.xz, max( spread.x, spread.y ) );
+      ground( gr, uvG, texP.rgb, clamp( ( texP.a - 0.5 ) * 2.0, 0.0, 1.0 ), kerbs.x, kerbs.y, texF.b, lampHere, vWorld.xz, max( spread.x, spread.y ), kerbSize.y, kerbSize.x );
       diffuseColor.rgb = gr.colour;`,
     light: GROUND_LIGHT,
   });

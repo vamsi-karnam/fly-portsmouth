@@ -21,6 +21,8 @@ export class Lights {
   private frame = 0;
   /** False until the shadow map is drawn with the present settings. */
   private shown = false;
+  /** Frames until the first shadow map. */
+  private wait = 0;
   private readonly right = new Vector3();
   private readonly up = new Vector3();
   private readonly focus = new Vector3();
@@ -28,6 +30,15 @@ export class Lights {
   constructor() {
     this.group.add(this.sun, this.sun.target, this.sky);
     this.sun.name = 'sun';
+  }
+
+  /**
+   * Shadows from now on. The shadow pass takes the number of lights with a shadow from the frame before, and this number
+   * is a part of its programs. So the first frame only counts.
+   */
+  start(): void {
+    this.sun.castShadow = true;
+    this.wait = 1;
   }
 
   update(ctx: GameContext, ground: number): void {
@@ -42,8 +53,9 @@ export class Lights {
     // The shadow code is part of every shader. When the quality goes down during play the shaders stay as they are and
     // the shadow only becomes invisible: to compile all of them again would stop the game for some seconds.
     renderer.shadowMap.enabled = this.sun.castShadow;
-    this.sun.shadow.intensity = quality.shadows ? 1 : 0;
-    if (!quality.shadows) {
+    const shadows = quality.shadows && this.wait-- <= 0;
+    this.sun.shadow.intensity = shadows ? 1 : 0;
+    if (!shadows) {
       renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;
       this.shown = false;
     } else if (this.sun.shadow.mapSize.x !== quality.shadowMapSize) {
@@ -93,7 +105,7 @@ export class Lights {
 
     // From high up nothing in the shadow moves fast, so it need not be drawn in every frame.
     this.frame++;
-    if (!quality.shadows) return;
+    if (!shadows) return;
     renderer.shadowMap.autoUpdate = height < 45;
     if (height >= 45 && (!this.shown || this.frame % (height > 120 ? 4 : 2) === 0)) renderer.shadowMap.needsUpdate = true;
     this.shown = true;

@@ -53,6 +53,25 @@ const signed = (r: readonly P2[]) => r.reduce((s, p, i) => {
 /** Rings run anticlockwise on a north-up map, so that walls face outwards. */
 const outward = (r: readonly P2[]): P2[] => (signed(r) > 0 ? [...r].reverse() : [...r]);
 
+/** The stripes of a flag along one vertical line: colour, lower and upper end. */
+function bands(colour: (u: number, v: number) => number, u: number): [hex: number, v0: number, v1: number][] {
+  const steps = 90;
+  const out: [number, number, number][] = [[colour(u, 0.5 / steps), 0, 1]];
+  for (let k = 1; k < steps; k++) {
+    const hex = colour(u, (k + 0.5) / steps);
+    if (hex === out[out.length - 1]![0]) continue;
+    let low = (k - 0.5) / steps, high = (k + 0.5) / steps;
+    for (let n = 0; n < 12; n++) {
+      const middle = (low + high) / 2;
+      if (colour(u, middle) === hex) high = middle;
+      else low = middle;
+    }
+    out[out.length - 1]![2] = high;
+    out.push([hex, high, 1]);
+  }
+  return out;
+}
+
 export class Kit {
   readonly pos: number[] = [];
   readonly nor: number[] = [];
@@ -429,18 +448,31 @@ export class Kit {
   /** Waving flag. colour(u, v) gives the colour, u from the mast, v from the bottom, both 0 to 1. */
   flag(x: number, y: number, z: number, w: number, h: number, yaw: number, colour: (u: number, v: number) => number): this {
     if (!this.hi) return this;
-    const [nx, ny] = [14, 10];
+    const columns = 12;
     return this.at(x, y, z, yaw, () => {
-      for (const s of [1, -1]) {
-        for (let i = 0; i < nx; i++) {
-          for (let j = 0; j < ny; j++) {
-            const [u0, u1, v0, v1] = [i / nx, (i + 1) / nx, j / ny, (j + 1) / ny];
-            this.paint(colour((u0 + u1) / 2, (v0 + v1) / 2), WAVE);
-            const [a, b] = s > 0 ? [u0, u1] : [u1, u0];
-            this.quad([a * w, v0 * h, 0], [b * w, v0 * h, 0], [b * w, v1 * h, 0], [a * w, v1 * h, 0], [a, v0, b, v1], [0, 0, s]);
-          }
+      const strip = (u0: number, u1: number, split: number): void => {
+        const inside = (u1 - u0) * 1e-3;
+        const left = bands(colour, u0 + inside), right = bands(colour, u1 - inside);
+        const same = left.length === right.length && left.every(([hex], k) => hex === right[k]![0]);
+        if (!same && split) {
+          strip(u0, (u0 + u1) / 2, split - 1);
+          return strip((u0 + u1) / 2, u1, split - 1);
         }
-      }
+        // Too small to see: the left edge decides.
+        const other = same ? right : left;
+        left.forEach(([hex, v0, v1], k) => {
+          const [, r0, r1] = other[k]!;
+          this.paint(hex, WAVE);
+          for (const s of [1, -1]) {
+            const at = (u: number, v: number) => this.vertex([u * w, v * h, 0], [0, 0, s], u, v);
+            const i = s > 0 ? at(u0, v0) : at(u1, r0);
+            if (s > 0) at(u1, r0), at(u1, r1), at(u0, v1);
+            else at(u0, v0), at(u0, v1), at(u1, r1);
+            this.idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+          }
+        });
+      };
+      for (let i = 0; i < columns; i++) strip(i / columns, (i + 1) / columns, 4);
     });
   }
 

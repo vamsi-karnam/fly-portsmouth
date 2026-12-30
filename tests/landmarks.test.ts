@@ -13,6 +13,7 @@ import { GROUPS } from '../src/landmarks/index';
 import { Kit } from '../src/landmarks/kit';
 import { MAX_FAR } from '../src/landmarks/material';
 import { TOWER_TOP } from '../src/landmarks/models/gunwharf';
+import { StepKit } from '../src/landmarks/step-kit';
 import { CityQuery, type Solid } from '../src/world/query';
 
 /** The far forts stand 6.3 km south of the origin, the ridge of Portsdown Hill 6.5 km north. */
@@ -274,5 +275,22 @@ describe('Charles Dickens', () => {
     const top = Math.max(...parts.map((s) => s.top)), foot = Math.min(...parts.map((s) => s.bottom));
     expect(top - foot).toBeGreaterThan(2.2);
     expect(top - foot).toBeLessThan(2.8);
+  });
+});
+
+describe('building in small steps', () => {
+  const parts = ['pos', 'nor', 'col', 'glo', 'srf', 'idx', 'rope', 'ropeCol', 'lamps'] as const;
+
+  it.each(built.map((b) => [b.model.id, b] as const))('gives the same shapes as in one go: %s', (_, { model, lo, hi }) => {
+    for (const whole of [lo, hi]) {
+      const kit = new StepKit(whole.hi, model.x, model.z);
+      model.build(kit);
+      expect(kit.idx.length).toBe(0);
+      // No time at all: one call for each step.
+      while (!kit.work(0));
+      for (const key of parts) expect(kit[key].length === whole[key].length && kit[key].every((v, i) => v === whole[key][i]), key).toBe(true);
+      expect(kit.solids).toEqual(whole.solids);
+      expect(kit.movers.map(({ x, y, z, yaw, kit: k }) => [x, y, z, yaw, k.idx.length])).toEqual(whole.movers.map(({ x, y, z, yaw, kit: k }) => [x, y, z, yaw, k.idx.length]));
+    }
   });
 });

@@ -7,10 +7,14 @@ export const WHITE = 0xf2f1ec, STEEL = 0xe9ecee, DARK = 0x24282c, BRONZE = 0x3f4
 
 /** Union flag in 14 by 10 cells. */
 export const unionFlag = (u: number, v: number): number => {
-  const x = u - 0.5, y = v - 0.5;
-  if (Math.abs(x) < 0.08 || Math.abs(y) < 0.11) return 0xc8102e;
-  if (Math.abs(x) < 0.14 || Math.abs(y) < 0.19) return 0xf4f4f0;
-  return Math.abs(Math.abs(x) - Math.abs(y)) < 0.09 ? 0xe9d5d6 : 0x1b2f73;
+  // The official drawing has 60 x 30 units: red cross 6 wide, its white edge 2, white diagonals 6, red diagonals 2.
+  const x = (u - 0.5) * 60, y = (v - 0.5) * 30;
+  if (Math.abs(x) < 3 || Math.abs(y) < 3) return 0xc8102e;
+  if (Math.abs(x) < 5 || Math.abs(y) < 5) return 0xf4f4f0;
+  // Distance from the diagonal, outwards. The red stripes lie on one side of it, and change the side at the middle.
+  const d = ((Math.abs(y) - Math.abs(x) / 2) * 2) / Math.sqrt(5);
+  if (x * y < 0 ? d > -2 && d < 0 : d > 0 && d < 2) return 0xc8102e;
+  return Math.abs(d) < 3 ? 0xf4f4f0 : 0x1b2f73;
 };
 export const whiteEnsign = (u: number, v: number): number =>
   u < 0.5 && v > 0.5 ? unionFlag(u * 2, v * 2 - 1) : Math.abs(u - 0.5) < 0.06 || Math.abs(v - 0.5) < 0.08 ? 0xc8102e : 0xf4f4f0;

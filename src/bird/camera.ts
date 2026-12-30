@@ -5,11 +5,17 @@ import { follow, wrapAngle } from './flight';
 import { clamp, clamp01, lerp, smooth } from './gull/shape';
 import type { BirdSim } from './sim';
 
-/** Extra downwards angles that the camera tries when a wall is behind the bird. */
-const LIFTS = [0, 0.38, 0.8, 1.2] as const;
+/**
+ * What the camera tries when a wall is behind the bird: a turn to the side and an extra downwards angle. A little higher
+ * comes first, then the view from the side, which is only for a bird that sits. From far above is the last choice, because
+ * the picture then shows nothing but the floor.
+ */
+const TRIES = [
+  [0, 0], [0, 0.38], [0.7, 0], [-0.7, 0], [0.7, 0.38], [-0.7, 0.38], [1.1, 0], [-1.1, 0], [1.1, 0.38], [-1.1, 0.38], [0, 0.8], [0, 1.2],
+] as const;
 const PROBE = 0.24;
 /** Flat roofs have a low wall along their edge. It is drawn only, so the camera leaves room for it by itself. */
-const LEDGE = 0.95;
+const LEDGE = 1.15;
 /** A place where the floor falls by more than this in one step is the edge of a roof, metres. */
 const DROP = 1.5;
 
@@ -25,6 +31,7 @@ export class BirdCamera {
   private readonly pitch = new Float64Array(2);
   private readonly distance = new Float64Array([2.4, 0]);
   private readonly lift = new Float64Array(2);
+  private readonly turn = new Float64Array(2);
   private readonly fov = new Float64Array(2);
   private readonly aim = new Float64Array(2);
   private readonly side = new Float64Array(2);
@@ -74,7 +81,7 @@ export class BirdCamera {
       this.fresh = false;
       this.yaw[0] = sim.yaw;
       this.pitch[0] = sim.pitch;
-      this.yaw[1] = this.pitch[1] = this.lift[0] = this.lift[1] = this.aim[0] = this.aim[1] = 0;
+      this.yaw[1] = this.pitch[1] = this.lift[0] = this.lift[1] = this.turn[0] = this.turn[1] = this.aim[0] = this.aim[1] = 0;
       this.side.fill(0);
       this.eyePitch[0] = sim.pitch * 0.5;
       this.eyeRoll.fill(0);
@@ -119,7 +126,7 @@ export class BirdCamera {
     const drift = calm ? 0 : Math.sin(this.time * 0.12) * 0.22;
     // A bird that sits is seen a little from the side, so its face is in the picture.
     follow(this.side, air ? 0 : 0.5, 0.8, dt);
-    const yaw = this.yaw[0]! + look.yaw + lerp(this.side[0]!, 0.95 + drift, show);
+    let yaw = this.yaw[0]! + look.yaw + lerp(this.side[0]!, 0.95 + drift, show);
     // In a dive the camera rises more than the bird tips, so the wings are not seen from their edge.
     const pitch = this.pitch[0]!;
     let down = (air ? 0.42 : 0.2) - pitch * (pitch < 0 ? (diving ? 1.15 : 0.85) : 0.5) - look.pitch;
@@ -133,15 +140,23 @@ export class BirdCamera {
     const wanted = this.distance[0]!;
     let lift = 0;
     let free = 0;
-    for (const extra of LIFTS) {
-      const room = this.clear(world, yaw, down + extra, wanted);
+    // A player who looks around keeps the direction of the view.
+    const held = look.yaw ? this.turn[0]! : 0;
+    let turn = held;
+    const sign = this.turn[0]! < -0.05 ? -1 : 1;
+    for (const [side, extra] of TRIES) {
+      if (side && (sim.mode !== 'perched' || look.yaw)) continue;
+      const room = this.clear(world, yaw + held + side * sign, down + extra, wanted);
       if (room > free + 0.3) {
         free = room;
         lift = extra;
+        turn = held + side * sign;
       }
       if (free > wanted * 0.8) break;
     }
     follow(this.lift, lift, 0.35, dt);
+    follow(this.turn, turn, 0.6, dt);
+    yaw += this.turn[0]!;
     // Check again with the smoothed angle: come closer at once, go back slowly.
     const angle = clamp(down + this.lift[0]!, -1.2, 1.5);
     free = Math.max(0.5, this.clear(world, yaw, angle, wanted));
@@ -215,7 +230,7 @@ export class BirdCamera {
       const d = (i / steps) * wanted;
       if (floor === floor) {
         // One step ahead, because the wall stands on the inner side of the edge.
-        this.probe.copy(this.pivot).addScaledVector(this.direction, -d - 0.3);
+        this.probe.copy(this.pivot).addScaledVector(this.direction, -d - 0.4);
         const next = world.surface(this.probe.x, this.probe.z, this.roof + 0.3).y;
         if (floor - next > DROP && this.pivot.y - this.direction.y * d < floor + LEDGE) return ((i - 1) / steps) * wanted;
         floor = next;

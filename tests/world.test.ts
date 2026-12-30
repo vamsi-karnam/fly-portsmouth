@@ -418,6 +418,10 @@ describe.skipIf(!hasCity)('the real city', () => {
     const at = (values: Float32Array, x: number, z: number) => bilinear(values, terrain.nx, terrain.nz, (x - terrain.x0) / terrain.step, (z - terrain.z0) / terrain.step);
     // The beach at South Parade Pier, once a pit of 3 m.
     for (const [x, z] of [[2230, 1840], [2260, 1850]] as const) expect(at(p.land, x, z)).toBeCloseTo(at(terrain.h, x, z), 3);
+    // The end of the quay at Clarence Pier: the level of the quay (3.3 m) stops at its corner, once a tongue of sand.
+    expect(at(p.land, 470, 1220)).toBeGreaterThan(3);
+    for (const [x, z] of [[480, 1230], [485, 1232], [490, 1240]] as const) expect(at(p.land, x, z)).toBeLessThan(1);
+    expect(at(p.land, 490, 1240)).toBeCloseTo(at(terrain.h, 490, 1240), 0);
     // The quays between the docks at HMS Victory, once a part of the sea with sand on it.
     for (const [x, z] of [[-200, -640], [-240, -645], [-140, -670]] as const) expect(at(p.coast, x, z)).toBeGreaterThan(0);
     let dry = 0;
