@@ -9,6 +9,8 @@ export interface GullUniforms {
   uBend: IUniform<Vector2>;
   /** Above 0 = first-person view: only the bill and the wings are drawn, the wings through a lens this much wider. */
   uFirst: IUniform<number>;
+  /** Light of the street lamps around the bird, 0 to about 1. */
+  uLamp: IUniform<number>;
 }
 
 const PARS = /* glsl */ `
@@ -61,7 +63,7 @@ export function gullMaterials(plumage: Plumage, uniforms: GullUniforms): { colou
       .replace('#include <skinning_vertex>', FOLD)
       .replace('#include <project_vertex>', HIDE);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vGlow;\nvarying float vUnder;\nvarying float vPart;\nuniform float uFirst;\n')
+      .replace('#include <common>', '#include <common>\nvarying float vGlow;\nvarying float vUnder;\nvarying float vPart;\nuniform float uFirst;\nuniform float uLamp;\n')
       .replace('#include <map_fragment>', /* glsl */ `
         // The player looks over the bill from behind, where the hidden head leaves it open.
         if (uFirst > 0.5 && !gl_FrontFacing && abs(vPart - 1.0) < 0.5) discard;
@@ -80,6 +82,8 @@ export function gullMaterials(plumage: Plumage, uniforms: GullUniforms): { colou
         // A small rim of sky light keeps the bird readable at night and against dark roofs.
         float rim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
         outgoingLight += diffuseColor.rgb * (0.012 + 0.05 * rim);
+        // Warm light of the street lamps, mostly from above.
+        outgoingLight += diffuseColor.rgb * vec3(1.0, 0.7, 0.4) * uLamp * (0.2 + 0.5 * saturate(0.35 + dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)));
         #include <opaque_fragment>`);
   };
   colour.customProgramCacheKey = () => 'gull';

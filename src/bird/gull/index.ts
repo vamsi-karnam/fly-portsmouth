@@ -44,7 +44,7 @@ export class Gull {
   onFlap: ((power: number) => void) | null = null;
   readonly triangles: number;
 
-  private readonly uniforms: GullUniforms = { uFold: { value: new Vector2(1, 1) }, uBend: { value: new Vector2() }, uFirst: { value: 0 } };
+  private readonly uniforms: GullUniforms = { uFold: { value: new Vector2(1, 1) }, uBend: { value: new Vector2() }, uFirst: { value: 0 }, uLamp: { value: 0 } };
   private readonly bones: Bone[] = [];
   private readonly named = new Map<string, Bone>();
   private readonly skeletonRoot = new Object3D();
@@ -191,6 +191,12 @@ export class Gull {
     this.foodFirst.makeScale(k, k, k).setPosition(0, this.eye.y + (-0.006 - this.eye.y) * k, this.eye.z + (-0.106 - this.eye.z) * k);
     // From above, the lower bill is only a view into the open mouth.
     this.jaw.scale.setScalar(on ? 0.001 : 1);
+  }
+
+  /** Light of the street lamps, 0 to about 1. It follows slowly, so a row of lamps does not flicker. */
+  lamplight(now: number, dt: number): void {
+    const u = this.uniforms.uLamp;
+    u.value += (now - u.value) * (1 - Math.exp(-dt * 6));
   }
 
   /** Takes the pose of the current drive at once, without a blend. For the start in the air and after a teleport. */

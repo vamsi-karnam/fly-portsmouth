@@ -1,5 +1,4 @@
 import { ACESFilmicToneMapping, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer, PCFShadowMap } from 'three';
-import { Audio } from './audio';
 import { Bird } from './bird';
 import { CityStore } from './core/city';
 import type { GameContext, GameSystem } from './core/contracts';
@@ -7,8 +6,6 @@ import { EventBus } from './core/events';
 import { readOptions } from './core/options';
 import { applyLevel, detectQuality, lowerLevel } from './core/quality';
 import { Environment } from './env/environment';
-import { Landmarks } from './landmarks';
-import { Life } from './life';
 import { Screens } from './ui';
 import { storedQuality } from './ui/store';
 import { World } from './world';
@@ -26,7 +23,12 @@ async function main(): Promise<void> {
   renderer.shadowMap.enabled = quality.shadows;
   renderer.shadowMap.type = PCFShadowMap;
 
+  const progress = (share: number) => bootBar.style.setProperty('--p', String(share));
   const city = new CityStore();
+  // The city data and the code of the larger systems arrive at the same time, in files of their own.
+  const [{ Life }, { Audio }, { Landmarks }] = await Promise.all([
+    import('./life'), import('./audio'), import('./landmarks'), city.loadBase((done, total) => progress((done / total) * 0.6)),
+  ]);
   const events = new EventBus();
   const env = new Environment(options);
   const world = new World(city);
@@ -60,8 +62,6 @@ async function main(): Promise<void> {
   events.on('game:pause', () => void (ctx.paused = true));
   events.on('game:resume', () => void (ctx.paused = false));
 
-  const progress = (share: number) => bootBar.style.setProperty('--p', String(share));
-  await city.loadBase((done, total) => progress((done / total) * 0.6));
   for (const [i, system] of systems.entries()) {
     await system.init?.(ctx);
     progress(0.6 + (0.4 * (i + 1)) / systems.length);

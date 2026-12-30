@@ -192,6 +192,8 @@ export class Bird implements GameSystem, PlayerApi {
     // On the title screen the gull is alive although the city waits.
     const animate = this.started ? dt : real;
     this.pose(animate, perched);
+    const { x, y, z } = sim.position;
+    gull.lamplight(ctx.env.lamps > 0.01 ? ctx.env.lamps * (ctx.world.lampLight?.(x, y, z) ?? 0) : 0, real);
     this.look.yaw = input.lookYaw;
     this.look.pitch = input.lookPitch;
     this.look.zoom = input.zoom;

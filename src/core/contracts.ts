@@ -128,6 +128,8 @@ export interface WorldQuery {
   boundaryDistance(x: number, z: number): number;
   /** Ground class at a position, see GROUND in city.ts. */
   groundType(x: number, z: number): number;
+  /** Light of the street lamps at a point in the air, 0 to about 1. Multiply it with env.lamps. */
+  lampLight?(x: number, y: number, z: number): number;
 }
 
 /** Anything that adds perchable or solid surfaces that move (vehicles, boats, landmarks with moving parts). */
