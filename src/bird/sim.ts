@@ -690,7 +690,8 @@ export class BirdSim {
       }
       if (perch.wide && !perch.spawn) this.stroll(dt, c);
     }
-    if (c.forward > 0.2 || c.climb > 0.2 || c.go) this.launch('input');
+    // On the tower at the start, a push down also means "go": new players try every arrow key.
+    if (c.forward > 0.2 || c.climb > 0.2 || c.go || (perch.spawn && c.climb < -0.2)) this.launch('input');
   }
 
   /** After a while on open ground the bird takes a few steps by itself. */

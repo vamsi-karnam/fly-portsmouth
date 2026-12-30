@@ -26,7 +26,7 @@ environment, life, bird, world, landmarks, audio, screens. Systems talk through 
 ## Frame and units
 
 Metres. `x` east, `y` up above Ordnance Datum, `z` south. Yaw 0 looks north, positive turns to the east.
-The sea surface is at `env.tide`. The Spinnaker Tower stands at x -73.8, z 59.7.
+The sea surface is at `env.tide`. The Spinnaker Tower stands at x -69.35, z 64.43, and the gull starts on its top platform at y 170.5 (`SPAWN`).
 
 ## Budgets
 

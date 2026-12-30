@@ -109,7 +109,8 @@ export class BirdInput {
     let forward = k('KeyW');
     let brake = k('KeyS');
     let turn = Math.min(1, k('KeyD') + k('ArrowRight')) - Math.min(1, k('KeyA') + k('ArrowLeft'));
-    let climb = k('ArrowUp') - k('ArrowDown');
+    // Like the stick of an aircraft: up arrow pushes the nose down, down arrow pulls it up.
+    let climb = k('ArrowDown') - k('ArrowUp');
     let burst = k('ShiftLeft') + k('ShiftRight') > 0;
     if (burst && !brake && climb <= 0) forward = 1;
 

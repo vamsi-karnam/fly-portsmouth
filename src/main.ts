@@ -51,6 +51,14 @@ async function main(): Promise<void> {
   addEventListener('resize', resize);
   resize();
 
+  // Listen before the systems start: the screens can send "game:start" from their init.
+  events.on('game:start', () => {
+    ctx.paused = false;
+    audio.unlock();
+  });
+  events.on('game:pause', () => void (ctx.paused = true));
+  events.on('game:resume', () => void (ctx.paused = false));
+
   const progress = (share: number) => bootBar.style.setProperty('--p', String(share));
   await city.loadBase((done, total) => progress((done / total) * 0.6));
   for (const [i, system] of systems.entries()) {
@@ -60,12 +68,6 @@ async function main(): Promise<void> {
   boot.classList.add('done');
   setTimeout(() => boot.remove(), 900);
 
-  events.on('game:start', () => {
-    ctx.paused = false;
-    audio.unlock();
-  });
-  events.on('game:pause', () => void (ctx.paused = true));
-  events.on('game:resume', () => void (ctx.paused = false));
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && !ctx.paused) events.emit('game:pause', { reason: 'hidden' });
   });

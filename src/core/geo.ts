@@ -1,8 +1,8 @@
 /** Conversion between the game frame and latitude/longitude (WGS84), good to about 10 m in Portsmouth. For display only. */
 export const ORIGIN = { easting: 463000, northing: 100000 } as const;
 
-/** Top platform of the Spinnaker Tower, where the game starts. */
-export const SPAWN = { x: -73.8, y: 172, z: 59.7 } as const;
+/** Top platform of the Spinnaker Tower, where the game starts. It must match the tower model: see tests/start.test.ts. */
+export const SPAWN = { x: -69.35, y: 170.5, z: 64.43 } as const;
 
 // Linear fit around the origin, made with pyproj (EPSG:27700 to EPSG:4326).
 export const FIT = {
