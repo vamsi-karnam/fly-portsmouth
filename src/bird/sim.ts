@@ -4,8 +4,10 @@
  */
 import { Vector3 } from 'three';
 import type { Carrier, GameContext, PlayerMode, SnatchTarget, SurfaceHit, SurfaceKind } from '../core/contracts';
+import type { GameEvents } from '../core/events';
 import { SPAWN } from '../core/geo';
 import { Rng } from '../core/rng';
+import { OVER, patience, threat, type Threat } from './dodge';
 import { CRUISE, Flight, makeControls, wrapAngle, type AirState, type Controls } from './flight';
 import { STAND, SWIM } from './gull/rest';
 import { clamp, clamp01, lerp, smooth } from './gull/shape';
@@ -130,6 +132,7 @@ export class BirdSim {
 
   private readonly v1 = new Vector3();
   private readonly v2 = new Vector3();
+  private readonly v3 = new Vector3();
   private readonly n = new Vector3();
   private readonly before = new Vector3();
   /** Last position in free air. */
@@ -137,6 +140,7 @@ export class BirdSim {
 
   private readonly takeoffMessage: { reason: 'input' | 'shooed' | 'shaken' } = { reason: 'input' };
   private readonly bumpMessage = { speed: 0 };
+  private readonly dodgeMessage: GameEvents['player:dodge'] = { source: null! };
 
   constructor(private readonly ctx: SimContext) {}
 
@@ -177,7 +181,7 @@ export class BirdSim {
 
   // ------------------------------------------------------------------ public actions
 
-  launch(reason: 'input' | 'shooed' | 'shaken'): void {
+  launch(reason: 'input' | 'shooed' | 'shaken', yaw = this.yaw): void {
     if (this.mode !== 'perched' && this.mode !== 'riding' && this.mode !== 'floating') return;
     const p = this.position;
     const fromWater = this.mode === 'floating';
@@ -186,7 +190,7 @@ export class BirdSim {
     const ahead = this.ctx.world.surface(p.x + Math.sin(this.yaw) * 5, p.z - Math.cos(this.yaw) * 5, p.y).y;
     const fall = reason !== 'shooed' && p.y - ahead > 26;
     if (reason !== 'input') this.shock = 1;
-    this.flight.launch(this.yaw, fall, 5.5 + carried, reason === 'input' ? 1 : 1.35);
+    this.flight.launch(yaw, fall, 5.5 + carried, reason === 'input' ? 1 : 1.35);
     p.y += 0.12;
     this.mode = 'flying';
     this.carrier = null;
@@ -234,6 +238,33 @@ export class BirdSim {
       this.launch('shaken');
       this.flight.push.add(v);
     }
+  }
+
+  // ------------------------------------------------------------------ out of the way of vehicles
+
+  /** A vehicle is about to hit the standing or floating bird: up and to the side, at the last moment. */
+  private escape(danger: Threat): void {
+    const { yaw, side, top, source } = danger;
+    // Keep the view when that way is safe. Never fly towards the vehicle or across its way.
+    let heading = this.yaw;
+    const relative = wrapAngle(heading - yaw);
+    if (Math.cos(relative) < -0.2) heading = yaw + side * 1.3;
+    else if (Math.cos(relative) < 0.6 && Math.sin(relative) * side < 0) heading = yaw - relative;
+    const height = clamp(top - this.position.y, 0.5, 4.5);
+    this.launch('shaken', wrapAngle(heading));
+    this.flight.push.set(Math.cos(yaw) * side * 3.6, 0.8 + height * 0.85, Math.sin(yaw) * side * 3.6);
+    this.dodgeMessage.source = source;
+    this.ctx.events.emit('player:dodge', this.dodgeMessage);
+  }
+
+  /** A low flight goes over a vehicle, never through it. */
+  private hop(): void {
+    const f = this.flight;
+    if (this.clearance > 6 && f.climbRate > -4) return;
+    const danger = threat(this.ctx.life.vehicles, this.position, this.velocity, RADIUS, 0.9);
+    if (!danger) return;
+    const climb = (danger.top + OVER - this.position.y) / Math.max(0.12, danger.time);
+    if (climb > f.climbRate) f.climbRate = Math.min(9, climb);
   }
 
   // ------------------------------------------------------------------ one step
@@ -302,6 +333,7 @@ export class BirdSim {
     const own = copyControls(this.own, c);
     this.avoid(own, c);
     this.boundary(dt, own);
+    this.hop();
     f.step(dt, own, this.air);
     // Light buffeting. The bird moves, the view stays calm.
     const rough = this.air.rough * smooth(3, 25, room);
@@ -320,13 +352,21 @@ export class BirdSim {
     if (this.mode === 'flying' && this.landing === 0) this.tryLanding(c, own);
   }
 
+  /** Pushes a sphere out of the city, the boats and the sides of tall vehicles. The normal is in "n". */
+  private solid(p: Vector3, radius: number): boolean {
+    const fixed = this.ctx.world.collide(p, radius, this.n);
+    const moving = this.ctx.life.surfaces.collide?.(p, radius, this.v3) ?? false;
+    if (moving) this.n.copy(this.v3);
+    return fixed || moving;
+  }
+
   /** Pushes the bird out of solid things and gives a small bounce. */
   private contact(dt: number, c: Controls): void {
     const { world, life } = this.ctx;
     const p = this.position;
     const f = this.flight;
     this.v1.copy(p);
-    let hit = world.collide(p, RADIUS, this.n);
+    let hit = this.solid(p, RADIUS);
     // Vehicles are not in the static world. Stay above their roofs.
     const roof = life.surfaces.surfaceAt(p.x, p.z, p.y + 1.4);
     if (roof && roof.kind !== 'water' && p.y < roof.y + RADIUS) {
@@ -586,6 +626,12 @@ export class BirdSim {
 
   private stepLanding(dt: number, c: Controls): void {
     const p = this.position;
+    if (!this.perch.carrier && threat(this.ctx.life.vehicles, p, this.velocity, STAND, 0.6)) {
+      // The place on the road is not free any more.
+      this.abortLanding();
+      this.hop();
+      return;
+    }
     this.before.copy(p);
     let yaw = this.yaw;
     // Arrive with a small drop, along the flight direction or with the movement of the vehicle.
@@ -603,7 +649,7 @@ export class BirdSim {
     this.landing = Math.min(1, this.landing + dt / this.landSeconds);
     hermite(this.l0, this.lm0, this.l1, this.lm1, this.landing, p);
     this.velocity.copy(p).sub(this.before).divideScalar(dt);
-    if (this.landing < 0.8 && this.ctx.world.collide(p, 0.2, this.n) && this.n.y < 0.7) {
+    if (this.landing < 0.8 && this.solid(p, 0.2) && this.n.y < 0.7) {
       // A wall is in the way: give up and fly on.
       this.abortLanding();
       return;
@@ -658,6 +704,14 @@ export class BirdSim {
     const { world, env } = this.ctx;
     const p = this.position;
     const perch = this.perch;
+    if (!perch.carrier) {
+      const { vehicles, boats } = this.ctx.life;
+      const danger = this.mode === 'floating' ? threat(boats, p, this.velocity, SWIM, 1.6) : threat(vehicles, p, this.velocity, STAND, patience);
+      if (danger) {
+        this.escape(danger);
+        return;
+      }
+    }
     this.lift = 0;
     this.edge = 1000;
     this.turnRate += (c.turn * 2.3 - this.turnRate) * (1 - Math.exp(-dt * 12));
@@ -802,7 +856,7 @@ export class BirdSim {
     const s = this.swoop;
     const what = s.step(dt, p, this.velocity);
     // The curve is planned through free air, but the target can move. Slide along anything solid.
-    if (!(s.phase === 'dive' && s.s > 0.8)) world.collide(p, 0.3, this.n);
+    if (!(s.phase === 'dive' && s.s > 0.8)) this.solid(p, 0.3);
     this.steer(dt);
     this.clearance = p.y - this.under(p.x, p.z, p.y + 0.3).y;
     if (what === 'contact') {

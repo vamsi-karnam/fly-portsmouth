@@ -7,7 +7,7 @@ import { buildBones, buildGeometry } from '../src/bird/gull/geometry';
 import { LiftField } from '../src/bird/lift';
 import { BirdInput } from '../src/bird/input';
 import { BirdSim, type SimContext } from '../src/bird/sim';
-import type { Carrier, SnatchTarget, SurfaceHit, WorldQuery } from '../src/core/contracts';
+import type { Carrier, SnatchTarget, SoundSource, SurfaceHit, WorldQuery } from '../src/core/contracts';
 import { EventBus, type GameEvents } from '../src/core/events';
 import { SPAWN } from '../src/core/geo';
 
@@ -73,10 +73,10 @@ interface Rig {
   run(seconds: number, controls?: Partial<Controls>, dt?: number, each?: (sim: BirdSim) => void): void;
 }
 
-function rig(options: { at?: [number, number, number]; yaw?: number; world?: TestWorld; wind?: [number, number]; carrier?: Carrier } = {}): Rig {
+function rig(options: { at?: [number, number, number]; yaw?: number; world?: TestWorld; wind?: [number, number]; carrier?: Carrier; vehicles?: SoundSource[]; boats?: SoundSource[] } = {}): Rig {
   const events = new EventBus();
   const log: (keyof GameEvents)[] = [];
-  for (const name of ['player:takeoff', 'player:perch', 'player:boundary', 'player:bump', 'player:splash', 'snatch:start', 'snatch:contact', 'snatch:end'] as const) {
+  for (const name of ['player:takeoff', 'player:perch', 'player:boundary', 'player:bump', 'player:splash', 'snatch:start', 'snatch:contact', 'snatch:end', 'player:dodge'] as const) {
     events.on(name, () => log.push(name));
   }
   const targets: SnatchTarget[] = [];
@@ -90,6 +90,8 @@ function rig(options: { at?: [number, number, number]; yaw?: number; world?: Tes
     options: { at: options.at ?? null, yaw: options.yaw ?? null, debug: false },
     life: {
       targets: () => targets,
+      vehicles: options.vehicles,
+      boats: options.boats,
       surfaces: {
         surfaceAt(x: number, z: number, maxY: number) {
           const c = options.carrier;
@@ -126,6 +128,29 @@ const walker = (start: Vector3, speed: Vector3, sim: () => BirdSim, kind: Snatch
     carryMesh: () => null,
   };
   return t;
+};
+
+interface Road { id: number; kind: string; pose: { x: number; y: number; z: number; yaw: number }; v: number; a: number; info: { length: number; width: number; height: number } }
+
+/** A vehicle that drives in a straight line. Call "drive" before each step of the bird. */
+const vehicle = (kind: 'hatch' | 'van' | 'bus' | 'doubledecker' | 'bicycle', x: number, z: number, yaw: number, v: number, a = 0): Road & { drive(dt: number): void; carrier: Carrier } => {
+  const [length, width, height] = { hatch: [4, 1.76, 1.47], van: [5.4, 2, 2.35], bus: [11.4, 2.5, 3.05], doubledecker: [10.9, 2.5, 4.3], bicycle: [1.78, 0.56, 1.75] }[kind] as [number, number, number];
+  const pose = { x, y: GROUND, z, yaw };
+  const own = {
+    id: 1, kind, pose, v, a, info: { length, width, height },
+    drive(dt: number) {
+      own.v = Math.max(0, own.v + own.a * dt);
+      pose.x += Math.sin(yaw) * own.v * dt;
+      pose.z -= Math.cos(yaw) * own.v * dt;
+    },
+    carrier: { id: 1, kind: 'car' as const, half: { x: width * 0.36, z: length * 0.3 }, roof: (out: Vector3) => (out.set(pose.x, pose.y + height, pose.z), { yaw, speed: own.v }) },
+  };
+  return own;
+};
+/** True when the middle of the bird is inside the body of the vehicle. */
+const inside = (p: Vector3, { pose, info }: Road): boolean => {
+  const s = Math.sin(pose.yaw), c = Math.cos(pose.yaw), dx = p.x - pose.x, dz = p.z - pose.z;
+  return p.y < pose.y + info.height && Math.abs(dx * s - dz * c) < info.length / 2 && Math.abs(dx * c + dz * s) < info.width / 2;
 };
 
 describe('flight from the tower', () => {
@@ -627,3 +652,134 @@ describe('controls', () => {
     }
   });
 });
+
+describe('vehicles on the road', () => {
+  const kinds = ['hatch', 'van', 'bus', 'doubledecker', 'bicycle'] as const;
+
+  it('jumps out of the way at the last moment, from each heading and each place in the lane', () => {
+    for (const kind of kinds) {
+      for (const speed of [2, 6, 9, 13.5, 17]) {
+        for (let heading = 0; heading < 8; heading++) {
+          for (const across of [-0.9, 0, 0.6]) {
+            const road = vehicle(kind, across, 340, 0, speed);
+            const r = rig({ at: [0, GROUND, 300], yaw: heading * 45, vehicles: [road] });
+            expect(r.sim.mode).toBe('perched');
+            const half = road.info.width / 2 + 0.2;
+            let gone = -1;
+            let hit = false;
+            r.run(26 / speed + 6, {}, 1 / 60, (s) => {
+              road.drive(1 / 60);
+              if (gone < 0 && s.mode === 'flying') gone = road.pose.z - road.info.length / 2 - 300;
+              hit ||= inside(s.position, road);
+            });
+            const name = `${kind} at ${speed} m/s, heading ${heading * 45}, ${across} m across`;
+            expect(hit, name).toBe(false);
+            if (Math.abs(across) > half) continue;
+            // It waits until the vehicle is very close.
+            expect(gone, name).toBeGreaterThan(0);
+            expect(gone, name).toBeLessThan(speed * 0.96 + 0.8);
+            expect(r.log, name).toContain('player:dodge');
+            expect(r.sim.mode, name).toBe('flying');
+          }
+        }
+      }
+    }
+  });
+
+  it('stays when the vehicle uses the other lane, stops in time or stands still', () => {
+    for (const road of [vehicle('bus', 3, 340, 0, 12), vehicle('hatch', 0, 320, 0, 8, -2.2), vehicle('van', 0, 304, 0, 0), vehicle('hatch', 0, 296, 0, 9)]) {
+      const r = rig({ at: [0, GROUND, 300], yaw: 90, vehicles: [road] });
+      r.run(6, {}, 1 / 60, () => road.drive(1 / 60));
+      expect(r.log).toEqual([]);
+      expect(r.sim.mode).toBe('perched');
+    }
+  });
+
+  it('stays on a place above the traffic', () => {
+    const post: Box = { x0: -0.2, x1: 0.2, z0: 299.8, z1: 300.2, top: GROUND + 6, kind: 'prop' };
+    const road = vehicle('doubledecker', 0, 340, 0, 12);
+    const r = rig({ at: [0, GROUND + 6, 300], world: new TestWorld([post]), vehicles: [road] });
+    r.run(6, {}, 1 / 60, () => road.drive(1 / 60));
+    expect(r.sim.mode).toBe('perched');
+  });
+
+  it('does not touch down in front of a vehicle', () => {
+    const road = vehicle('bus', 0, 330, 0, 11);
+    const r = rig({ at: [0, GROUND + 3, 330 - 22], yaw: 0, vehicles: [road] });
+    let hit = false;
+    r.run(7, { brake: 1, climb: -1 }, 1 / 60, (s) => {
+      road.drive(1 / 60);
+      hit ||= inside(s.position, road);
+    });
+    expect(hit).toBe(false);
+  });
+
+  it('flies over the traffic when it flies low, against it, with it and across it', () => {
+    for (const kind of kinds) {
+      for (const [yaw, x, z] of [[180, 0, 270], [0, 0, 380], [90, -40, 302], [-90, 42, 298]] as const) {
+        for (const controls of [{}, { forward: 1 }, { climb: -1, forward: 1 }]) {
+          const road = vehicle(kind, 0, 340, 0, yaw === 0 ? 5 : 9);
+          const r = rig({ at: [x, GROUND + 1.6, z], yaw, vehicles: [road] });
+          let hit = false;
+          r.run(6, controls, 1 / 60, (s) => {
+            road.drive(1 / 60);
+            hit ||= inside(s.position, road);
+          });
+          expect(hit, `${kind}, ${yaw}, ${JSON.stringify(controls)}`).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('still lands on the roof of a moving vehicle and rides there', () => {
+    for (const kind of ['hatch', 'van', 'bus', 'doubledecker'] as const) {
+      for (const speed of [0, 5, 9, 13]) {
+        for (const behind of [4, 10, 15]) {
+          const road = vehicle(kind, -0.8, 300, 0, speed);
+          const top = GROUND + road.info.height;
+          const r = rig({ at: [0, top + 4, 345 + behind], yaw: 0, vehicles: [road], carrier: road.carrier });
+          const each = () => road.drive(1 / 60);
+          for (let i = 0; i < 1500 && r.sim.position.z - road.pose.z > behind; i++) r.run(1 / 60, { climb: r.sim.position.y < top + 3 ? 0.3 : 0 }, 1 / 60, each);
+          r.run(4.5, { brake: 1 }, 1 / 60, each);
+          const name = `${kind} at ${speed} m/s, ${behind} m behind`;
+          expect(r.sim.mode, name).toBe('riding');
+          r.run(4, {}, 1 / 60, each);
+          expect(r.sim.mode, name).toBe('riding');
+          expect(r.log, name).not.toContain('player:dodge');
+        }
+      }
+    }
+  });
+
+  it('can step up from low flight onto a roof', () => {
+    // The player holds "down" behind a bus and flies lower than its roof: the bird goes over the edge and lands on top.
+    const road = vehicle('bus', 0, 300, 0, 6);
+    const r = rig({ at: [0, GROUND + 2.4, 335], yaw: 0, vehicles: [road], carrier: road.carrier });
+    let hit = false;
+    for (let t = 0; t < 12 && r.sim.mode !== 'riding'; t += 1 / 60) {
+      const near = r.sim.position.z - road.pose.z < 9;
+      r.run(1 / 60, near ? { brake: 1 } : {}, 1 / 60, (s) => {
+        road.drive(1 / 60);
+        hit ||= inside(s.position, road);
+      });
+    }
+    expect(hit).toBe(false);
+    expect(r.sim.mode).toBe('riding');
+  });
+
+  it('leaves the water in front of a boat', () => {
+    const hull = vehicle('bus', 700, 360, 0, 5);
+    hull.pose.y = 0;
+    const ferry = { ...hull, kind: 'ferry', info: { length: 32, width: 9.6, height: 3 } };
+    const r = rig({ at: [702, 0, 300], yaw: 180, boats: [ferry] });
+    expect(r.sim.mode).toBe('floating');
+    let hit = false;
+    r.run(14, {}, 1 / 60, (s) => {
+      ferry.pose.z -= 5 / 60;
+      hit ||= inside(s.position, ferry);
+    });
+    expect(hit).toBe(false);
+    expect(r.log).toContain('player:dodge');
+  });
+});
+

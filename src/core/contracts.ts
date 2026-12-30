@@ -134,6 +134,11 @@ export interface WorldQuery {
 export interface SurfaceProvider {
   /** The highest surface of this provider at or below maxY, or null. */
   surfaceAt(x: number, z: number, maxY: number): SurfaceHit | null;
+  /**
+   * Walls of large moving things: hulls and cabins of boats, buses, lorries and vans. The same rules as
+   * WorldQuery.collide(): moves the position out of the solid, writes the normal and returns true on contact.
+   */
+  collide?(position: Vector3, radius: number, outNormal: Vector3): boolean;
 }
 
 // ---------------------------------------------------------------- player (src/bird)
@@ -205,21 +210,28 @@ export interface LifeApi {
   bustle: number;
   /** 0 to 5: the "Most Wanted Gull" level. */
   wanted: number;
-  /** Moving vehicles near the player, for the engine sounds. The array may be the live list of the traffic. */
+  /** Moving vehicles near the player: for the engine sounds, and the bird gets out of their way. The array may be the live list of the traffic. */
   readonly vehicles?: readonly SoundSource[];
   /** Moving boats near the player: kind "ferry", "bigferry", "hovercraft", "fishing", "patrol", "yacht" or "ship". */
   readonly boats?: readonly SoundSource[];
 }
 
-/** What the sound needs to know about a moving vehicle or boat. The vehicles in src/life fit this as they are. */
+/** What the sound and the bird need to know about a moving vehicle or boat. The vehicles in src/life fit this as they are. */
 export interface SoundSource {
   readonly id: number;
   /** The kinds in src/life/sim/kinds.ts, or a kind of boat. */
   readonly kind: string;
-  readonly pose: { readonly x: number; readonly y: number; readonly z: number };
+  /** The middle of the body on the road or on the water line. The yaw is 0 to the north, clockwise. */
+  readonly pose: { readonly x: number; readonly y: number; readonly z: number; readonly yaw?: number };
   /** Speed, m/s, and acceleration, m/s2. */
   readonly v: number;
   readonly a?: number;
+  /** Size, metres. Without it (and without a yaw) the bird takes no notice of the source. */
+  readonly info?: { readonly length: number; readonly width: number; readonly height?: number; readonly trailer?: { readonly length: number } };
+  /** The middle of the trailer of an articulated lorry. */
+  readonly tail?: { readonly x: number; readonly y: number; readonly z: number; readonly yaw?: number };
+  /** 0 to 1: how far it has faded in. */
+  readonly shown?: number;
 }
 
 // ---------------------------------------------------------------- audio (src/audio)
@@ -238,6 +250,7 @@ export interface AudioApi {
   /**
    * Speaks a random line of the group from a position. The voice can be heard only within a few
    * metres. Returns the text (for the speech bubble), or null when the speaker is out of range.
+   * The voice follows `at` while it speaks: keep the vector up to date when the speaker moves.
    */
   say(group: LineGroup, at: Vector3, voice: number): string | null;
   muted: boolean;

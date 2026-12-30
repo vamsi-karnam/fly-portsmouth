@@ -1,5 +1,5 @@
 import type { Vector3 } from 'three';
-import type { Carrier, SnatchTarget, ViewMode } from './contracts';
+import type { Carrier, SnatchTarget, SoundSource, ViewMode } from './contracts';
 
 /** All messages between systems. Add a message here before you use it. */
 export interface GameEvents {
@@ -9,6 +9,8 @@ export interface GameEvents {
   'game:resume': Record<string, never>;
 
   'player:takeoff': { reason: 'input' | 'shooed' | 'shaken' };
+  /** The bird jumped out of the way of a vehicle or a boat. */
+  'player:dodge': { source: SoundSource };
   'player:perch': { x: number; y: number; z: number; label?: string; carrier?: Carrier };
   'player:view': { view: ViewMode };
   'player:squawk': { at: Vector3 };
