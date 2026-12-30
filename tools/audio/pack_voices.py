@@ -5,13 +5,15 @@ the clip that it needs, so a phone never holds minutes of raw sound in memory, a
 
     public/audio/voices-<pack>.ogg   Opus, 18 kbit/s: close to the original up to 12 kHz
     public/audio/voices-<pack>.mp3   the same clips for browsers that cannot decode Ogg Opus (Safari before 18.4)
-    src/audio/voice-index.json       speakers, lines, clean text, length and byte size of each clip
+    src/audio/voice-index.json       speakers, lines, clean text, length, byte size and loudness of each clip
 
     python tools/audio/pack_voices.py [folder for temporary files]
 """
 import hashlib, json, subprocess, sys, tempfile, wave
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 CLIPS = ROOT / "data/cache/voices/chosen"
@@ -23,6 +25,16 @@ FORMATS = {
     # Raw frames without tags, so that joined clips are a valid MP3 file as well.
     "mp3": ["-c:a", "libmp3lame", "-b:a", "20k", "-abr", "1", "-write_xing", "0", "-id3v2_version", "0", "-map_metadata", "-1"],
 }
+
+
+def loudness(x: np.ndarray, rate: int) -> float:
+    """A-weighted level of the parts with speech, dB against full scale."""
+    f2 = np.fft.rfftfreq(len(x), 1 / rate) ** 2
+    weight = 1.2589 * 12194**2 * f2**2 / ((f2 + 20.6**2) * np.sqrt((f2 + 107.7**2) * (f2 + 737.9**2)) * (f2 + 12194**2))
+    y = np.fft.irfft(np.fft.rfft(x) * weight, len(x))
+    n = rate // 20
+    e = (y[: len(y) // n * n].reshape(-1, n) ** 2).mean(1)
+    return float(10 * np.log10(e[e > e.max() * 0.03].mean()))
 
 
 def main() -> None:
@@ -54,8 +66,10 @@ def main() -> None:
         index["packs"].append({"name": pack, "hash": stamp, "ogg": sum(map(len, data["ogg"])), "mp3": sum(map(len, data["mp3"]))})
         for k, line in enumerate(lines):
             with wave.open(str(CLIPS / f"{line['id']}.wav")) as w:
-                ms = round(1000 * w.getnframes() / w.getframerate())
-            index["lines"].append([line["group"], voices.index(line["voice"]), number, ms, len(data["ogg"][k]), len(data["mp3"][k]), line["text"]])
+                rate, channels = w.getframerate(), w.getnchannels()
+                ms = round(1000 * w.getnframes() / rate)
+                x = np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, channels).mean(1) / 32768
+            index["lines"].append([line["group"], voices.index(line["voice"]), number, ms, len(data["ogg"][k]), len(data["mp3"][k]), round(loudness(x, rate), 1), line["text"]])
     rows = ",\n  ".join(json.dumps(r, ensure_ascii=False) for r in index["lines"])
     text = '{\n "voices": ' + json.dumps(index["voices"]) + ',\n "packs": ' + json.dumps(index["packs"]) + ',\n "lines": [\n  ' + rows + "\n ]\n}\n"
     json.loads(text)

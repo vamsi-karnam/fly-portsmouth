@@ -1,28 +1,32 @@
 /**
- * Sound of the game. The first part is ready: wing beats and wind, all made by code (no download).
- * Effects, city and sea beds and the voices follow. Keep the export names.
+ * Sound of the game. This file is the switch: it opens the sound at the first gesture, follows pause, mute and volume,
+ * and closes it while the page is hidden. The sounds themselves are in engine.ts.
+ * If anything fails here, the game goes on without sound.
  */
-import type { AudioApi, GameContext, GameSystem } from '../core/contracts';
-import { FlightSound, type FlightState } from './flight';
+import type { AudioApi, GameContext, GameSystem, LineGroup, SoundId } from '../core/contracts';
+import { SCREEN_SOUNDS } from './effects';
+import { Engine } from './engine';
 
 const STEP = 0.05;
+/** Seconds of pause before the sound hardware may rest. */
+const REST = 4;
+
+type Position = { readonly x: number; readonly y: number; readonly z: number };
 
 export class Audio implements GameSystem, AudioApi {
   readonly name = 'audio';
   private audio: AudioContext | null = null;
-  private master: GainNode | null = null;
-  private flight: FlightSound | null = null;
+  private engine: Engine | null = null;
   private game: GameContext | null = null;
   private wait = 0;
   private isMuted = false;
   private level = 0.8;
-  private readonly state: FlightState = { airspeed: 0, wind: 0, gust: 0, height: 0, wet: 0, first: false };
+  private restIn: ReturnType<typeof setTimeout> | undefined;
+  private broken = false;
 
   init(ctx: GameContext): void {
     this.game = ctx;
-    ctx.events.on('player:flap', ({ power }) => {
-      if (this.running) this.flight!.flap(power, ctx.player.view === 'first', this.audio!.currentTime);
-    });
+    this.engine = new Engine(ctx);
     ctx.events.on('game:pause', () => this.fade());
     ctx.events.on('game:resume', () => this.unlock());
     document.addEventListener('visibilitychange', () => {
@@ -42,70 +46,90 @@ export class Audio implements GameSystem, AudioApi {
     return this.level;
   }
   set volume(v: number) {
-    this.level = Math.min(1, Math.max(0, v));
+    this.level = Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0));
     this.fade();
   }
 
   private get running(): boolean {
-    return this.audio?.state === 'running' && !this.isMuted;
+    return this.audio?.state === 'running' && !this.isMuted && !this.broken;
   }
 
-  /** Browsers allow sound only after a key, click or touch. Without sound the game continues. */
+  /** Browsers allow sound only after a key, click or touch. */
   unlock(): void {
+    if (this.broken) return;
     try {
       this.audio ??= this.build();
-      if (this.audio.state !== 'running') void this.audio.resume().catch(() => undefined);
+      this.wake();
     } catch (error) {
-      console.warn('No sound:', error);
+      this.stop(error);
     }
     this.fade();
   }
 
+  private stop(error: unknown): void {
+    this.broken = true;
+    console.warn('No sound:', error);
+    void this.audio?.suspend().catch(() => undefined);
+  }
+
+  private wake(): void {
+    if (this.audio && this.audio.state !== 'running' && !document.hidden) void this.audio.resume().catch(() => undefined);
+  }
+
   private build(): AudioContext {
     const audio = new AudioContext({ latencyHint: 'interactive' });
-    this.master = audio.createGain();
-    this.master.gain.value = 0;
-    // Gentle limiter: strong beats in a storm must not distort.
-    const limit = audio.createDynamicsCompressor();
-    limit.threshold.value = -9;
-    limit.knee.value = 8;
-    limit.ratio.value = 8;
-    limit.attack.value = 0.004;
-    limit.release.value = 0.18;
-    this.master.connect(limit).connect(audio.destination);
-    this.flight = new FlightSound(audio, this.master);
-    // A browser that still waits for a gesture gets another chance with the next one.
+    this.engine!.connect(audio);
+    // A browser that still waits for a gesture, or a phone after a call, gets another chance with the next touch.
     const again = () => {
-      if (audio.state === 'suspended' && !document.hidden) void audio.resume().catch(() => undefined);
+      if (!this.game?.paused) this.wake();
     };
     for (const type of ['pointerdown', 'keydown', 'touchend'] as const) addEventListener(type, again, { passive: true });
     return audio;
   }
 
   private fade(): void {
-    if (!this.audio || !this.master) return;
-    const quiet = this.isMuted || (this.game?.paused ?? true);
-    this.master.gain.setTargetAtTime(quiet ? 0 : this.level, this.audio.currentTime, quiet ? 0.08 : 0.25);
+    const mixer = this.engine?.mixer;
+    if (!mixer) return;
+    const paused = this.game?.paused ?? true;
+    mixer.volume(this.isMuted ? 0 : this.level);
+    mixer.run(!paused);
+    clearTimeout(this.restIn);
+    if (paused) this.rest();
+  }
+
+  /** A paused game does not need the sound hardware. */
+  private rest(): void {
+    clearTimeout(this.restIn);
+    this.restIn = setTimeout(() => {
+      if (this.game?.paused) void this.audio?.suspend().catch(() => undefined);
+    }, REST * 1000);
   }
 
   update(dt: number, ctx: GameContext): void {
+    if (ctx.paused) return;
     this.wait -= dt;
-    if (ctx.paused || this.wait > 0 || !this.running) return;
+    if (this.wait > 0) return;
+    // The real time since the last step, but never more than two steps after a slow frame.
+    const step = Math.min(2 * STEP, STEP - this.wait);
     this.wait = STEP;
-    const { player, env } = ctx;
-    const s = this.state;
-    s.airspeed = player.mode === 'perched' || player.mode === 'floating' ? 0 : player.airspeed;
-    s.wind = Math.hypot(env.wind.x, env.wind.z);
-    s.gust = env.gust;
-    // Height over the streets (about 3 m above the sea), not over the perch: the top of the tower is a windy place.
-    s.height = player.position.y - 3;
-    s.wet = Math.min(1, env.rain / 4);
-    s.first = player.view === 'first';
-    this.flight!.set(s, this.audio!.currentTime);
+    if (!this.running) return;
+    try {
+      this.engine!.tick(step);
+    } catch (error) {
+      this.stop(error);
+    }
   }
 
-  play(): void {}
-  say(): string | null {
-    return null;
+  play(id: SoundId, at?: Position, gain = 1): void {
+    if (!this.audio || this.isMuted || this.broken) return;
+    if (SCREEN_SOUNDS.has(id) && this.game?.paused) {
+      this.wake();
+      this.rest();
+    } else if (this.audio.state !== 'running') return;
+    this.engine!.play(id, at, gain);
+  }
+
+  say(group: LineGroup, at: Position, voice: number): string | null {
+    return this.engine?.say(group, at, voice, this.running) ?? null;
   }
 }

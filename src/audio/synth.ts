@@ -2,7 +2,7 @@
 import { Rng } from '../core/rng';
 
 /** State variable filter with a centre that can move at each sample (trapezoidal form, stable at any speed). */
-class MovingFilter {
+export class MovingFilter {
   private a = 0;
   private b = 0;
   low = 0;
