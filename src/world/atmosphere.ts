@@ -241,7 +241,9 @@ export function updateAtmosphere(env: EnvironmentState, realTime: number, viewDi
   a.ambient = mix(3.3, 3.8, murk) + night * 6.2;
   // A town is never black: the haze above it sends lamp light back, and the eye gets used to the dark. Without this
   // floor the ground between two lamps cannot be seen from the air.
-  scratch.setRGB(0.0135, 0.0155, 0.0215).multiplyScalar(night);
+  // The eye opens more when there is no moon, so a park without lamps does not turn black in winter.
+  const moonlight = e < 0 ? clamp01(a.keyIntensity / 0.42) : 0;
+  scratch.setRGB(0.0135, 0.0155, 0.0215).multiplyScalar(night * (2.1 - 0.9 * moonlight));
   // Low cloud over a town throws its light back down, and wet streets need it: they are half as bright as dry ones.
   scratch.r += 0.017 * murk * night;
   scratch.g += 0.0145 * murk * night;

@@ -22,7 +22,7 @@ import { noiseTexture } from './render/noise';
 import { Signals } from './render/signals';
 import { Sky, type Compile } from './render/sky';
 import { Trees } from './render/trees';
-import { warmShadows, warmUp } from './render/warm';
+import { compileApart, warmShadows, warmUp } from './render/warm';
 import { Weather } from './render/weather';
 import { Streamer, type Chunk } from './stream';
 import { setDepth, Water } from './water';
@@ -35,8 +35,6 @@ export type { PeopleLight, SignalHead, VehicleLight } from './render/signals';
 const CELLS = CHUNK_SIZE / TYPE_CELL;
 /** The game starts after this time at the latest, milliseconds. What is not ready then appears later. */
 const LONGEST_START = 4000;
-/** New shaders wait this long at most for the driver, milliseconds. */
-const LONGEST_COMPILE = 20000;
 
 export class World extends CityQuery implements GameSystem {
   readonly name = 'world';
@@ -103,7 +101,7 @@ export class World extends CityQuery implements GameSystem {
 
     // The shadow setting is part of every program, so it must be right before the shaders are compiled.
     this.lights.sun.castShadow = quality.shadows;
-    this.compile = (object) => ctx.renderer.compileAsync(object, ctx.camera, scene);
+    this.compile = (object) => compileApart(ctx.renderer, () => void ctx.renderer.compile(object, ctx.camera, scene));
     const warm = warmUp(ctx, this.streamer.facade, [this.streamer.solid, this.streamer.far, this.streamer.paint], this.mask, this.tide);
     this.warm.push(...warm.keep);
     void warm.facade.then(() => this.streamer.openFacades());
@@ -154,22 +152,15 @@ export class World extends CityQuery implements GameSystem {
       const materials = Array.isArray(material) ? material : [material];
       kinds.set([type, isInstancedMesh, !!instanceColor, o.receiveShadow, ...materials.map((m) => m.id), ...Object.keys(geometry.attributes)].join(), o);
     });
-    const programs = renderer.info.programs!;
-    const before = new Set(programs);
-    for (const o of kinds.values()) {
-      // The renderer reads both settings during the call only, so the frames in between keep their old programs.
-      sun.castShadow = renderer.shadowMap.enabled = true;
-      renderer.compile(o, camera, scene);
-      sun.castShadow = renderer.shadowMap.enabled = false;
-      await pause();
-    }
-    // compileAsync() cannot wait here: it asks for the present program of a material, and that is the old one again.
-    const fresh = programs.filter((p) => !before.has(p)) as unknown as { isReady(): boolean; getUniforms(): unknown }[];
-    for (const end = performance.now() + LONGEST_COMPILE; performance.now() < end && !fresh.every((p) => p.isReady()); ) await new Promise((resolve) => setTimeout(resolve, 50));
-    for (const p of fresh) {
-      p.getUniforms();
-      await pause();
-    }
+    await compileApart(renderer, async () => {
+      for (const o of kinds.values()) {
+        // The renderer reads both settings during the call only, so the frames in between keep their old programs.
+        sun.castShadow = renderer.shadowMap.enabled = true;
+        renderer.compile(o, camera, scene);
+        sun.castShadow = renderer.shadowMap.enabled = false;
+        await pause();
+      }
+    });
     renderer.shadowMap.enabled = true;
     warmShadows(renderer, [this.streamer.solid, this.streamer.facade], this.trees.sample);
     sun.castShadow = true;
