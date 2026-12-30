@@ -17,9 +17,9 @@ the game code does not cover this folder.
 
 Attribution text to show with the data:
 
-> Map data © OpenStreetMap contributors (openstreetmap.org/copyright). Contains Environment Agency information
-> © Environment Agency and/or database right. Contains Department for Transport data. Contains public sector
-> information licensed under the Open Government Licence v3.0.
+> Map data © OpenStreetMap contributors (openstreetmap.org/copyright). © Environment Agency copyright and/or database right 2022. All rights reserved.
+> Contains Department for Transport data. Contains public sector information licensed under the Open Government
+> Licence v3.0.
 
 ## What is measured and what is a guess
 
@@ -57,6 +57,9 @@ Businesses have no names in the data, so that the game shows no real brands.
 
 ## How to build it again
 
+You need Python 3.11 or newer and about 5 GB of disk space. On Linux and macOS, write `.venv/bin/python` instead of
+`.venv/Scripts/python`.
+
 ```
 python -m venv .venv
 .venv/Scripts/python -m pip install -r tools/citydata/requirements.txt
@@ -69,8 +72,8 @@ npx vitest run tests/city.test.ts
 ```
 
 The downloads take about 1.3 GB in `data/raw`, and the survey grids another 3.6 GB in `data/cache`. A build takes
-between 6 and 25 minutes, depending on what else the computer does. The search for missing houses is cached. The build works in `data/cache/city-build` and swaps the finished files into this
-folder. If another program holds a file open, the build says so: run `tools/citydata/publish.py` again.
+between 6 and 25 minutes, depending on what else the computer does. The search for missing houses is cached. The
+build works in `data/cache/city-build` and swaps the finished files into this folder. If another program holds a file open, the build says so: run `tools/citydata/publish.py` again.
 
 To look at the result, draw maps to `test-output/citydata`:
 

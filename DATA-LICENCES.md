@@ -8,8 +8,11 @@ Portsmouth.
 | Source | Used for | Licence |
 |---|---|---|
 | [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors | Outlines of buildings, roads, crossings, signals, bus stops, parks, coast, places, city boundary | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |
-| [Environment Agency LiDAR Composite 2022 and National LiDAR Programme 2020](https://environment.data.gov.uk/survey), © Environment Agency copyright and/or database right | Heights of the ground, roofs and trees, brightness of roofs, outlines of houses that are missing in the map | [OGL v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) |
+| [Environment Agency LiDAR Composite 2022 and National LiDAR Programme 2020](https://environment.data.gov.uk/survey), © Environment Agency copyright and/or database right 2022. All rights reserved. | Heights of the ground, roofs and trees, brightness of roofs, outlines of houses that are missing in the map | [OGL v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) |
 | [Department for Transport, road traffic statistics 2025](https://roadtraffic.dft.gov.uk/) | Number and types of vehicles | [OGL v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) |
+
+The files in `city/` are a database derived from OpenStreetMap and are under the ODbL 1.0, see [city/LICENSE.md](city/LICENSE.md).
+`src/landmarks/footprints.json` contains OpenStreetMap identifiers and is under the ODbL 1.0 too.
 
 ## Live data that the browser asks for
 
@@ -20,8 +23,10 @@ Portsmouth.
 
 This uses Environment Agency flood and river level data from the real-time data API (Beta).
 
-The averaged weather, used when no live value is available, comes from ten years of ERA5 data through Open-Meteo. The game
-contains modified values.
+The averaged weather, used when no live value is available, is calculated from ERA5 hourly data, 2016 to 2025 (Copernicus
+Climate Change Service / ECMWF, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), through the Open-Meteo archive.
+Contains modified Copernicus Climate Change Service information. Neither the European Commission nor ECMWF is responsible
+for any use of it.
 
 ## Software and voices
 
@@ -31,7 +36,8 @@ contains modified values.
 | [Qwen3-TTS VoiceDesign](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign) | The spoken lines. All voices are synthetic and made from a written description. They do not copy a real person. | Apache 2.0 |
 
 Models of the gull, the landmarks, the vehicles and the people, the textures and most sounds are made by the code of this
-game.
+game. Recordings that the game uses are listed in [public/audio/CREDITS.md](public/audio/CREDITS.md). The production build writes the
+full licence texts of the packages to `third-party-licences.md`.
 
 ## Not official
 

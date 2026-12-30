@@ -6,6 +6,8 @@ export default defineConfig({
     target: 'es2022',
     assetsInlineLimit: 0,
     chunkSizeWarningLimit: 900,
+    // The minified code has no licence comments, so the full texts go into a file of their own.
+    license: { fileName: 'third-party-licences.md' },
   },
   worker: { format: 'es' },
   server: {

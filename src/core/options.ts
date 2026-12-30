@@ -22,15 +22,17 @@ export interface GameOptions {
   empty: boolean;
 }
 
-function numbers(text: string | null, count: number): number[] | null {
+/** Numbers from the address bar, kept inside the limits, so that a bad link cannot break the picture. */
+function numbers(text: string | null, limits: readonly (readonly [number, number])[]): number[] | null {
   if (!text) return null;
   const values = text.split(',').map(Number);
-  return values.length === count && values.every(Number.isFinite) ? values : null;
+  return values.length === limits.length && values.every(Number.isFinite) ? values.map((v, i) => Math.min(limits[i]![1], Math.max(limits[i]![0], v))) : null;
 }
 
 export function readOptions(search: string): GameOptions {
   const q = new URLSearchParams(search);
-  const num = (key: string) => (q.has(key) && Number.isFinite(Number(q.get(key))) ? Number(q.get(key)) : null);
+  const num = (key: string, low: number, high: number) => numbers(q.get(key), [[low, high]])?.[0] ?? null;
+  const time = q.get('time') ?? '';
   const pick = <T extends string>(key: string, allowed: readonly T[]) => {
     const value = q.get(key) as T | null;
     return value && allowed.includes(value) ? value : null;
@@ -38,15 +40,15 @@ export function readOptions(search: string): GameOptions {
   return {
     debug: q.get('debug') === '1',
     autostart: q.get('autostart') === '1',
-    at: numbers(q.get('at'), 3) as [number, number, number] | null,
-    yaw: num('yaw'),
+    at: numbers(q.get('at'), [[-20_000, 20_000], [-10, 2000], [-20_000, 20_000]]) as [number, number, number] | null,
+    yaw: num('yaw', -720, 720),
     view: pick('view', ['first', 'third'] as const),
-    time: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(q.get('time') ?? '') ? q.get('time') : null,
+    time: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(time) && Number.isFinite(Date.parse(time)) ? time : null,
     weather: pick('weather', ['clear', 'cloudy', 'overcast', 'fog', 'drizzle', 'rain', 'snow', 'thunder'] as const),
-    wind: numbers(q.get('wind'), 2) as [number, number] | null,
-    tide: num('tide'),
+    wind: numbers(q.get('wind'), [[-40, 40], [-360, 360]]) as [number, number] | null,
+    tide: num('tide', -4, 4),
     quality: pick('quality', ['low', 'medium', 'high'] as const),
-    seed: num('seed') ?? 1,
+    seed: num('seed', -1e9, 1e9) ?? 1,
     empty: q.get('empty') === '1',
   };
 }

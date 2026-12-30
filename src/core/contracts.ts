@@ -75,6 +75,8 @@ export interface EnvironmentState {
   /** Air movement in m/s, world frame (the direction the air moves TO). */
   wind: Vector3;
   gust: number;
+  /** 0 to 1: brightness of a lightning flash now. The sky writes it, the thunder follows it. Not set = no flashes to follow. */
+  flash?: number;
   /** Sea level in metres above Ordnance Datum. */
   tide: number;
   /** m/h, positive when the tide rises. */
@@ -203,6 +205,21 @@ export interface LifeApi {
   bustle: number;
   /** 0 to 5: the "Most Wanted Gull" level. */
   wanted: number;
+  /** Moving vehicles near the player, for the engine sounds. The array may be the live list of the traffic. */
+  readonly vehicles?: readonly SoundSource[];
+  /** Moving boats near the player: kind "ferry", "bigferry", "hovercraft", "fishing", "patrol", "yacht" or "ship". */
+  readonly boats?: readonly SoundSource[];
+}
+
+/** What the sound needs to know about a moving vehicle or boat. The vehicles in src/life fit this as they are. */
+export interface SoundSource {
+  readonly id: number;
+  /** The kinds in src/life/sim/kinds.ts, or a kind of boat. */
+  readonly kind: string;
+  readonly pose: { readonly x: number; readonly y: number; readonly z: number };
+  /** Speed, m/s, and acceleration, m/s2. */
+  readonly v: number;
+  readonly a?: number;
 }
 
 // ---------------------------------------------------------------- audio (src/audio)
@@ -213,7 +230,8 @@ export type LineGroup =
 
 export type SoundId =
   | 'gull-cry' | 'gull-squawk' | 'flap' | 'splat' | 'gulp' | 'splash' | 'horn-car' | 'horn-van' | 'horn-bus'
-  | 'horn-ship' | 'bike-bell' | 'crossing-beep' | 'postcard' | 'challenge-start' | 'challenge-win' | 'thunder' | 'shutter';
+  | 'horn-ship' | 'bike-bell' | 'crossing-beep' | 'postcard' | 'challenge-start' | 'challenge-win' | 'thunder' | 'shutter'
+  | 'gull-mew' | 'gull-alarm' | 'horn-lorry' | 'horn-ferry' | 'bus-doors' | 'crunch' | 'challenge-end' | 'clock-swish' | 'dog-bark';
 
 export interface AudioApi {
   play(id: SoundId, at?: Vector3, gain?: number): void;

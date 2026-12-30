@@ -10,8 +10,7 @@ dist/
 *.tsbuildinfo
 
 # Raw downloaded source data and pipeline caches (only processed tiles are published)
-data/raw/
-data/cache/
+data/
 tools/**/__pycache__/
 .venv*/
 *.pyc

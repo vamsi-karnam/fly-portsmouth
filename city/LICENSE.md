@@ -4,7 +4,7 @@ The files in this folder are a database derived from OpenStreetMap. They are mad
 **Open Database License (ODbL) 1.0**: https://opendatacommons.org/licenses/odbl/1-0/
 
 - © OpenStreetMap contributors, https://www.openstreetmap.org/copyright
-- © Environment Agency copyright and/or database right. All rights reserved. Used under the Open Government Licence v3.0:
+- © Environment Agency copyright and/or database right 2022. All rights reserved. Used under the Open Government Licence v3.0:
   https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
 - Contains public sector information from the Department for Transport, licensed under the Open Government Licence v3.0.
 

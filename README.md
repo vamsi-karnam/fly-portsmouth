@@ -100,8 +100,8 @@ npm run dev        # http://127.0.0.1:5317
 | `npm run preview` | Serve that build at http://127.0.0.1:4317 |
 | `npm test` | Unit tests |
 
-The built city data is in `city/`, so the game runs without the raw data. To build the city again from the open sources, see
-[docs/data-format.md](docs/data-format.md) and `tools/citydata`. The structure of the code is in
+The built city data is in `city/`, so the game runs without the raw data. To build the city again from the open sources, follow
+[city/README.md](city/README.md#how-to-build-it-again). The files are described in [docs/data-format.md](docs/data-format.md). The structure of the code is in
 [docs/architecture.md](docs/architecture.md).
 
 The game is a static site: any web host can serve `dist/`. `netlify.toml` has the settings for Netlify, with a strict
@@ -110,12 +110,13 @@ content security policy.
 ## Privacy
 
 There are no accounts, cookies, adverts or trackers. The browser asks Open-Meteo and the Environment Agency for the live
-values directly, so these two services see your IP address. Scores and settings stay on your device.
+values directly, so these two services see your IP address. The web host receives it too, like every website. Scores and settings stay on your device.
 
 ## Licences
 
-- **Code:** [GPL-3.0](LICENSE) or later.
-- **City data in `city/`:** [Open Database License 1.0](city/LICENSE.md). © OpenStreetMap contributors.
+- **Code:** [GPL-3.0](LICENSE) or later. Copyright (C) 2026 Vamsi Karnam.
+- **City data in `city/`:** [Open Database License 1.0](city/LICENSE.md). © OpenStreetMap contributors. The same licence covers
+  `src/landmarks/footprints.json`, which contains OpenStreetMap identifiers.
 - **All sources, credits and the voices:** [DATA-LICENCES.md](DATA-LICENCES.md).
 
 Made by Vamsi Karnam, 2026. Ideas, corrections and local knowledge are welcome: open an

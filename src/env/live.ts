@@ -71,14 +71,14 @@ export async function fetchLive(previous: LiveData | null): Promise<LiveData> {
   const [weather, tide] = await Promise.allSettled([getJson(WEATHER_URL), getJson(TIDE_URL)]);
   const data: LiveData = previous ? { ...previous } : { fetched: 0, now: null, hours: [], tide: null };
   if (weather.status === 'fulfilled') {
-    const body = weather.value as { current?: Record<string, unknown>; hourly?: Series };
-    if (body.current) data.now = toHour(finite(body.current.time, Date.now() / 1000) * 1000, (name) => body.current![name]);
-    const times = body.hourly?.time;
-    if (Array.isArray(times)) data.hours = times.map((t, i) => toHour(finite(t, 0) * 1000, (name) => body.hourly![name]?.[i]));
+    const body = weather.value as { current?: Record<string, unknown>; hourly?: Series } | null;
+    if (body?.current) data.now = toHour(finite(body.current.time, Date.now() / 1000) * 1000, (name) => body.current![name]);
+    const times = body?.hourly?.time;
+    if (Array.isArray(times)) data.hours = times.map((t, i) => toHour(finite(t, 0) * 1000, (name) => body!.hourly![name]?.[i]));
     data.fetched = Date.now();
   }
   if (tide.status === 'fulfilled') {
-    const item = (tide.value as { items?: { dateTime?: string; value?: number }[] }).items?.[0];
+    const item = (tide.value as { items?: { dateTime?: string; value?: number }[] } | null)?.items?.[0];
     const t = Date.parse(item?.dateTime ?? '');
     if (Number.isFinite(t) && typeof item?.value === 'number' && Math.abs(item.value) < 5) data.tide = { t, level: item.value };
   }
