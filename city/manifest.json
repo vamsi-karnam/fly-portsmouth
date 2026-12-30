@@ -1,148 +1,228 @@
 {
- "version": 1,
+ "version": 2,
  "built": "2026-12-30",
+ "counts": {
+  "openstreetmap": 29443,
+  "lidar": 45727,
+  "wings": 29158,
+  "parts": 829,
+  "outside": 9615
+ },
  "regions": [
   {
    "i": -3,
+   "j": -4,
+   "buildings": 245,
+   "bytes": 4188
+  },
+  {
+   "i": -3,
    "j": -3,
-   "buildings": 3,
-   "bytes": 400
+   "buildings": 320,
+   "bytes": 4955
+  },
+  {
+   "i": -3,
+   "j": -2,
+   "buildings": 573,
+   "bytes": 8361
+  },
+  {
+   "i": -3,
+   "j": -1,
+   "buildings": 304,
+   "bytes": 4871
+  },
+  {
+   "i": -2,
+   "j": -4,
+   "buildings": 373,
+   "bytes": 5316
   },
   {
    "i": -2,
    "j": -3,
-   "buildings": 2,
-   "bytes": 330
+   "buildings": 985,
+   "bytes": 12208
+  },
+  {
+   "i": -2,
+   "j": -2,
+   "buildings": 351,
+   "bytes": 5467
+  },
+  {
+   "i": -2,
+   "j": -1,
+   "buildings": 1296,
+   "bytes": 18147
+  },
+  {
+   "i": -2,
+   "j": 0,
+   "buildings": 451,
+   "bytes": 6782
+  },
+  {
+   "i": -2,
+   "j": 1,
+   "buildings": 1,
+   "bytes": 306
   },
   {
    "i": -1,
    "j": -4,
-   "buildings": 1245,
-   "bytes": 9645
+   "buildings": 1848,
+   "bytes": 17628
   },
   {
    "i": -1,
    "j": -3,
-   "buildings": 581,
-   "bytes": 5887
+   "buildings": 2065,
+   "bytes": 24350
   },
   {
    "i": -1,
    "j": -1,
-   "buildings": 228,
-   "bytes": 3742
+   "buildings": 826,
+   "bytes": 11799
   },
   {
    "i": -1,
    "j": 0,
-   "buildings": 110,
-   "bytes": 2038
+   "buildings": 843,
+   "bytes": 12140
+  },
+  {
+   "i": -1,
+   "j": 1,
+   "buildings": 25,
+   "bytes": 732
   },
   {
    "i": 0,
    "j": -4,
-   "buildings": 2957,
-   "bytes": 21037
+   "buildings": 2975,
+   "bytes": 24355
   },
   {
    "i": 0,
    "j": -3,
-   "buildings": 2145,
-   "bytes": 22152
+   "buildings": 2143,
+   "bytes": 27670
   },
   {
    "i": 0,
    "j": -2,
    "buildings": 7459,
-   "bytes": 38322
+   "bytes": 41922
   },
   {
    "i": 0,
    "j": -1,
    "buildings": 5605,
-   "bytes": 59084
+   "bytes": 68064
   },
   {
    "i": 0,
    "j": 0,
-   "buildings": 8342,
-   "bytes": 87713
+   "buildings": 8341,
+   "bytes": 96912
   },
   {
    "i": 0,
    "j": 1,
-   "buildings": 2,
-   "bytes": 426
+   "buildings": 3,
+   "bytes": 435
   },
   {
    "i": 1,
    "j": -4,
-   "buildings": 1619,
-   "bytes": 14430
+   "buildings": 1775,
+   "bytes": 21162
   },
   {
    "i": 1,
    "j": -3,
    "buildings": 9406,
-   "bytes": 65802
+   "bytes": 76211
   },
   {
    "i": 1,
    "j": -2,
    "buildings": 12286,
-   "bytes": 80386
+   "bytes": 86881
   },
   {
    "i": 1,
    "j": -1,
    "buildings": 22048,
-   "bytes": 84207
+   "bytes": 92158
   },
   {
    "i": 1,
    "j": 0,
-   "buildings": 21948,
-   "bytes": 77976
+   "buildings": 21937,
+   "bytes": 83617
   },
   {
    "i": 1,
    "j": 2,
-   "buildings": 1,
-   "bytes": 354
+   "buildings": 2,
+   "bytes": 465
   },
   {
    "i": 2,
    "j": -4,
-   "buildings": 852,
-   "bytes": 9240
+   "buildings": 1819,
+   "bytes": 23765
   },
   {
    "i": 2,
    "j": -3,
-   "buildings": 4627,
-   "bytes": 37430
+   "buildings": 4683,
+   "bytes": 43792
   },
   {
    "i": 2,
    "j": -2,
    "buildings": 650,
-   "bytes": 10938
+   "bytes": 14061
   },
   {
    "i": 2,
    "j": -1,
-   "buildings": 948,
-   "bytes": 11132
+   "buildings": 950,
+   "bytes": 14189
   },
   {
    "i": 2,
    "j": 0,
-   "buildings": 2108,
-   "bytes": 15816
+   "buildings": 2113,
+   "bytes": 17958
+  },
+  {
+   "i": 3,
+   "j": -4,
+   "buildings": 46,
+   "bytes": 1027
+  },
+  {
+   "i": 3,
+   "j": -3,
+   "buildings": 24,
+   "bytes": 676
+  },
+  {
+   "i": 3,
+   "j": 0,
+   "buildings": 1,
+   "bytes": 301
   }
  ],
  "attribution": [
-  "Map data (c) OpenStreetMap contributors, available under the Open Database License",
-  "Heights (c) Environment Agency copyright and/or database right 2022. All rights reserved. Open Government Licence v3.0"
+  "Map data © OpenStreetMap contributors, available under the Open Database License (ODbL) 1.0",
+  "Heights: © Environment Agency copyright and/or database right 2022. All rights reserved. Open Government Licence v3.0",
+  "Traffic counts: Department for Transport, road traffic statistics 2025. Open Government Licence v3.0"
  ]
 }

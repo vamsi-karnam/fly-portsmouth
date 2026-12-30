@@ -21,8 +21,8 @@ from shapely.strtree import STRtree
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data" / "raw"
 CACHE = ROOT / "data" / "cache"
-# FP_CITY_OUT lets a trial build write somewhere else, so it does not disturb a running game.
-OUT = Path(os.environ.get("FP_CITY_OUT", ROOT / "city"))
+# The build writes here. publish.py then moves the finished files to /city.
+BUILD = Path(os.environ.get("FP_CITY_OUT", CACHE / "city-build"))
 ORIGIN_E, ORIGIN_N = 463000.0, 100000.0
 
 _to_grid = Transformer.from_crs(4326, 27700, always_xy=True, only_best=False)

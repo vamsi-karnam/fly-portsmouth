@@ -8,6 +8,7 @@ shores and is deep right up to quay walls.
 from __future__ import annotations
 
 import numpy as np
+import shapely
 from scipy import ndimage
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
@@ -26,6 +27,10 @@ SURVEY_WATER = -1.6
 
 # Closed or tidal docks that the coast line does not follow.
 DOCK_NAMES = ("Basin", "Lock", "North Camber", "South Camber")
+
+# Streets that must stay whole where they run along the shore.
+STREETS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "service", "living_street", "pedestrian",
+           "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"}
 
 
 def soft_floor(h: np.ndarray) -> np.ndarray:
@@ -46,7 +51,11 @@ def dock_area():
             shape = area_of(e)
             if shape is not None:
                 docks.append(shape.buffer(1.0))
-    return unary_union(docks)
+    basins = unary_union(docks)
+    # A lock is mapped as a canal, up to its gates. It must reach the open water, or a thin plate of land closes its mouth.
+    canals = [area_of(e) for e in osm("areas") if e.get("tags", {}).get("water") in ("canal", "lock")]
+    mouths = sea_area().buffer(9)
+    return unary_union([basins, *(c.buffer(1.0).union(c.buffer(9).intersection(mouths)) for c in canals if c is not None and c.distance(basins) < 3)])
 
 
 def tagged(*pairs: tuple[str, set[str]]) -> list[Polygon]:
@@ -74,6 +83,7 @@ class Terrain:
         bed = self._bed(sea)
         self.h = np.where(self.tidal, bed, self.h)
         self._lakes()
+        self._banks(dtm)
         s = FINE[2] // WORK
         self.fine_tidal = self.tidal[::s, ::s]
         self.columns, self.fine = fpb.pack_grid("h", self._outside(self.h[::s, ::s]), DRY_LAND)
@@ -161,13 +171,41 @@ class Terrain:
         solent = np.clip((gz - 1200) / 1500, 0, 1)
         deep = 8.0 + 5.0 * solent
         bed = SURVEY_WATER - 0.2 - deep * (1 - np.exp(-distance / 85.0))
-        bed = np.where((wall < 25) & (distance > 7) | self.docks, np.minimum(bed, -5.5), bed)
+        bed = np.where((wall < 25) & (distance > 12) | self.docks, np.minimum(bed, -5.5), bed)
         bed = np.where(wet, bed, np.where(np.isnan(sea), -2.0, sea))
         smooth = ndimage.gaussian_filter(np.where(self.tidal, bed, 0), 1.5) / np.maximum(
             ndimage.gaussian_filter(self.tidal.astype(np.float32), 1.5), 1e-3)
         smooth = np.where(wall < 25, np.minimum(smooth, bed), smooth)
         self.wet = wet
         return np.where(wet, np.minimum(smooth, SURVEY_WATER), bed)
+
+    def _banks(self, dtm: Lidar) -> None:
+        """Where a street runs along the shore, the slope to the sea starts behind it.
+
+        The shore crosses the cells of the grid, so without this the sea cuts notches into the street.
+        """
+        x0, z0, step, nx, nz = FINE
+        s = step // WORK
+        bank = np.full((nz, nx), -np.inf)
+        for e in osm("highways"):
+            t = e.get("tags", {})
+            if t.get("highway") not in STREETS or t.get("bridge", "no") != "no" or t.get("tunnel", "no") != "no":
+                continue
+            line = LineString(way_xy(e))
+            at = np.arange(0, line.length + 3, 3.0)
+            points = lambda d: shapely.get_coordinates(shapely.line_interpolate_point(line, d))  # noqa: B023, E731
+            p, ahead = points(at), points(at + 1) - points(np.maximum(at - 1, 0))
+            side = np.stack([ahead[:, 1], -ahead[:, 0]], 1) / np.maximum(np.hypot(*ahead.T), 1e-6)[:, None]
+            level = np.nan_to_num(dtm.at(*p.T), nan=-9)
+            for offset in (-5, 0, 5):
+                i, j = ((p + side * offset - (x0, z0)) // step).astype(int).T
+                # Lower streets are slipways and hards. The tide covers them in reality too.
+                use = (level > 2.0) & (i >= 0) & (j >= 0) & (i < nx - 1) & (j < nz - 1)
+                for di, dj in ((0, 0), (1, 0), (0, 1), (1, 1)):
+                    np.maximum.at(bank, (j[use] + dj, i[use] + di), soft_floor(level[use]))
+        raised = self.tidal[::s, ::s] & ~self.docks[::s, ::s] & np.isfinite(bank)
+        self.h[::s, ::s] = np.where(raised, np.maximum(self.h[::s, ::s], bank), self.h[::s, ::s])
+        print(f"banks: {raised.sum()} grid points beside streets raised")
 
     def _lakes(self) -> None:
         """Lakes and moats lie a little below their banks. The game paints them at terrain height."""

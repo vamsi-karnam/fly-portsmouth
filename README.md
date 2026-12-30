@@ -79,8 +79,10 @@ you will find out about.
 | Sun, moon, sunrise and sunset | Calculated for Portsmouth |
 | How many vehicles of each type | Department for Transport counts for 2025 |
 
-Some things are estimates. Thousands of terraced houses have no outline in the open maps, so their outlines come from the
-laser survey. Windows, doors, colours and the backs of buildings are a best guess from the type and age of a building. Traffic
+The city has about 75,000 buildings, 26,000 trees and 881 km of streets, in less than 2 MB of data.
+
+Some things are estimates. About 45,000 houses, mostly in the long terraces, have no outline in the open map, so their
+outlines come from the laser survey. Windows, doors, colours and the backs of buildings are a best guess from the type and age of a building. Traffic
 light times are invented. Please do not use the game for navigation.
 
 ## Run it on your computer

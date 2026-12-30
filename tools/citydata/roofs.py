@@ -147,6 +147,12 @@ class Roofs:
         g = self.s.ground[rs, cs]
         return float(np.nanmedian(g)) if np.isfinite(g).any() else None
 
+    def top(self, b: Building) -> dict:
+        """The highest real part of a landmark, for example the tower of a cathedral."""
+        h = self.samples(b)[1]
+        high = float(np.percentile(h, 99.6)) if len(h) else 8.0
+        return dict(roof="flat", eaves=max(high, 2.5), rise=0.0, ridge=main_axis(b.shape), back=False)
+
     # ------------------------------------------------------------ fit
 
     def fit(self, b: Building, prefer_ridge: float | None = None) -> dict | None:

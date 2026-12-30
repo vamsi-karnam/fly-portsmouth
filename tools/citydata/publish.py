@@ -10,6 +10,7 @@ Usage:
 from __future__ import annotations
 
 import hashlib
+import json
 import sys
 from pathlib import Path
 
@@ -25,7 +26,9 @@ def digest(path: Path) -> str:
 
 def publish(build: Path = BUILD, target: Path = TARGET) -> None:
     # The manifest goes last: it lists regions that must exist by then.
-    files = [*sorted(build.glob("*.fpb")), build / "manifest.json"]
+    regions = json.loads((build / "manifest.json").read_text("utf-8"))["regions"]
+    names = ["terrain.fpb", "roads.fpb", "ground.fpb", "places.fpb", *(f"region_{r['i']}_{r['j']}.fpb" for r in regions), "manifest.json"]
+    files = [build / name for name in names]
     target.mkdir(exist_ok=True)
     changed, refused = 0, []
     for file in files:

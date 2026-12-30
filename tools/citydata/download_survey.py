@@ -29,7 +29,7 @@ BASE = "https://environment.data.gov.uk/tiles/collections/survey"
 
 # 5 km British National Grid tiles that touch the Portsmouth council boundary.
 CITY_TILES = ["SU6000", "SZ6095", "SU6500", "SZ6595", "SU6005", "SU6505"]
-# Tiles to the west: harbour, Gosport and Portchester, used only for the hazy outline.
+# Tiles to the west: harbour, Gosport and Portchester, for the terrain and the simple buildings outside the boundary.
 WEST_TILES = ["SU5500", "SU5505"]
 
 PRODUCTS = {

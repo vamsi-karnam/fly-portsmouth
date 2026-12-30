@@ -8,8 +8,8 @@ Portsmouth.
 | Source | Used for | Licence |
 |---|---|---|
 | [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors | Outlines of buildings, roads, crossings, signals, bus stops, parks, coast, places, city boundary | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |
-| [Environment Agency LiDAR Composite](https://environment.data.gov.uk/survey), © Environment Agency copyright and/or database right | Heights of the ground, roofs and trees, brightness of roofs, outlines of houses that are missing in the map | [OGL v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) |
-| [Department for Transport, road traffic statistics](https://roadtraffic.dft.gov.uk/) | Number and types of vehicles | [OGL v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) |
+| [Environment Agency LiDAR Composite 2022 and National LiDAR Programme 2020](https://environment.data.gov.uk/survey), © Environment Agency copyright and/or database right | Heights of the ground, roofs and trees, brightness of roofs, outlines of houses that are missing in the map | [OGL v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) |
+| [Department for Transport, road traffic statistics 2025](https://roadtraffic.dft.gov.uk/) | Number and types of vehicles | [OGL v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) |
 
 ## Live data that the browser asks for
 

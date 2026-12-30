@@ -66,6 +66,8 @@ export const PLACE = {
 export interface Manifest {
   version: number;
   built: string;
+  /** Where the buildings come from: outlines from the map, outlines from LiDAR, rear wings, tall parts, buildings outside the city. */
+  counts?: { openstreetmap: number; lidar: number; wings: number; parts: number; outside: number };
   regions: { i: number; j: number; buildings: number; bytes: number }[];
   attribution: string[];
 }
@@ -284,10 +286,11 @@ export function decodeGround(source: Container): GroundData {
   };
 }
 
-export function decodePlaces(c: Container<{ names: string[] }>): PlaceData {
+export function decodePlaces(source: Container<{ names: string[] }>): PlaceData {
+  const c = source as unknown as Container<never>;
   return {
-    count: c.col('type').length, type: c.col('type'), x: scaled(c.col('x'), 0.1), z: scaled(c.col('z'), 0.1),
-    yaw: scaled(c.col('yaw'), (Math.PI * 2) / 256), name: c.col('name'), names: c.meta.names,
+    count: c.col('type').length, type: c.col('type'), x: scaled(joinSteps(c, 'x'), 0.1), z: scaled(joinSteps(c, 'z'), 0.1),
+    yaw: scaled(c.col('yaw'), (Math.PI * 2) / 256), name: Uint16Array.from(joinBytes(c, 'name')), names: source.meta.names,
   };
 }
 

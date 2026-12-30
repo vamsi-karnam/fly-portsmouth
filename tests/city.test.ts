@@ -110,20 +110,23 @@ describe('buildings', () => {
   });
 
   it('stays inside the frame, with real sizes and codes', () => {
-    let bad = 0;
+    const bad: string[] = [];
     each((r, b) => {
       const s = r.rings.start[b]!, e = r.rings.start[b + 1]!;
-      for (let k = s; k < e; k++) {
-        const x = r.rings.xs[k]!, z = r.rings.zs[k]!;
-        if (x < -6400 || x > 7900 || z < -8200 || z > 5200) bad++;
-      }
-      if (e - s < 3 || !(r.eaves[b]! >= 1.5 && r.eaves[b]! < 110) || !(r.rise[b]! >= 0 && r.rise[b]! < 26)) bad++;
-      if (!(r.ridge[b]! >= 0 && r.ridge[b]! < Math.PI + 1e-6) || r.base[b]! < -3 || r.base[b]! > 135) bad++;
-      if (r.wall[b]! > 15 || r.roofColour[b]! > 9 || r.roof[b]! > 6 || r.type[b]! > 26) bad++;
-      if (r.roof[b] === ROOF.flat && r.rise[b]! > 0) bad++;
-      if (Math.abs(r.rings.xs[s]! - (r.i + 0.5) * REGION_SIZE) > REGION_SIZE || Math.abs(r.rings.zs[s]! - (r.j + 0.5) * REGION_SIZE) > REGION_SIZE) bad++;
+      const x = r.rings.xs.subarray(s, e), z = r.rings.zs.subarray(s, e);
+      const fault = (what: string) => bad.push(`${what}: type ${r.type[b]} flags ${r.flags[b]} at ${x[0]}, ${z[0]} base ${r.base[b]} eaves ${r.eaves[b]} rise ${r.rise[b]}`);
+      if (e - s < 3) fault('ring');
+      // The fine terrain, and one sea fort south of it.
+      if (Math.min(...x) < -5200 || Math.max(...x) > 6400 || Math.min(...z) < -7600 || Math.max(...z) > 5600) fault('frame');
+      if (Math.abs(x[0]! - (r.i + 0.5) * REGION_SIZE) > REGION_SIZE || Math.abs(z[0]! - (r.j + 0.5) * REGION_SIZE) > REGION_SIZE) fault('region');
+      // Only the Spinnaker Tower, a landmark, is higher than 100 m.
+      if (!(r.eaves[b]! >= 1.5 && r.eaves[b]! < (r.flags[b]! & BUILDING_FLAG.landmark ? 172 : 100))) fault('eaves');
+      if (!(r.rise[b]! >= 0 && r.rise[b]! < 26) || (r.roof[b] === ROOF.flat && r.rise[b]! > 0)) fault('rise');
+      if (!(r.ridge[b]! >= 0 && r.ridge[b]! < Math.PI + 1e-6)) fault('ridge');
+      if (!(r.base[b]! >= 0 && r.base[b]! < 135)) fault('base');
+      if (r.wall[b]! > 15 || r.roofColour[b]! > 9 || r.roof[b]! > 6 || r.type[b]! > 26) fault('code');
     });
-    expect(bad).toBe(0);
+    expect(bad).toEqual([]);
   });
 
   it('has counter-clockwise rings when seen from above', () => {
@@ -151,15 +154,15 @@ describe('buildings', () => {
   });
 
   it.each([
-    ['tall residential tower at Gunwharf Quays', 281, 74, 85, 105],
+    ['tallest residential tower at Gunwharf Quays', 281, 74, 90, 105],
     ['Admiralty Tower, Queen Street', 216, -415, 58, 68],
     ['Stanhope House', 1126, -346, 54, 62],
     ['Leamington House', 1052, 165, 48, 56],
     ['Handsworth House', 1580, 39, 42, 50],
     ['Rose Tower, Southsea', 1658, 1693, 31, 40],
     ['Brunel House, The Hard', 167, -139, 38, 45],
-    ['Guildhall', 960, -60, 20, 70],
-    ['cathedral of St Thomas', 246, 673, 12, 42],
+    ['Guildhall, tower', 1018, -174, 40, 70],
+    ['cathedral of St Thomas, tower', 228, 622, 24, 42],
   ])('%s has its real height', (_, x, z, low, high) => {
     const top = tallest(x, z);
     expect(top).toBeGreaterThan(low);
@@ -328,8 +331,9 @@ describe('ground, coast and terrain', () => {
         const dx = xs[k + 1]! - xs[k]!, dz = zs[k + 1]! - zs[k]!, l = Math.hypot(dx, dz);
         const x = (xs[k]! + xs[k + 1]!) / 2, z = (zs[k]! + zs[k + 1]!) / 2;
         if (l < 20 || x < -4800 || x > 6000 || z < -7200 || z > 3000) continue;
-        // Left of the direction, seen from above, is (dz, -dx).
-        const inland = heightAt(x + (dz / l) * 25, z - (dx / l) * 25), sea = heightAt(x - (dz / l) * 25, z + (dx / l) * 25);
+        // Left of the direction, seen from above, is (dz, -dx). One terrain cell is far enough: a longer probe
+        // jumps over moles and creek islands into the water behind them.
+        const inland = heightAt(x + (dz / l) * 10, z - (dx / l) * 10), sea = heightAt(x - (dz / l) * 10, z + (dx / l) * 10);
         if (inland > sea) left++; else right++;
       }
     }

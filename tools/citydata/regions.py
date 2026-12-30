@@ -9,7 +9,6 @@ from collections import defaultdict
 import numpy as np
 from shapely.geometry import Point, Polygon
 from shapely.geometry.polygon import orient
-from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
 import classify
@@ -17,10 +16,11 @@ import footprints as fp
 import fpb
 import maprows
 from codes import BUILDING, BUILDING_FLAG, ROOF
-from common import CACHE, OUT, ROOT, Lidar, boundary
+from common import BUILD, CACHE, ROOT, Lidar, boundary
 from footprints import Building, Row
 from fpb import morton
-from roofs import Extent, Roofs, main_axis, robust_line
+from places import is_hut_row
+from roofs import Roofs, main_axis, robust_line
 from terrain import Terrain
 
 REGION = 2000
@@ -49,7 +49,7 @@ class City:
         self.intensity = Lidar("intensity").grid
         self.landmarks = landmark_ids()
         zone = boundary().buffer(5)
-        mapped = [b for b in fp.from_map() if zone.contains(b.shape.centroid) or b.ident in self.landmarks]
+        mapped = [b for b in fp.from_map() if (zone.contains(b.shape.centroid) or b.ident in self.landmarks) and not is_hut_row(b.tags)]
         # A landmark keeps its own outline. Rows and new outlines stay away from it.
         self.buildings, self.rows = self._outlines(mapped, surface, terrain)
         self.ctx = classify.Context()
@@ -100,6 +100,10 @@ class City:
             if b.ident not in self.landmarks:
                 parts += self.roofs.levels(b)
         for b in self.buildings + parts:
+            if b.ident in self.landmarks:
+                # The game draws a model instead. The entry only tells how high the top is.
+                b.fit |= self.roofs.top(b)
+                continue
             b.fit |= self.roofs.fit(b) or {}
             if "low" in b.fit and not b.fit.get("part"):
                 b.fit |= dict(roof="flat", eaves=b.fit["low"], rise=0.0)
@@ -318,7 +322,11 @@ class City:
         if water:
             return 3.6, 0.0
         ground = self.terrain.at(ring[:, 0], ring[:, 1])
-        ground = ground[ground > min(middle, 2.6) - 3.0] if middle > 1.5 else ground
+        if middle < 1.5:
+            # At a dock or a quay the ground falls into the water. The building stands on the quay.
+            dry = ground[ground > 2.4]
+            return (float(dry.min()) if len(dry) else 3.2), 0.0
+        ground = ground[ground > min(middle, 2.6) - 0.6]
         base = float(min(ground.min(), middle)) if len(ground) else middle
         return base, middle - base
 
@@ -335,10 +343,16 @@ class City:
             cells[(int(c.x // REGION), int(c.y // REGION))]["outline"].append(shape)
         for key in trees or {}:
             cells[key]  # a square with trees only still needs a file
+        rows = [(1 if r.fit["single"] else r.count, bool(r.tags)) for r in self.rows]
+        self.counts = dict(
+            openstreetmap=sum(b.source == "osm" and not b.fit.get("part") for b in self.buildings) + sum(n for n, mapped in rows if mapped),
+            lidar=sum(b.source != "osm" for b in self.buildings) + sum(n for n, mapped in rows if not mapped),
+            wings=sum(0 if r.fit["single"] else sum(w > 0 for w in r.wings) for r in self.rows),
+            parts=sum(b.source == "osm" and bool(b.fit.get("part")) for b in self.buildings))
         manifest = []
         for (i, j), cell in sorted(cells.items()):
-            sections = self._encode(cell) | encode_trees((trees or {}).get((i, j)), i, j)
-            size = fpb.write(OUT / f"region_{i}_{j}.fpb", "region", dict(i=i, j=j), sections)
+            sections = self._encode(cell) | encode_trees((trees or {}).get((i, j)))
+            size = fpb.write(BUILD / f"region_{i}_{j}.fpb", "region", dict(i=i, j=j), sections)
             houses = sum(1 if r.fit["single"] else r.count for r in cell["rows"])
             wings = sum(0 if r.fit["single"] else sum(w > 0 for w in r.wings) for r in cell["rows"])
             manifest.append(dict(i=i, j=j, buildings=len(cell["buildings"]) + len(cell["outline"]) + houses + wings, bytes=size))
@@ -357,12 +371,14 @@ class City:
                                    ridge=relative_ridge(ring, fit["ridge"]), type=BUILDING[fit["kind"]], wall=fit["wall"],
                                    roofColour=fit["roofColour"], flags=flags).items():
                 col[key].append(value)
-        for shape, height in cell["outline"]:
+        for shape, height in sorted(cell["outline"], key=lambda o: morton(o[0].centroid.x, o[0].centroid.y)):
             ring = np.array(orient(shape, -1).exterior.coords)[:-1]
+            look = outline_look(shape, height)
             base, above = self.base_of(ring, False)
             col["ring"].append(ring)
-            for key, value in dict(base=base, eaves=height + above, rise=0.0, roof=0, ridge=0, type=BUILDING["outline"], wall=0,
-                                   roofColour=2, flags=BUILDING_FLAG["outline"]).items():
+            for key, value in dict(base=base, eaves=max(look["eaves"] + above, 1.8), rise=look["rise"], roof=ROOF[look["roof"]],
+                                   ridge=relative_ridge(ring, look["ridge"]), type=BUILDING["outline"], wall=look["wall"],
+                                   roofColour=look["roofColour"], flags=BUILDING_FLAG["outline"]).items():
                 col[key].append(value)
         dm = lambda name, top: np.clip(np.round(np.array(col[name], float) * 10), 0 if top else -32768, top or 32767).astype(np.int64)  # noqa: E731
         out = fpb.pack_rings(col["ring"])
@@ -379,7 +395,10 @@ class City:
             fit, single = r.fit, r.fit["single"]
             count = 1 if single else r.count
             corners = np.array([p for k in range(r.count + 1) for p in (r.origin + r.along * k / r.count, r.origin + r.along * k / r.count + r.inward * r.depth)])
-            ground = self.terrain.at(corners[:, 0], corners[:, 1]).reshape(-1, 2).min(1)
+            ground = self.terrain.at(corners[:, 0], corners[:, 1])
+            # A row at a marina or a quay stands on the quay, not in the water behind it.
+            dry = ground > 2.4
+            ground = np.where(dry, ground, np.median(ground[dry]) if dry.any() else 3.2).reshape(-1, 2).min(1)
             t = np.linspace(0, 1, len(ground))
             slope = np.polyfit(t, ground, 1)[0] if len(t) > 2 else ground[-1] - ground[0]
             start = float((ground - slope * t).min())
@@ -411,6 +430,23 @@ def _stamp(path: str) -> str:
     return hashlib.sha1(open(path, "rb").read()).hexdigest()[:12]
 
 
+def outline_look(shape: Polygon, height: float) -> dict:
+    """Roof and colours of a building outside the city, from its size only."""
+    short, long = fp.sides(shape)
+    key = (round(shape.centroid.x), round(shape.centroid.y))
+    # The whole street has one colour, so a view over Gosport is not a mosaic.
+    street = (round(shape.centroid.x / 90), round(shape.centroid.y / 90))
+    house = short < 13 and height < 11 and shape.area < 1200
+    if not house:
+        wall = classify.pick([(classify.PANEL, 2), (classify.METAL, 2), (classify.BUFF, 2), (classify.RED, 2), (classify.CONCRETE, 1)], key)
+        colour = classify.pick([(classify.FELT, 2), (classify.MEMBRANE, 2), (classify.METAL_ROOF, 2), (classify.GRAVEL, 1)], key)
+        return dict(eaves=height, rise=0.0, roof="flat", ridge=0.0, wall=wall, roofColour=colour)
+    rise = min(0.32 * short, 0.42 * height)
+    wall = classify.pick([(classify.RED, 5), (classify.ORANGE, 2), (classify.BUFF, 2), (classify.CREAM, 1), (classify.WHITE, 1)], street)
+    colour = classify.pick([(classify.BROWN_TILE, 3), (classify.CLAY, 3), (classify.OLD_SLATE, 2), (classify.LIGHT_RED, 1)], street, "roof")
+    return dict(eaves=height - 0.55 * rise, rise=rise, roof="gabled", ridge=main_axis(shape), wall=wall, roofColour=colour)
+
+
 def snap_ring(ring: np.ndarray, kind: str) -> np.ndarray:
     """Remove points that nobody can see. Sheds and garages become simple boxes."""
     tolerance = {"shed": 0.6, "garage": 0.6, "canopy": 0.5}.get(kind, 0.3)
@@ -434,8 +470,8 @@ def relative_ridge(ring: np.ndarray, ridge: float) -> int:
     return int(round(((ridge - front) % np.pi) * 256 / np.pi)) % 256
 
 
-def encode_trees(trees: np.ndarray | None, i: int, j: int) -> dict[str, np.ndarray]:
-    """Trees: columns x, z, height, kind. Stored relative to the corner of the square, sorted in rows of 64 m."""
+def encode_trees(trees: np.ndarray | None) -> dict[str, np.ndarray]:
+    """Trees: columns x, z, height, kind."""
     if trees is None or not len(trees):
         return fpb.split("tx", [], 3) | fpb.split("tz", [], 3) | dict(th=np.zeros(0, np.uint8), tk=np.zeros(0, np.uint8))
     trees = trees[np.argsort([morton(x, z) for x, z in trees[:, :2]])]
@@ -444,5 +480,3 @@ def encode_trees(trees: np.ndarray | None, i: int, j: int) -> dict[str, np.ndarr
     return fpb.split("tx", np.diff(q[:, 0], prepend=0), 3) | fpb.split("tz", np.diff(q[:, 1], prepend=0), 3) | dict(
         th=np.clip(np.round(trees[:, 2] * 5), 0, 255).astype(np.uint8), tk=trees[:, 3].astype(np.uint8))
 
-
-__all__ = ["City", "Extent", "unary_union"]
