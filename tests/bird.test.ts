@@ -13,7 +13,7 @@ import { EventBus, type GameEvents } from '../src/core/events';
 import { SPAWN } from '../src/core/geo';
 
 interface Box {
-  x0: number; x1: number; z0: number; z1: number; top: number; kind?: SurfaceHit['kind'];
+  x0: number; x1: number; z0: number; z1: number; top: number; kind?: SurfaceHit['kind']; wall?: number;
 }
 
 const GROUND = 3;
@@ -32,10 +32,12 @@ class TestWorld implements WorldQuery {
     const h = this.hit;
     h.y = this.isWater(x) ? 0 : GROUND;
     h.kind = this.isWater(x) ? 'water' : 'ground';
+    h.wall = 0;
     for (const b of this.boxes) {
       if (x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && b.top <= maxY && b.top > h.y) {
         h.y = b.top;
         h.kind = b.kind ?? 'roof';
+        h.wall = b.wall;
       }
     }
     return h;
@@ -912,14 +914,22 @@ describe('camera beside walls', () => {
     const { eye, gull } = picture([], GROUND, 1.2);
     expect(Math.atan2(gull.x - eye.x, eye.z - gull.z)).toBeCloseTo(1.7, 1);
   });
+  it('does not look down from above on a small high place without a wall, such as the top of the Spinnaker Tower', () => {
+    for (const r of [0.4, 0.8, 1.5]) {
+      const p = picture([{ x0: -r, x1: r, z0: -r, z1: r, top: 170 }], 170);
+      expect(p.down).toBeLessThan(0.4);
+      expect(p.distance).toBeGreaterThan(1.5);
+    }
+  });
   // A flat roof has a wall of up to 0.8 m along its edge that is drawn only.
   it.each([0.6, 0.9, 1.2, 1.6])('looks over the wall of a flat roof %s m behind the gull', (edge) => {
-    const roof: Box = { x0: -20, x1: 20, z0: -20, z1: edge, top: 20 };
+    const roof: Box = { x0: -20, x1: 20, z0: -20, z1: edge, top: 20, wall: 0.8 };
     const { eye, gull, distance, y } = picture([roof], 20);
     expect(distance).toBeGreaterThan(0.4);
     expect(Math.abs(y)).toBeLessThan(0.8);
     if (eye.z < edge - 0.25) return;
-    const s = (edge - gull.z) / (eye.z - gull.z);
+    // The inner side of the wall is 0.2 m before the edge.
+    const s = (edge - 0.2 - gull.z) / (eye.z - gull.z);
     expect(gull.y + (eye.y - gull.y) * s).toBeGreaterThan(20.8);
   });
 });

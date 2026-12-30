@@ -6,7 +6,7 @@ import { BUILDING, BUILDING_FLAG, CHUNK_SIZE, ROOF } from '../../core/city';
 import { ROOF_COLOURS, WALL_COLOURS } from '../../core/palette';
 import { hash2 } from '../../core/rng';
 import { findFront, topAt, type Building, type RegionIndex, type StreetIndex } from './city-index';
-import { divideFacade, finishOf, FINISH, hasBalcony, houseWindow, isHouse, roofStyle, STYLE, styleOf, WALL } from './facade';
+import { divideFacade, edgeWall, finishOf, FINISH, hasBalcony, houseWindow, isHouse, roofStyle, STYLE, styleOf, WALL } from './facade';
 import { FacadeBuffer, type FacadeMesh } from './facade-buffer';
 import { insideRing, offsetRing, triangulate, type Ring } from './polygon';
 import { creaseShares, leanOf, roofHeight, roofParts, roofPlanes, type Plane, type RoofPart } from './roofs';
@@ -43,7 +43,7 @@ function building(out: FacadeBuffer, b: Building, index: RegionIndex, streets: S
   const tone = toneOf(b);
   const house = isHouse(b.type, b.flags);
   const pitched = b.roof !== ROOF.flat;
-  const parapet = pitched || simple ? 0 : b.area < 45 ? 0.12 : b.eaves > 7 ? 0.8 : 0.45;
+  const parapet = edgeWall(b);
   const bottom = b.base - 1.4;
   const eaves = b.base + b.eaves;
   const hidden: boolean[] = [];

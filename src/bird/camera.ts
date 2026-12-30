@@ -14,7 +14,10 @@ const TRIES = [
   [0, 0], [0, 0.38], [0.7, 0], [-0.7, 0], [0.7, 0.38], [-0.7, 0.38], [1.1, 0], [-1.1, 0], [1.1, 0.38], [-1.1, 0.38], [0, 0.8], [0, 1.2],
 ] as const;
 const PROBE = 0.24;
-/** Flat roofs have a low wall along their edge. It is drawn only, so the camera leaves room for it by itself. */
+/**
+ * Many flat roofs have a low wall along their edge. It is drawn only, so the camera leaves room for it by itself: the line
+ * of view passes this far above the roof where the roof ends, metres.
+ */
 const LEDGE = 1.15;
 /** A place where the floor falls by more than this in one step is the edge of a roof, metres. */
 const DROP = 1.5;
@@ -39,7 +42,7 @@ export class BirdCamera {
   private readonly eyePitch = new Float64Array(2);
   private readonly eyeRoll = new Float64Array(2);
   private free = 3;
-  /** Height of the roof under a bird that sits on it or flies just above it. */
+  /** Height of the roof under a bird that sits on it or flies just above it, if the roof has a wall along its edge. */
   private roof = NaN;
   private baseFov = 62;
   private lastFov = -1;
@@ -136,7 +139,8 @@ export class BirdCamera {
     this.pivot.copy(sim.position);
     this.pivot.y += lerp(0.2, 0.12, show);
     const under = world.surface(sim.position.x, sim.position.z, sim.position.y + 0.3);
-    this.roof = under.kind === 'roof' && this.pivot.y - under.y < LEDGE ? under.y : NaN;
+    // The wall is drawn only and stops nobody, so the search below does not find it by itself.
+    this.roof = under.wall && this.pivot.y - under.y < LEDGE ? under.y : NaN;
     const wanted = this.distance[0]!;
     let lift = 0;
     let free = 0;

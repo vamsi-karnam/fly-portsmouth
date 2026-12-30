@@ -109,6 +109,8 @@ export interface SurfaceHit {
   carrier?: Carrier;
   /** Human-readable name when the surface is a known landmark or building. */
   label?: string;
+  /** Height of the low wall along the edge of a flat roof. It is drawn only and stops nobody. */
+  wall?: number;
 }
 
 export interface WorldQuery {

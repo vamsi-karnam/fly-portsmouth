@@ -26,6 +26,12 @@ const FLOOR_HEIGHT: Partial<Record<number, number>> = {
 export const isHouse = (type: number, flags = 0): boolean =>
   !(flags & BUILDING_FLAG.shopfront) && (type === BUILDING.terrace || type === BUILDING.semi || type === BUILDING.detached);
 
+/** Height of the low wall along the edge of a flat roof. */
+export function edgeWall(b: { roof: number; type: number; flags: number; eaves: number; area: number }): number {
+  if (b.roof !== ROOF.flat || b.flags & BUILDING_FLAG.outline || b.type === BUILDING.outline || b.type === BUILDING.canopy) return 0;
+  return b.area < 45 ? 0.12 : b.eaves > 7 ? 0.8 : 0.45;
+}
+
 export function styleOf(type: number, flags: number, eaves: number, area: number): number {
   if (flags & BUILDING_FLAG.shopfront) return STYLE.shop;
   switch (type) {

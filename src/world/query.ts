@@ -2,8 +2,9 @@
 import { Vector3 } from 'three';
 import { BUILDING_FLAG, GROUND, REGION_SIZE, ROOF, type CityStore, type RegionData } from '../core/city';
 import type { SurfaceHit, SurfaceKind, WorldQuery } from '../core/contracts';
+import { edgeWall } from './build/facade';
 import { bilinear as smoothAt, inGrid, triangleHeight, type HeightGrid } from './build/heights';
-import { insideRing as insideFlat, ringOf } from './build/polygon';
+import { insideRing as insideFlat, ringOf, signedArea } from './build/polygon';
 import { LAMP_STRIDE, type LampList } from './build/prepare';
 import type { Grid } from './build/raster';
 import { leanOf, roofHeight, roofParts, type RoofPart } from './build/roofs';
@@ -16,6 +17,8 @@ interface Footprint {
   index: number;
   /** The same roof pieces that the near mesh shows. Made at the first query. */
   parts: RoofPart[] | null;
+  /** Height of the wall along the edge of the roof, once it is known. */
+  wall?: number;
 }
 
 /** The land as it is drawn: level behind the quay walls, with a deep sea bed in front of them. */
@@ -86,6 +89,7 @@ export class CityQuery implements WorldQuery {
   ready = false;
   private readonly cells = new Map<number, Footprint[]>();
   private readonly solids = new Map<number, Solid[]>();
+  private readonly edges = new Map<Solid, number>();
   private readonly decks = new Map<number, DeckPart[]>();
   private readonly lakes: Lake[] = [];
   private readonly lamps = new Map<number, Lamp[]>();
@@ -324,6 +328,21 @@ export class CityQuery implements WorldQuery {
     return c < 0 || r < 0 || c >= grid.w || r >= grid.h ? GROUND.sea : values[r * grid.w + c]!;
   }
 
+  /** The models of the landmarks do not tell their walls. Large roofs mostly have one, small high places never. */
+  private landmarkEdge(s: Solid): number {
+    let wall = this.edges.get(s);
+    if (wall === undefined) this.edges.set(s, (wall = Math.abs(signedArea(ringOf(s.xs, s.zs, 0, s.xs.length))) > 60 ? 0.8 : 0));
+    return wall;
+  }
+
+  private edgeOf(f: Footprint): number {
+    const { region: r, index: i } = f;
+    const { start, xs, zs } = r.rings;
+    return (f.wall ??= edgeWall({
+      roof: r.roof[i]!, type: r.type[i]!, flags: r.flags[i]!, eaves: r.eaves[i]!, area: Math.abs(signedArea(ringOf(xs, zs, start[i]!, start[i + 1]!))),
+    }));
+  }
+
   /** Roof height above a point inside a footprint. It follows the drawn roof. */
   private roofHeight(f: Footprint, x: number, z: number): number {
     const { region, index } = f;
@@ -343,6 +362,7 @@ export class CityQuery implements WorldQuery {
     const hit = this.hit;
     const ground = this.groundHeight(x, z);
     hit.label = undefined;
+    hit.wall = 0;
     const water = this.waterLevel(x, z);
     if (water > ground) {
       hit.y = water;
@@ -364,6 +384,7 @@ export class CityQuery implements WorldQuery {
       if (y <= maxY && y > hit.y) {
         hit.y = y;
         hit.kind = 'roof';
+        hit.wall = this.edgeOf(f);
       }
     }
     for (const s of this.solids.get(key) ?? []) {
@@ -371,6 +392,7 @@ export class CityQuery implements WorldQuery {
         hit.y = s.top;
         hit.kind = s.kind ?? 'roof';
         hit.label = s.label;
+        hit.wall = hit.kind === 'roof' ? this.landmarkEdge(s) : 0;
       }
     }
     const lamps = this.lamps.get(key);
@@ -381,6 +403,7 @@ export class CityQuery implements WorldQuery {
           hit.y = s.y;
           hit.kind = 'prop';
           hit.label = undefined;
+          hit.wall = 0;
         }
       }
     }

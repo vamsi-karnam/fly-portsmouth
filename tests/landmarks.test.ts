@@ -162,11 +162,12 @@ describe('footprints', () => {
     const world = new CityQuery(flat as unknown as CityStore);
     const one = (flags: number, x: number) => world.addRegion({
       count: 1, rings: { start: [0, 4], xs: [x - 9, x + 9, x + 9, x - 9], zs: [509, 509, 491, 491] },
-      base: [1], eaves: [170], rise: [0], roof: [0], ridge: [0], flags: [flags],
+      base: [1], eaves: [170], rise: [0], roof: [0], ridge: [0], type: [0], flags: [flags],
     } as unknown as RegionData);
     one(0, 500);
     one(BUILDING_FLAG.landmark, 600);
-    expect(world.surface(500, 500).y).toBe(171);
+    expect(world.surface(500, 500)).toMatchObject({ y: 171, wall: 0.8 });
+    expect(world.surface(700, 500).wall).toBe(0);
     expect(world.surface(600, 500).y, 'src/world/query.ts, addRegion: skip buildings with BUILDING_FLAG.landmark').toBe(0);
   });
 
