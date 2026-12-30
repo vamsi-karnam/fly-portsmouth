@@ -3,6 +3,7 @@
 GROUND = dict(
     sea=0, urban=1, grass=2, pitch=3, garden=4, shingle=5, sand=6, mud=7, lake=8, asphalt=9, paved=10,
     yard=11, wood=12, cemetery=13, allotment=14, rail=15, playground=16, dock=17, saltmarsh=18, promenade=19,
+    pier=20, pontoon=21,
 )
 ROAD = dict(
     motorway=0, trunk=1, primary=2, secondary=3, tertiary=4, residential=5, service=6, livingStreet=7,
@@ -19,7 +20,7 @@ BUILDING = dict(
     military=19, shed=20, canopy=21, carPark=22, stadium=23, pier=24, fort=25, outline=26,
 )
 ROOF = dict(flat=0, gabled=1, hipped=2, pyramid=3, lean=4, dome=5, mansard=6)
-BUILDING_FLAG = dict(landmark=1, shopfront=2, outline=4, bay=8)
+BUILDING_FLAG = dict(landmark=1, shopfront=2, outline=4, bay=8, wing=16, leanFlip=32, estimated=64)
 PLACE = dict(
     busStop=1, busShelter=2, bench=3, bin=4, postBox=5, phoneBox=6, streetLamp=7, signalPost=8,
     fastFood=10, cafe=11, restaurant=12, pub=13, iceCream=14, shop=15,

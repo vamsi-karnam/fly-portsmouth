@@ -1,0 +1,406 @@
+/**
+ * All trees. Close to the eye they are models with leaf cards, further away flat pictures of the same models that
+ * turn to the camera. The pictures are taken once at the start. Both kinds follow the seasons and the wind.
+ */
+import {
+  Color, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshDepthMaterial,
+  MeshLambertMaterial, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, WebGLRenderTarget, type BufferGeometry, type Texture, type WebGLRenderer,
+} from 'three';
+import type { GameContext } from '../../core/contracts';
+import { shared } from '../atmosphere';
+import { TREE_STRIDE, type TreeList } from '../build/trees';
+import { broadleaf, conifer, leafPicture, palm } from './tree-shapes';
+
+/** Models: two street trees, a tall park tree, a shrub, a conifer, a palm. */
+const MODELS = 6;
+const PICTURE = 256;
+/** Between these distances the model gives way to the picture. */
+const NEAR = 95;
+const BLEND = 25;
+const MAX_NEAR = 260;
+const f1 = (v: number) => v.toFixed(1);
+
+const LEAF_GLSL = /* glsl */ `
+uniform float uSeason;
+uniform float uAutumn;
+uniform float uSnow;
+varying float vTone;
+/** Colour of bark, leaves, twigs, needles or palm leaves. r = random number of the leaf card. */
+vec3 leafColour( float grey, float cell, float r ) {
+  if ( cell < - 0.5 ) return vec3( 0.13, 0.105, 0.08 ) * ( 0.7 + 0.6 * vTone );
+  if ( cell > 0.5 && cell < 1.5 ) return vec3( 0.15, 0.12, 0.095 ) * ( 0.5 + grey );
+  vec3 c = mix( vec3( 0.075, 0.125, 0.028 ), vec3( 0.15, 0.2, 0.05 ), vTone );
+  if ( cell > 1.5 ) c = cell > 2.5 ? vec3( 0.12, 0.17, 0.055 ) : vec3( 0.045, 0.085, 0.04 );
+  vec3 fall = mix( vec3( 0.36, 0.2, 0.035 ), vec3( 0.32, 0.09, 0.03 ), fract( vTone * 7.0 + r * 0.6 ) );
+  if ( cell < 0.5 ) c = mix( c, fall, smoothstep( r * 0.6, r * 0.6 + 0.4, uAutumn ) );
+  return c * ( 0.35 + 1.05 * grey );
+}
+/** Screen pattern for the change between model and picture. */
+float leafDither() { return fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) ); }
+`;
+
+const TURN = /* glsl */ `
+  float wC = cos( aMore.x ), wS = sin( aMore.x );
+  mat3 wRot = mat3( wC, 0.0, wS, 0.0, 1.0, 0.0, - wS, 0.0, wC );
+`;
+const MODEL_HEAD = 'attribute vec4 aTree; attribute vec2 aMore; attribute vec3 aLeaf; varying vec3 vLeaf; varying float vTone; varying vec2 vCard; varying float vRange; uniform vec3 uWind; uniform float uTime;';
+const MODEL_PLACE = /* glsl */ `
+  vec3 transformed;
+  {
+    ${TURN}
+    float breeze = length( uWind.xz );
+    vec2 way = uWind.xz / ( breeze + 0.01 );
+    float beat = sin( uTime * ( 1.1 + breeze * 0.06 ) + aTree.x * 0.13 + aTree.z * 0.17 );
+    vec3 p = wRot * ( position * aTree.w );
+    p.xz += way * aLeaf.z * breeze * 0.012 * ( 0.7 + 0.5 * beat ) * ( 0.3 + aTree.w * 0.09 );
+    if ( aLeaf.x > - 0.5 ) p += 0.035 * min( breeze * 0.14, 1.6 ) * sin( uTime * vec3( 5.1, 6.3, 4.4 ) + position.yzx * 31.0 + aLeaf.y * 6.3 + aTree.x );
+    transformed = p + aTree.xyz;
+    vLeaf = aLeaf; vTone = aMore.y; vCard = uv; vRange = distance( aTree.xyz, cameraPosition );
+  }`;
+/** A leaf card turns into a card with bare twigs when its time in autumn has come. */
+const FALL = 'if ( cell > - 0.5 && cell < 0.5 && vLeaf.y < uSeason * 1.02 ) { cell = 1.0; card.x += 0.25; }';
+
+interface Slot {
+  mesh: Mesh<InstancedBufferGeometry, MeshLambertMaterial>;
+  tree: InstancedBufferAttribute;
+  more: InstancedBufferAttribute;
+  count: number;
+}
+
+const instanced = (count: number, size: number) => new InstancedBufferAttribute(new Float32Array(count * size), size).setUsage(DynamicDrawUsage) as InstancedBufferAttribute;
+
+function upload(a: InstancedBufferAttribute, count: number): void {
+  a.clearUpdateRanges();
+  a.addUpdateRange(0, Math.max(1, count) * a.itemSize);
+  a.needsUpdate = true;
+}
+
+export class Trees {
+  readonly group = new Group();
+  private readonly lists: TreeList[] = [];
+  private readonly slots: Slot[] = [];
+  private readonly shapes: BufferGeometry[];
+  private readonly leaves: Texture;
+  private readonly uAutumn = { value: 0 };
+  /** Distance where the last trees are drawn. */
+  private readonly uReach = { value: 2000 };
+  private readonly uStrength = { value: 0.4 };
+  private readonly farTree = instanced(9000, 4);
+  /** Model number and tone. */
+  private readonly farMore = instanced(9000, 2);
+  private readonly far: Mesh<InstancedBufferGeometry>;
+  private readonly shade: Mesh<InstancedBufferGeometry>;
+  private readonly bins = new Uint32Array(256);
+  private lastX = Infinity;
+  private lastY = Infinity;
+  private lastZ = Infinity;
+  private limit = 0;
+
+  constructor(renderer: WebGLRenderer) {
+    this.group.name = 'trees';
+    this.leaves = leafPicture();
+    this.shapes = [broadleaf(5, 0.22, 0.36, 74), broadleaf(12, 0.3, 0.3, 66), broadleaf(31, 0.16, 0.42, 88), broadleaf(8, 0.04, 0.5, 40), conifer(3), palm(9)];
+    for (let m = 0; m < MODELS; m++) this.slots.push(this.model(m));
+    this.far = this.pictures(this.photograph(renderer));
+    this.shade = this.shadows();
+    this.group.add(...this.slots.map((s) => s.mesh), this.far, this.shade);
+  }
+
+  private model(m: number): Slot {
+    const g = new InstancedBufferGeometry();
+    const shape = this.shapes[m]!;
+    for (const [name, a] of Object.entries(shape.attributes)) g.setAttribute(name, a);
+    g.setIndex(shape.index);
+    const tree = instanced(MAX_NEAR, 4), more = instanced(MAX_NEAR, 2);
+    g.setAttribute('aTree', tree);
+    g.setAttribute('aMore', more);
+    g.instanceCount = 0;
+    const uniforms = { ...shared, tLeaf: { value: this.leaves }, uAutumn: this.uAutumn };
+
+    const material = new MeshLambertMaterial({ side: DoubleSide });
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${MODEL_HEAD}`)
+        .replace('#include <beginnormal_vertex>', `vec3 objectNormal;\n{ ${TURN} objectNormal = normalize( wRot * normal ); }`)
+        .replace('#include <begin_vertex>', MODEL_PLACE);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\n${LEAF_GLSL}\nvarying vec3 vLeaf; varying vec2 vCard; varying float vRange; uniform sampler2D tLeaf; uniform vec3 uKeyDir; uniform vec3 uKeyColour;`)
+        .replace('#include <color_fragment>', /* glsl */ `
+          float cell = vLeaf.x;
+          vec2 card = vCard;
+          ${FALL}
+          vec4 leaf = texture2D( tLeaf, card );
+          if ( cell > - 0.5 ) {
+            // Small pictures lose their thin parts, so the limit falls with the distance.
+            vec2 size = fwidth( card * vec2( 1024.0, 256.0 ) );
+            float thin = cell > 0.5 && cell < 1.5 ? 0.52 : 0.32;
+            if ( leaf.a * ( 1.0 + thin * max( 0.0, log2( max( size.x, size.y ) ) ) ) < 0.42 ) discard;
+          }
+          if ( leafDither() < ( vRange - ${f1(NEAR)} ) / ${f1(BLEND)} ) discard;
+          diffuseColor.rgb = leafColour( leaf.r, cell, vLeaf.y );
+          if ( uSnow > 0.0 ) diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.8, 0.84, 0.9 ), uSnow * smoothstep( 0.35, 0.8, leaf.r ) * 0.75 );`)
+        // The card is lit by the shape of the crown on both sides, so its normal must not flip.
+        .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;')
+        .replace('#include <emissivemap_fragment>', /* glsl */ `
+          // Sun light that shines through the leaves.
+          if ( cell > - 0.5 && cell < 0.5 ) totalEmissiveRadiance += diffuseColor.rgb * uKeyColour * 0.1 * pow( clamp( dot( normalize( - vViewPosition ), ( viewMatrix * vec4( uKeyDir, 0.0 ) ).xyz ), 0.0, 1.0 ), 3.0 );`);
+    };
+    material.customProgramCacheKey = () => 'fp-tree';
+
+    const depth = new MeshDepthMaterial({ side: DoubleSide });
+    depth.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${MODEL_HEAD}`).replace('#include <begin_vertex>', MODEL_PLACE);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec2 vCard; varying vec3 vLeaf; uniform sampler2D tLeaf; uniform float uSeason;')
+        .replace('#include <map_fragment>', `float cell = vLeaf.x; vec2 card = vCard; ${FALL} if ( cell > - 0.5 && texture2D( tLeaf, card ).a < 0.3 ) discard;`);
+    };
+    depth.customProgramCacheKey = () => 'fp-tree-depth';
+
+    const mesh = new Mesh(g, material);
+    mesh.customDepthMaterial = depth;
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 2;
+    mesh.name = `tree model ${m}`;
+    return { mesh, tree, more, count: 0 };
+  }
+
+  /**
+   * Takes a picture of each model with leaves (lower row) and bare (upper row). Red = brightness, green = part of the
+   * tree, blue = random number of the card.
+   */
+  private photograph(renderer: WebGLRenderer): Texture {
+    const target = new WebGLRenderTarget(PICTURE * MODELS, PICTURE * 2, { generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter });
+    target.texture.anisotropy = 2;
+    const material = new ShaderMaterial({
+      side: DoubleSide, toneMapped: false, fog: false,
+      uniforms: { tLeaf: { value: this.leaves }, uSeason: { value: 0 } },
+      vertexShader: 'attribute vec3 aLeaf; varying vec3 vLeaf; varying vec2 vCard; varying vec3 vN; void main() { vLeaf = aLeaf; vCard = uv; vN = normal; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
+      fragmentShader: /* glsl */ `
+        varying vec3 vLeaf; varying vec2 vCard; varying vec3 vN; uniform sampler2D tLeaf; uniform float uSeason;
+        void main() {
+          float cell = vLeaf.x; vec2 card = vCard;
+          ${FALL}
+          vec4 t = texture2D( tLeaf, card );
+          if ( cell > - 0.5 && t.a < 0.35 ) discard;
+          // The brightness holds the soft shape of the crown, so the flat picture looks round.
+          float round = 0.62 + 0.3 * vN.y + 0.18 * vN.x;
+          gl_FragColor = vec4( clamp( ( cell < - 0.5 ? 0.6 : t.r ) * round, 0.0, 1.0 ), ( cell + 1.0 ) / 4.0, vLeaf.y, 1.0 );
+        }`,
+    });
+    const scene = new Scene();
+    const camera = new OrthographicCamera(-0.52, 0.52, 1.02, -0.02, -2, 2);
+    const mesh = new Mesh(this.shapes[0], material);
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    const colour = renderer.getClearColor(new Color()).clone();
+    const alpha = renderer.getClearAlpha();
+    const { autoClear } = renderer;
+    const { autoUpdate } = renderer.shadowMap;
+    renderer.setClearColor(0x000000, 0);
+    renderer.autoClear = false;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.setRenderTarget(target);
+    renderer.clear();
+    target.scissorTest = true;
+    for (let row = 0; row < 2; row++) {
+      material.uniforms.uSeason!.value = row;
+      for (let m = 0; m < MODELS; m++) {
+        mesh.geometry = this.shapes[m]!;
+        target.viewport.set(m * PICTURE, row * PICTURE, PICTURE, PICTURE);
+        target.scissor.copy(target.viewport);
+        renderer.setRenderTarget(target);
+        renderer.render(scene, camera);
+      }
+    }
+    renderer.setRenderTarget(null);
+    renderer.setClearColor(colour, alpha);
+    renderer.autoClear = autoClear;
+    renderer.shadowMap.autoUpdate = autoUpdate;
+    material.dispose();
+    return target.texture;
+  }
+
+  private pictures(album: Texture): Mesh<InstancedBufferGeometry> {
+    const quad = new PlaneGeometry(1.04, 1.04).translate(0, 0.5, 0);
+    const g = new InstancedBufferGeometry();
+    // The shader makes its own normals, but without this attribute Three.js would switch to flat shading.
+    for (const name of ['position', 'uv', 'normal']) g.setAttribute(name, quad.attributes[name]!);
+    g.setIndex(quad.index);
+    g.setAttribute('aTree', this.farTree);
+    g.setAttribute('aMore', this.farMore);
+    g.instanceCount = 0;
+    const material = new MeshLambertMaterial({ side: DoubleSide });
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, shared, { tTrees: { value: album }, uAutumn: this.uAutumn, uReach: this.uReach });
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec4 aTree; attribute vec2 aMore; varying float vTone; varying vec3 vCard; varying float vRange; uniform float uReach;')
+        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal;')
+        .replace('#include <defaultnormal_vertex>', '')
+        .replace('#include <normal_vertex>', '')
+        .replace('#include <begin_vertex>', /* glsl */ `
+          vec3 transformed;
+          {
+            vec2 way = cameraPosition.xz - aTree.xz;
+            float range = length( way );
+            way /= range + 1e-3;
+            vRange = distance( aTree.xyz, cameraPosition );
+            vec3 right = vec3( way.y, 0.0, - way.x );
+            // Seen from above the card leans back, so trees never become thin lines.
+            float steep = clamp( ( cameraPosition.y - aTree.y ) / ( range + 1.0 ), 0.0, 1.6 );
+            vec3 up = normalize( vec3( - way.x * steep * 0.6, 1.0, - way.y * steep * 0.6 ) );
+            float size = aTree.w * ( 1.0 - smoothstep( uReach * 0.86, uReach, range ) );
+            transformed = aTree.xyz + ( right * position.x + up * position.y ) * size;
+            objectNormal = normalize( right * position.x * 1.1 + up * ( position.y - 0.35 ) + vec3( way.x, 0.25, way.y ) * 0.5 );
+            vTone = aMore.y; vCard = vec3( uv, aMore.x );
+          }`)
+        .replace('#include <project_vertex>', '#include <project_vertex>\n vec3 transformedNormal = normalize( ( viewMatrix * vec4( objectNormal, 0.0 ) ).xyz );\n vNormal = transformedNormal;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\n${LEAF_GLSL}\nvarying vec3 vCard; varying float vRange; uniform sampler2D tTrees;`)
+        .replace('#include <color_fragment>', /* glsl */ `
+          vec2 at = vec2( ( vCard.z + clamp( vCard.x, 0.01, 0.99 ) ) / ${f1(MODELS)}, clamp( vCard.y, 0.01, 0.99 ) * 0.5 );
+          vec4 t = texture2D( tTrees, at );
+          vec4 bare = texture2D( tTrees, at + vec2( 0.0, 0.5 ) );
+          // Leaves fall one card after the other, as on the models. Conifers and palms stay green.
+          bool fallen = vCard.z < 3.5 && t.b < uSeason * 1.02 * max( t.a, 0.01 );
+          if ( fallen || t.a < 0.05 ) t = bare;
+          float a = t.a * ( 1.0 + clamp( vRange / 500.0, 0.0, 1.4 ) * ( fallen ? 1.1 : 0.4 ) );
+          if ( a < 0.4 || leafDither() > ( vRange - ${f1(NEAR)} ) / ${f1(BLEND)} ) discard;
+          t.rgb /= max( t.a, 0.01 );
+          float cell = floor( t.g * 4.0 + 0.5 ) - 1.0;
+          if ( fallen && cell > - 0.5 ) cell = 1.0;
+          diffuseColor.rgb = leafColour( t.r * 1.25, cell, t.b );
+          if ( uSnow > 0.0 ) diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.8, 0.84, 0.9 ), uSnow * 0.55 * smoothstep( 0.3, 0.7, t.r ) );`)
+        .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;');
+    };
+    material.customProgramCacheKey = () => 'fp-tree-far';
+    const mesh = new Mesh(g, material);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 66;
+    mesh.name = 'tree pictures';
+    return mesh;
+  }
+
+  /** Soft shade on the ground, stretched away from the sun. It holds the far trees on the ground. */
+  private shadows(): Mesh<InstancedBufferGeometry> {
+    const flat = new PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
+    const g = new InstancedBufferGeometry();
+    g.setAttribute('position', flat.attributes.position!);
+    g.setIndex(flat.index);
+    g.setAttribute('aTree', this.farTree);
+    g.setAttribute('aMore', this.farMore);
+    g.instanceCount = 0;
+    const material = new ShaderMaterial({
+      transparent: true, depthWrite: false, toneMapped: false,
+      uniforms: { uKeyDir: shared.uKeyDir, uReach: this.uReach, uSeason: shared.uSeason, uStrength: this.uStrength },
+      vertexShader: /* glsl */ `
+        attribute vec4 aTree; varying vec2 vP; varying float vA; uniform vec3 uKeyDir; uniform float uReach; uniform float uSeason; uniform float uStrength;
+        void main() {
+          float range = distance( aTree.xyz, cameraPosition );
+          float flatLength = length( uKeyDir.xz );
+          vec2 sun = uKeyDir.xz / max( flatLength, 1e-3 );
+          float reach = clamp( flatLength / max( uKeyDir.y, 0.12 ), 0.0, 3.0 );
+          vec2 p = position.xz * aTree.w * 0.34;
+          p += sun * dot( p, sun ) * reach * 0.55 - sun * reach * aTree.w * 0.4;
+          vP = position.xz;
+          vA = uStrength * smoothstep( ${f1(NEAR)}, ${f1(NEAR + BLEND * 2)}, range ) * ( 1.0 - smoothstep( uReach * 0.7, uReach * 0.95, range ) ) * mix( 1.0, 0.45, uSeason );
+          vec4 view = viewMatrix * vec4( aTree.x + p.x, aTree.y + 0.3, aTree.z + p.y, 1.0 );
+          // A little nearer to the eye, so the slope of the ground does not cut the shade.
+          view.xyz *= 1.0 - min( 0.9 / range, 0.02 );
+          gl_Position = projectionMatrix * view;
+        }`,
+      fragmentShader: 'varying vec2 vP; varying float vA; void main() { float a = vA * ( 1.0 - smoothstep( 0.45, 1.0, length( vP ) ) ); if ( a < 0.004 ) discard; gl_FragColor = vec4( 0.03, 0.04, 0.07, a ); }',
+    });
+    const mesh = new Mesh(g, material);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = -19;
+    mesh.name = 'tree shade';
+    return mesh;
+  }
+
+  add(list: TreeList): void {
+    this.lists.push(list);
+    this.lastX = Infinity;
+  }
+
+  /** autumn: 0 green, 1 all leaves coloured. sun: 0 to 1, strength of the direct light. */
+  update(ctx: GameContext, autumn: number, sun: number): void {
+    this.uAutumn.value = autumn;
+    this.uStrength.value = 0.1 + 0.36 * sun;
+    const { x, y, z } = ctx.camera.position;
+    if (this.limit === ctx.quality.maxTrees && Math.abs(x - this.lastX) + Math.abs(y - this.lastY) + Math.abs(z - this.lastZ) < 5) return;
+    this.lastX = x;
+    this.lastY = y;
+    this.lastZ = z;
+    this.limit = ctx.quality.maxTrees;
+    this.pick(x, y, z);
+  }
+
+  /** Sorts the trees into models and pictures. The furthest distance follows from the allowed number of trees. */
+  private pick(x: number, y: number, z: number): void {
+    const { bins } = this;
+    const width = 40;
+    bins.fill(0);
+    for (const { data } of this.lists) {
+      for (let k = 0; k < data.length; k += TREE_STRIDE) {
+        const b = (Math.hypot(data[k]! - x, data[k + 2]! - z) / width) | 0;
+        if (b < 256) bins[b]!++;
+      }
+    }
+    let total = 0;
+    let last = 0;
+    while (last < 255 && total + bins[last]! < this.limit) total += bins[last++]!;
+    const reach = (this.uReach.value = Math.max(1, last) * width);
+    for (const s of this.slots) s.count = 0;
+    const far = this.farTree.array as Float32Array;
+    const more = this.farMore.array as Float32Array;
+    const most = far.length / 4;
+    let n = 0;
+    for (const { data, kind } of this.lists) {
+      for (let i = 0, k = 0; k < data.length; i++, k += TREE_STRIDE) {
+        const tx = data[k]!, ty = data[k + 1]!, tz = data[k + 2]!, h = data[k + 3]!;
+        const dx = tx - x, dz = tz - z, dy = ty - y;
+        if (dx * dx + dz * dz > reach * reach) continue;
+        const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        const r = Math.abs(Math.sin(tx * 12.9898 + tz * 78.233) * 43758.5453) % 1;
+        const model = kind[i] === 1 ? 4 : kind[i] === 2 ? 5 : kind[i] === 3 || h < 3 ? 3 : h > 11 ? 2 : r < 0.5 ? 0 : 1;
+        // The lists overlap by the movement that is allowed before the next sort.
+        if (d < NEAR + BLEND + 5) {
+          const s = this.slots[model]!;
+          if (s.count < MAX_NEAR) {
+            const a = s.tree.array, b = s.more.array, c = s.count++;
+            a[c * 4] = tx;
+            a[c * 4 + 1] = ty;
+            a[c * 4 + 2] = tz;
+            a[c * 4 + 3] = h;
+            b[c * 2] = r * 6.283;
+            b[c * 2 + 1] = r;
+          }
+        }
+        if (d > NEAR - 5 && n < most) {
+          far[n * 4] = tx;
+          far[n * 4 + 1] = ty;
+          far[n * 4 + 2] = tz;
+          far[n * 4 + 3] = h;
+          more[n * 2] = model;
+          more[n * 2 + 1] = r;
+          n++;
+        }
+      }
+    }
+    for (const s of this.slots) {
+      s.mesh.geometry.instanceCount = s.count;
+      s.mesh.visible = s.count > 0;
+      if (!s.count) continue;
+      upload(s.tree, s.count);
+      upload(s.more, s.count);
+    }
+    this.far.geometry.instanceCount = this.shade.geometry.instanceCount = n;
+    this.far.visible = this.shade.visible = n > 0;
+    if (!n) return;
+    upload(this.farTree, n);
+    upload(this.farMore, n);
+  }
+}

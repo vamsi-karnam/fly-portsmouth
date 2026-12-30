@@ -3,124 +3,142 @@
  "built": "2026-12-30",
  "regions": [
   {
+   "i": -3,
+   "j": -3,
+   "buildings": 3,
+   "bytes": 400
+  },
+  {
+   "i": -2,
+   "j": -3,
+   "buildings": 2,
+   "bytes": 330
+  },
+  {
    "i": -1,
    "j": -4,
-   "buildings": 519,
-   "bytes": 10081
+   "buildings": 1245,
+   "bytes": 9645
   },
   {
    "i": -1,
    "j": -3,
-   "buildings": 73,
-   "bytes": 2893
+   "buildings": 581,
+   "bytes": 5887
   },
   {
    "i": -1,
    "j": -1,
-   "buildings": 100,
-   "bytes": 3365
+   "buildings": 228,
+   "bytes": 3742
   },
   {
    "i": -1,
    "j": 0,
-   "buildings": 22,
-   "bytes": 3186
+   "buildings": 110,
+   "bytes": 2038
   },
   {
    "i": 0,
    "j": -4,
-   "buildings": 993,
-   "bytes": 21420
+   "buildings": 2957,
+   "bytes": 21037
   },
   {
    "i": 0,
    "j": -3,
-   "buildings": 756,
-   "bytes": 16983
+   "buildings": 2145,
+   "bytes": 22152
   },
   {
    "i": 0,
    "j": -2,
-   "buildings": 3337,
-   "bytes": 64766
+   "buildings": 7459,
+   "bytes": 38322
   },
   {
    "i": 0,
    "j": -1,
-   "buildings": 2713,
-   "bytes": 56302
+   "buildings": 5605,
+   "bytes": 59084
   },
   {
    "i": 0,
    "j": 0,
-   "buildings": 3151,
-   "bytes": 85007
+   "buildings": 8342,
+   "bytes": 87713
   },
   {
    "i": 0,
    "j": 1,
+   "buildings": 2,
+   "bytes": 426
+  },
+  {
+   "i": 1,
+   "j": -4,
+   "buildings": 1619,
+   "bytes": 14430
+  },
+  {
+   "i": 1,
+   "j": -3,
+   "buildings": 9406,
+   "bytes": 65802
+  },
+  {
+   "i": 1,
+   "j": -2,
+   "buildings": 12286,
+   "bytes": 80386
+  },
+  {
+   "i": 1,
+   "j": -1,
+   "buildings": 22048,
+   "bytes": 84207
+  },
+  {
+   "i": 1,
+   "j": 0,
+   "buildings": 21948,
+   "bytes": 77976
+  },
+  {
+   "i": 1,
+   "j": 2,
    "buildings": 1,
-   "bytes": 267
-  },
-  {
-   "i": 1,
-   "j": -4,
-   "buildings": 308,
-   "bytes": 7651
-  },
-  {
-   "i": 1,
-   "j": -3,
-   "buildings": 1740,
-   "bytes": 40637
-  },
-  {
-   "i": 1,
-   "j": -2,
-   "buildings": 6749,
-   "bytes": 97132
-  },
-  {
-   "i": 1,
-   "j": -1,
-   "buildings": 7478,
-   "bytes": 113376
-  },
-  {
-   "i": 1,
-   "j": 0,
-   "buildings": 4198,
-   "bytes": 79961
+   "bytes": 354
   },
   {
    "i": 2,
    "j": -4,
-   "buildings": 231,
-   "bytes": 6160
+   "buildings": 852,
+   "bytes": 9240
   },
   {
    "i": 2,
    "j": -3,
-   "buildings": 364,
-   "bytes": 9988
+   "buildings": 4627,
+   "bytes": 37430
   },
   {
    "i": 2,
    "j": -2,
-   "buildings": 390,
-   "bytes": 9112
+   "buildings": 650,
+   "bytes": 10938
   },
   {
    "i": 2,
    "j": -1,
-   "buildings": 435,
-   "bytes": 8594
+   "buildings": 948,
+   "bytes": 11132
   },
   {
    "i": 2,
    "j": 0,
-   "buildings": 497,
-   "bytes": 10132
+   "buildings": 2108,
+   "bytes": 15816
   }
  ],
  "attribution": [

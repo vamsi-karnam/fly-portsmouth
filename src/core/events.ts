@@ -16,6 +16,8 @@ export interface GameEvents {
   'player:splash': { at: Vector3 };
   'player:boundary': Record<string, never>;
   'player:bump': { speed: number };
+  /** One down stroke of the wings. power: 0 to 1. The message object is reused, so do not keep it. */
+  'player:flap': { power: number };
 
   'snatch:start': { target: SnatchTarget };
   /** The beak reached the target. */

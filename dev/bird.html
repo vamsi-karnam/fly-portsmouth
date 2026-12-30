@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Gull viewer</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #8fa7b8; font: 13px/1.4 system-ui, sans-serif; color: #10202b; }
+      canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+      #bar { position: fixed; left: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 4px; max-width: 96vw; }
+      #bar button { font: inherit; padding: 5px 10px; border: 0; border-radius: 6px; background: #ffffffcc; cursor: pointer; }
+      #labels span { position: fixed; padding: 2px 6px; background: #ffffff99; border-radius: 0 0 5px 0; }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <div id="labels"></div>
+    <div id="bar"></div>
+    <script type="module">
+      // ?town=1 opens the test town with the real player. Everything else is the model viewer.
+      if (new URLSearchParams(location.search).has('town')) import('./bird-town.ts');
+      else import('./bird.ts');
+    </script>
+  </body>
+</html>

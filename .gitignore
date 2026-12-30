@@ -33,3 +33,7 @@ Thumbs.db
 .vscode/
 *.log
 .claude/
+.venv-tts/
+
+# Left-over temporary files from an interrupted data build
+city/*.tmp

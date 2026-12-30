@@ -1,6 +1,210 @@
-/** PLACEHOLDER landmarks. The landmark agent replaces this file. Keep the export names. */
-import type { GameSystem } from '../core/contracts';
+/**
+ * Hand-made landmarks. The models load in groups, nearest first, after the first frame.
+ *
+ * Each group has one merged "far" mesh with all its landmarks (one draw call). Near the camera the detailed model
+ * of a landmark takes over, and the shader hides that landmark in the far mesh.
+ */
+import { BufferGeometry, Float32BufferAttribute, Group, LineSegments, Mesh, Points, Sprite } from 'three';
+import type { GameContext, GameSystem, WorldQuery } from '../core/contracts';
+import type { Solid } from '../world/query';
+import { Kit, type Model, type Mover } from './kit';
+import { farMaterial, haloMaterial, lampMaterial, MAX_FAR, nearMaterial, ropeMaterial, shared } from './material';
+
+interface GroupSource {
+  /** Rough centre of the group, to load the nearest first. */
+  x: number; z: number;
+  load(): Promise<{ models: Model[] }>;
+}
+
+export const GROUPS: GroupSource[] = [
+  { x: 0, z: 60, load: () => import('./models/gunwharf') },
+  { x: -120, z: -480, load: () => import('./models/dockyard') },
+  { x: 60, z: 720, load: () => import('./models/oldtown') },
+  { x: 1050, z: 1550, load: () => import('./models/seafront') },
+  { x: 1300, z: -150, load: () => import('./models/city') },
+  { x: 1600, z: -2500, load: () => import('./models/outer') },
+];
+
+interface Entry {
+  model: Model;
+  id: number;
+  near: Group | null;
+  shown: boolean;
+  /** Water level of its lake, known when the world is ready. */
+  level: number | null;
+  solids: { solid: Solid; bottom: number; top: number }[];
+  movers: { pivot: Group; mover: Mover }[];
+}
+
+const canAddSolid = (world: WorldQuery): world is WorldQuery & { addSolid(solid: Solid): void } =>
+  typeof (world as { addSolid?: unknown }).addSolid === 'function';
+
+function lampPoints(kits: readonly { kit: Kit; x: number; z: number }[]): Points | null {
+  const pos: number[] = [];
+  const lamp: number[] = [];
+  for (const { kit, x, z } of kits) {
+    for (let i = 0; i < kit.lamps.length; i += 7) {
+      const l = kit.lamps;
+      pos.push(l[i]! + x, l[i + 1]!, l[i + 2]! + z);
+      lamp.push(l[i + 4]!, l[i + 5]!, l[i + 6]!, l[i + 3]!);
+    }
+  }
+  if (!pos.length) return null;
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  g.setAttribute('lamp', new Float32BufferAttribute(lamp, 4));
+  const points = new Points(g, lampMaterial);
+  points.renderOrder = 3;
+  return points;
+}
+
+/** Detailed version of one landmark. Also used by dev/landmarks.html. */
+export function buildNear(model: Model): { group: Group; kit: Kit; movers: { pivot: Group; mover: Mover }[] } {
+  const kit = new Kit(true, model.x, model.z);
+  model.build(kit);
+  const group = new Group();
+  group.position.set(model.x, 0, model.z);
+  const add = (k: Kit, parent: Group) => {
+    const mesh = new Mesh(Kit.merge([{ kit: k, id: 0, x: 0, z: 0 }]), nearMaterial);
+    mesh.castShadow = mesh.receiveShadow = true;
+    parent.add(mesh);
+    if (k.rope.length) {
+      const g = new BufferGeometry();
+      g.setAttribute('position', new Float32BufferAttribute(k.rope, 3));
+      g.setAttribute('color', new Float32BufferAttribute(k.ropeCol, 3));
+      parent.add(new LineSegments(g, ropeMaterial));
+    }
+    const lamps = lampPoints([{ kit: k, x: 0, z: 0 }]);
+    if (lamps) parent.add(lamps);
+  };
+  add(kit, group);
+  const movers = kit.movers.map((mover) => {
+    // Ropes and lamps of the part must turn with it, so all hang on one pivot.
+    const pivot = new Group();
+    pivot.position.set(mover.x, mover.y, mover.z);
+    pivot.rotation.set(0, mover.yaw, 0, 'YXZ');
+    group.add(pivot);
+    add(mover.kit, pivot);
+    return { pivot, mover };
+  });
+  return { group, kit, movers };
+}
 
 export class Landmarks implements GameSystem {
   readonly name = 'landmarks';
+  private readonly root = new Group();
+  private readonly entries: Entry[] = [];
+  private readonly waiting: GroupSource[] = [...GROUPS];
+  private loading = false;
+  private readonly halos: { sprite: Sprite; strength: number }[] = [];
+
+  async init(ctx: GameContext): Promise<void> {
+    ctx.scene.add(this.root);
+    const at = ctx.options.at;
+    this.sort(at ? at[0] : ctx.player.position.x, at ? at[2] : ctx.player.position.z);
+    // The bird starts on a landmark, so the nearest group must be there before the first frame.
+    await this.loadNext(ctx);
+    this.halo(0x9a3cff, -69, 70, 72, 150, 190, 0.6);
+    this.halo(0x8a2be2, -69, 24, 66, 130, 90, 0.75);
+  }
+
+  private halo(hex: number, x: number, y: number, z: number, w: number, h: number, strength: number): void {
+    const sprite = new Sprite(haloMaterial(hex));
+    sprite.position.set(x, y, z);
+    sprite.scale.set(w, h, 1);
+    sprite.visible = false;
+    sprite.renderOrder = 2;
+    this.root.add(sprite);
+    this.halos.push({ sprite, strength });
+  }
+
+  private sort(x: number, z: number): void {
+    this.waiting.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
+  }
+
+  private async loadNext(ctx: GameContext): Promise<void> {
+    const source = this.waiting.shift();
+    if (!source) return;
+    const { models } = await source.load();
+    const kits: { kit: Kit; id: number; x: number; z: number }[] = [];
+    for (const model of models) {
+      const id = this.entries.length;
+      if (id >= MAX_FAR) throw new Error('Too many landmarks for the far mesh');
+      const kit = new Kit(false, model.x, model.z);
+      model.build(kit);
+      kits.push({ kit, id, x: model.x, z: model.z });
+      if (canAddSolid(ctx.world)) for (const solid of kit.solids) ctx.world.addSolid(solid);
+      this.entries.push({
+        model, id, near: null, shown: false, level: null, movers: [],
+        solids: model.floats ? kit.solids.map((solid) => ({ solid, bottom: solid.bottom, top: solid.top })) : [],
+      });
+      // One model for each step keeps the main thread free while the player flies.
+      if (ctx.world.ready && !ctx.paused) await new Promise((done) => setTimeout(done, 0));
+    }
+    const far = new Mesh(Kit.merge(kits), farMaterial);
+    far.receiveShadow = true;
+    this.root.add(far);
+    const lamps = lampPoints(kits);
+    if (lamps) this.root.add(lamps);
+  }
+
+  update(dt: number, ctx: GameContext): void {
+    const { env, camera, quality } = ctx;
+    shared.uTime.value = (shared.uTime.value + dt) % 3600;
+    shared.uLamps.value = env.lamps;
+    // Lines take no light, so they must darken with the day.
+    ropeMaterial.color.setScalar(0.08 + 0.92 * env.daylight);
+    shared.uHours.value = env.hours;
+    // Most windows go dark after midnight.
+    const late = env.hours < 5.5 ? 1 : env.hours > 22 ? (env.hours - 22) / 2 : 0;
+    shared.uLit.value = 0.62 - 0.45 * Math.min(1, late);
+    shared.uWind.value = Math.min(1, Math.hypot(env.wind.x, env.wind.z) / 12);
+    lampMaterial.uniforms.uScale!.value = ctx.renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    lampMaterial.uniforms.uHaze!.value = 2.2 / Math.max(300, env.visibilityM);
+
+    // Mist makes the purple cloud larger and softer, but hides it from far away.
+    const p = camera.position;
+    for (const { sprite, strength } of this.halos) {
+      const distance = sprite.position.distanceTo(p);
+      sprite.visible = env.lamps > 0.02;
+      const inside = Math.min(1, distance / 160);
+      sprite.material.opacity = env.lamps * strength * inside * Math.exp((-1.6 * distance) / Math.max(300, env.visibilityM));
+    }
+
+    if (!this.loading && this.waiting.length && !ctx.paused) {
+      this.loading = true;
+      this.sort(p.x, p.z);
+      void this.loadNext(ctx).catch((error: unknown) => console.warn('Landmark group did not load', error)).finally(() => void setTimeout(() => (this.loading = false), 250));
+    }
+
+    let built = false;
+    const reach = quality.level === 'high' ? 1 : quality.level === 'medium' ? 0.75 : 0.45;
+    for (const e of this.entries) {
+      const { model } = e;
+      const distance = Math.hypot(model.x - p.x, model.z - p.z) - model.size;
+      const range = (420 + model.size * 2.5) * reach;
+      const close = distance < (e.shown ? range * 1.12 : range);
+      if (model.floats === 'lake' && e.level === null && ctx.world.ready) e.level = ctx.world.surface(model.x, model.z).y;
+      const lift = model.floats === 'lake' ? (e.level ?? 1.2) : model.floats ? env.tide : 0;
+      if (close && !e.near && !built) {
+        built = true;
+        const near = buildNear(model);
+        e.near = near.group;
+        e.movers = near.movers;
+        this.root.add(near.group);
+      }
+      const shown = close && e.near !== null;
+      e.shown = shown;
+      if (e.near) {
+        e.near.visible = shown;
+        e.near.position.y = lift;
+        if (shown) for (const { pivot, mover } of e.movers) mover.move(pivot, shared.uTime.value, env);
+      }
+      shared.uFar.value[e.id]!.set(shown ? 0 : 1, lift);
+      for (const s of e.solids) {
+        s.solid.top = s.top + lift;
+        s.solid.bottom = s.bottom + lift;
+      }
+    }
+  }
 }

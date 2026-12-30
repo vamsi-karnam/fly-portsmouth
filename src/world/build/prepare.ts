@@ -1,0 +1,446 @@
+/**
+ * Work that needs the whole city and runs once at the start, in a worker: sea and land, terrain that fits the quay
+ * walls, bridge heights, street lamps and the overview texture.
+ */
+import { GROUND, ROAD, ROAD_FLAG, type GroundData, type PlaceData, type RoadData, type TerrainData } from '../../core/city';
+import { hash2 } from '../../core/rng';
+import { isMotor, StreetIndex } from './city-index';
+import { bilinear, triangleHeight, type HeightGrid } from './heights';
+import { fillPolygon, stampLight, stampSegment, stampSigned, type Grid, type Rings } from './raster';
+import { groundColour, NATURAL, roadTone } from './ground-colours';
+
+export interface BaseData {
+  terrain: TerrainData;
+  roads: RoadData;
+  ground: GroundData;
+  places: PlaceData;
+}
+
+/** Ground polygon with its holes and its bounds. */
+export interface Area {
+  type: number;
+  rings: Rings;
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+}
+
+export interface Prepared {
+  /** Land surface. Beside a quay wall it stays level past the wall; the drawn ground is cut at the wall. */
+  land: Float32Array;
+  /** Sea bed. Deep right up to the quay walls. */
+  bed: Float32Array;
+  /** Signed distance to the coast on the terrain grid, metres. Positive on land. */
+  coast: Float32Array;
+  /** Height of each road shape point on bridges, NaN for roads on the ground. */
+  deck: Float32Array;
+  lamps: LampList;
+  overview: { grid: Grid; pixels: Uint8Array };
+  types: { grid: Grid; values: Uint8Array };
+}
+
+export interface LampList {
+  count: number;
+  /** x, ground height, z, lamp height, heading towards the road. */
+  data: Float32Array;
+  /** 0 street, 1 main road, 2 path, 3 sea front with bulbs. */
+  kind: Uint8Array;
+}
+export const LAMP_STRIDE = 5;
+
+/** How far from a quay wall the land level continues, and how far the drawn ground is cut. */
+export const SHELF = 14.5;
+export const CUT = 30;
+
+export function groundAreas(ground: GroundData): Area[] {
+  const { start, xs, zs } = ground.rings;
+  const out: Area[] = [];
+  for (let r = 0; r < ground.type.length; r++) {
+    const flat = new Float32Array((start[r + 1]! - start[r]!) * 2);
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let k = start[r]!, i = 0; k < start[r + 1]!; k++, i += 2) {
+      flat[i] = xs[k]!;
+      flat[i + 1] = zs[k]!;
+      x0 = Math.min(x0, xs[k]!); x1 = Math.max(x1, xs[k]!);
+      z0 = Math.min(z0, zs[k]!); z1 = Math.max(z1, zs[k]!);
+    }
+    if (ground.ring[r] && out.length) (out[out.length - 1]!.rings as Rings).push(flat);
+    else out.push({ type: ground.type[r]!, rings: [flat], x0, x1, z0, z1 });
+  }
+  return out;
+}
+
+/** Quay and sea walls: coast lines of kind 1 and 2, and the edges of docks. Each item is a flat line; land is on the left. */
+export function wallLines(ground: GroundData, areas: readonly Area[]): Float32Array[] {
+  const out: Float32Array[] = [];
+  const { start, xs, zs } = ground.coast;
+  for (let c = 0; c < ground.coastKind.length; c++) {
+    if (ground.coastKind[c] !== 1 && ground.coastKind[c] !== 2) continue;
+    const flat = new Float32Array((start[c + 1]! - start[c]!) * 2);
+    for (let k = start[c]!, i = 0; k < start[c + 1]!; k++, i += 2) {
+      flat[i] = xs[k]!;
+      flat[i + 1] = zs[k]!;
+    }
+    out.push(flat);
+  }
+  for (const a of areas) {
+    if (a.type !== GROUND.dock) continue;
+    for (const [n, ring] of a.rings.entries()) {
+      // Close the ring, and turn it so that the land (outside the dock) is on the left.
+      let area = 0;
+      for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) area += ring[j]! * ring[i + 1]! - ring[i]! * ring[j + 1]!;
+      const flat = new Float32Array(ring.length + 2);
+      const forward = area < 0 === n > 0;
+      for (let i = 0; i <= ring.length; i += 2) {
+        const s = (forward ? i : ring.length * 2 - i) % ring.length;
+        flat[i] = ring[s]!;
+        flat[i + 1] = ring[s + 1]!;
+      }
+      out.push(flat);
+    }
+  }
+  return out;
+}
+
+export function prepare(base: BaseData, overviewSize: number): Prepared {
+  const { terrain } = base;
+  const areas = groundAreas(base.ground);
+  const walls = wallLines(base.ground, areas);
+  const { coast, land, bed } = shapeCoast(base, areas, walls);
+  const grid: HeightGrid = { ...terrain, h: land };
+  const deck = deckHeights(base.roads, grid);
+  const lamps = placeLamps(base.roads, grid, coast, deck);
+  const overview = paintOverview(base, areas, coast, lamps, overviewSize);
+  const types = typeRaster(base, areas, coast);
+  return { land, bed, coast, deck, lamps, overview, types };
+}
+
+function shapeCoast(base: BaseData, areas: Area[], walls: Float32Array[]): { coast: Float32Array; land: Float32Array; bed: Float32Array } {
+  const { terrain, ground } = base;
+  const { nx, nz, h } = terrain;
+  // Samples sit on the grid points, so the raster is moved by half a cell.
+  const g: Grid = { x0: terrain.x0 - terrain.step / 2, z0: terrain.z0 - terrain.step / 2, mpp: terrain.step, w: nx, h: nz };
+  const coast = new Float32Array(nx * nz).fill(Infinity);
+  const { start, xs, zs } = ground.coast;
+  for (let c = 0; c + 1 < start.length; c++) {
+    for (let k = start[c]!; k < start[c + 1]! - 1; k++) stampSigned(coast, g, xs[k]!, zs[k]!, xs[k + 1]!, zs[k + 1]!, 60);
+  }
+  // Spread the side of the coast to all cells, breadth first. Clear heights win over the lines.
+  let queue: number[] = [];
+  for (let k = 0; k < coast.length; k++) {
+    if (coast[k] === Infinity) continue;
+    if (h[k]! > 7 && coast[k]! < -12) coast[k] = 12;
+    else if (h[k]! < -3 && coast[k]! > 12) coast[k] = -12;
+    queue.push(k);
+  }
+  while (queue.length) {
+    const next: number[] = [];
+    for (const k of queue) {
+      const x = k % nx;
+      const side = coast[k]! > 0 ? 64 : -64;
+      if (x > 0 && coast[k - 1] === Infinity) (coast[k - 1] = side), next.push(k - 1);
+      if (x < nx - 1 && coast[k + 1] === Infinity) (coast[k + 1] = side), next.push(k + 1);
+      if (k >= nx && coast[k - nx] === Infinity) (coast[k - nx] = side), next.push(k - nx);
+      if (k < coast.length - nx && coast[k + nx] === Infinity) (coast[k + nx] = side), next.push(k + nx);
+    }
+    queue = next;
+  }
+  for (let k = 0; k < coast.length; k++) {
+    if (coast[k] === Infinity) coast[k] = h[k]! > 0.5 ? 64 : -64;
+    else if (Math.abs(coast[k]!) >= 60) coast[k] = h[k]! < -2.5 ? -64 : h[k]! > 5 ? 64 : coast[k]!;
+  }
+  for (const a of areas) {
+    if (a.type !== GROUND.dock) continue;
+    fillPolygon(g, a.rings, 2, (y, xa, xb, cover) => {
+      for (let x = xa; x <= xb; x++) if (cover[x]! > 0.5) coast[y * nx + x] = Math.min(coast[y * nx + x]!, -5);
+    });
+  }
+
+  const wall = new Float32Array(nx * nz).fill(Infinity);
+  for (const line of walls) for (let i = 0; i + 3 < line.length; i += 2) stampSegment(wall, g, line[i]!, line[i + 1]!, line[i + 2]!, line[i + 3]!, 0, CUT);
+  const land = h.slice();
+  const bed = h.slice();
+  for (let k = 0; k < land.length; k++) {
+    if (wall[k]! > CUT || coast[k]! >= 0) continue;
+    bed[k] = Math.min(h[k]!, -3.2);
+    if (wall[k]! > SHELF) {
+      land[k] = bed[k]!;
+      continue;
+    }
+    let sum = 0;
+    let count = 0;
+    const x = k % nx;
+    for (let r = 1; r <= 2 && !count; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const q = k + dz * nx + dx;
+          if (x + dx < 0 || x + dx >= nx || q < 0 || q >= land.length || coast[q]! < 0) continue;
+          sum += h[q]!;
+          count++;
+        }
+      }
+    }
+    land[k] = count ? sum / count : h[k]!;
+  }
+  // Land right behind a wall can be measured too low when the grid point lies on the edge. Lift it to its surroundings.
+  for (let k = nx + 1; k < land.length - nx - 1; k++) {
+    if (coast[k]! < 0 || wall[k]! > 7) continue;
+    let best = -Infinity;
+    for (const q of [k - 1, k + 1, k - nx, k + nx]) if (coast[q]! > 0 && wall[q]! > 7) best = Math.max(best, h[q]!);
+    if (best > -Infinity && land[k]! < best - 0.7) land[k] = best - 0.1;
+  }
+  return { coast, land, bed };
+}
+
+/** Bridge decks: both ends stay on the ground, the middle follows a smooth line with room for the road below. */
+export function deckHeights(roads: RoadData, ground: HeightGrid): Float32Array {
+  const { start, xs, zs } = roads.lines;
+  const deck = new Float32Array(xs.length).fill(NaN);
+  const isDeck = (e: number) => (roads.flags[e]! & ROAD_FLAG.bridge) !== 0 && !(roads.flags[e]! & ROAD_FLAG.tunnel);
+  const bridges: number[] = [];
+  const height = new Map<number, number>();
+  const fixed = new Set<number>();
+  for (let e = 0; e < roads.count; e++) if (isDeck(e)) bridges.push(e);
+  const onBridge = new Set<number>();
+  for (const e of bridges) onBridge.add(roads.a[e]!).add(roads.b[e]!);
+  for (let e = 0; e < roads.count; e++) {
+    if (isDeck(e)) continue;
+    if (onBridge.has(roads.a[e]!)) fixed.add(roads.a[e]!);
+    if (onBridge.has(roads.b[e]!)) fixed.add(roads.b[e]!);
+  }
+  const uses = new Map<number, number>();
+  for (const e of bridges) for (const n of [roads.a[e]!, roads.b[e]!]) uses.set(n, (uses.get(n) ?? 0) + 1);
+  for (const n of onBridge) {
+    const g = triangleHeight(ground, roads.nodeX[n]!, roads.nodeZ[n]!);
+    if (uses.get(n) === 1) fixed.add(n);
+    height.set(n, Math.max(g, 1.5));
+  }
+  const lengthOf = (e: number) => {
+    let l = 0;
+    for (let k = start[e]!; k < start[e + 1]! - 1; k++) l += Math.hypot(xs[k + 1]! - xs[k]!, zs[k + 1]! - zs[k]!);
+    return Math.max(1, l);
+  };
+  const lengths = new Map(bridges.map((e) => [e, lengthOf(e)]));
+  // Free nodes in the middle of a bridge settle on the weighted mean of their neighbours.
+  for (let pass = 0; pass < 120; pass++) {
+    const sum = new Map<number, [number, number]>();
+    for (const e of bridges) {
+      const w = 1 / lengths.get(e)!;
+      for (const [n, m] of [[roads.a[e]!, roads.b[e]!], [roads.b[e]!, roads.a[e]!]] as const) {
+        const s = sum.get(n) ?? [0, 0];
+        s[0] += w * height.get(m)!;
+        s[1] += w;
+        sum.set(n, s);
+      }
+    }
+    for (const [n, [s, w]] of sum) if (!fixed.has(n)) height.set(n, s / w);
+  }
+  // Roads and railways that pass below, on a coarse grid.
+  const below = new Map<number, number[]>();
+  const cell = (x: number, z: number) => (Math.floor(x / 20) + 4096) * 8192 + Math.floor(z / 20) + 4096;
+  for (let e = 0; e < roads.count; e++) {
+    if (isDeck(e) || !(isMotor(roads.cls[e]!) || roads.cls[e] === ROAD.rail)) continue;
+    for (let k = start[e]!; k < start[e + 1]! - 1; k++) {
+      const l = Math.hypot(xs[k + 1]! - xs[k]!, zs[k + 1]! - zs[k]!);
+      const n = Math.max(1, Math.ceil(l / 6));
+      for (let i = 0; i <= n; i++) {
+        const x = xs[k]! + ((xs[k + 1]! - xs[k]!) * i) / n, z = zs[k]! + ((zs[k + 1]! - zs[k]!) * i) / n;
+        const id = cell(x, z);
+        const list = below.get(id);
+        if (list) list.push(x, z);
+        else below.set(id, [x, z]);
+      }
+    }
+  }
+  for (const e of bridges) {
+    const from = start[e]!, to = start[e + 1]!;
+    const ha = height.get(roads.a[e]!)!, hb = height.get(roads.b[e]!)!;
+    const total = lengths.get(e)!;
+    let lift = 0;
+    let s = 0;
+    for (let k = from; k < to; k++) {
+      if (k > from) s += Math.hypot(xs[k]! - xs[k - 1]!, zs[k]! - zs[k - 1]!);
+      deck[k] = ha + ((hb - ha) * s) / total;
+      if (s < 4 || s > total - 4) continue;
+    }
+    // Look for traffic below at close steps, not only at the shape points.
+    s = 0;
+    for (let k = from; k < to - 1; k++) {
+      const l = Math.hypot(xs[k + 1]! - xs[k]!, zs[k + 1]! - zs[k]!);
+      for (let d = 0; d < l; d += 5) {
+        const at = s + d;
+        if (at < total * 0.2 || at > total * 0.8) continue;
+        const x = xs[k]! + ((xs[k + 1]! - xs[k]!) * d) / l, z = zs[k]! + ((zs[k + 1]! - zs[k]!) * d) / l;
+        for (let q = 0, list = below.get(cell(x, z)) ?? []; q < list.length; q += 2) {
+          if (Math.hypot(list[q]! - x, list[q + 1]! - z) > 5) continue;
+          lift = Math.max(lift, triangleHeight(ground, x, z) + 5.4 - (ha + ((hb - ha) * at) / total));
+        }
+      }
+      s += l;
+    }
+    if (lift <= 0) continue;
+    s = 0;
+    for (let k = from; k < to; k++) {
+      if (k > from) s += Math.hypot(xs[k]! - xs[k - 1]!, zs[k]! - zs[k - 1]!);
+      const t = Math.min(s, total - s) / (total * 0.3);
+      deck[k]! += lift * (t >= 1 ? 1 : t * t * (3 - 2 * t));
+    }
+  }
+  return deck;
+}
+
+/** Lamp height, spacing and sides for each road class. */
+function lampPlan(cls: number, flags: number): { height: number; spacing: number; both: boolean; kind: number } | null {
+  if (flags & ROAD_FLAG.tunnel) return null;
+  if (flags & ROAD_FLAG.seafront) return { height: 6, spacing: 28, both: isMotor(cls), kind: 3 };
+  if (!(flags & ROAD_FLAG.lit)) return null;
+  switch (cls) {
+    case ROAD.motorway: case ROAD.trunk: return { height: 12, spacing: 35, both: false, kind: 1 };
+    case ROAD.primary: case ROAD.secondary: return { height: 9, spacing: 32, both: true, kind: 1 };
+    case ROAD.tertiary: return { height: 8, spacing: 32, both: true, kind: 1 };
+    case ROAD.residential: case ROAD.livingStreet: return { height: 5.5, spacing: 30, both: false, kind: 0 };
+    case ROAD.service: return { height: 5.5, spacing: 34, both: false, kind: 0 };
+    case ROAD.pedestrian: return { height: 5, spacing: 28, both: false, kind: 2 };
+    default: return { height: 4.5, spacing: 32, both: false, kind: 2 };
+  }
+}
+
+/** Positions along an edge: evenly spaced, never at the junction itself. */
+export function lampStations(length: number, spacing: number): number[] {
+  if (length < spacing * 0.55) return [];
+  const n = Math.max(1, Math.round(length / spacing));
+  return Array.from({ length: n }, (_, k) => ((k + 0.5) * length) / n);
+}
+
+export function placeLamps(roads: RoadData, ground: HeightGrid, coast: Float32Array, deck: Float32Array): LampList {
+  const { start, xs, zs } = roads.lines;
+  const data: number[] = [];
+  const kinds: number[] = [];
+  const taken = new Map<number, number[]>();
+  const cell = (x: number, z: number) => (Math.floor(x / 16) + 4096) * 8192 + Math.floor(z / 16) + 4096;
+  const isFree = (x: number, z: number): boolean => {
+    for (let gx = -1; gx <= 1; gx++) {
+      for (let gz = -1; gz <= 1; gz++) {
+        const list = taken.get(cell(x + gx * 16, z + gz * 16));
+        if (list) for (let i = 0; i < list.length; i += 2) if ((list[i]! - x) ** 2 + (list[i + 1]! - z) ** 2 < 150) return false;
+      }
+    }
+    return true;
+  };
+  const streets = new StreetIndex(roads);
+  const near = { distance: 0, dx: 0, dz: 0, edge: -1 };
+  // Main roads first, so they keep their rhythm and the side streets fit in.
+  const order = Array.from({ length: roads.count }, (_, e) => e).sort((a, b) => roads.cls[a]! - roads.cls[b]!);
+  for (const e of order) {
+    const plan = lampPlan(roads.cls[e]!, roads.flags[e]!);
+    if (!plan) continue;
+    let length = 0;
+    for (let k = start[e]!; k < start[e + 1]! - 1; k++) length += Math.hypot(xs[k + 1]! - xs[k]!, zs[k + 1]! - zs[k]!);
+    const offset = roads.width[e]! / 2 + (isMotor(roads.cls[e]!) ? 0.55 : 0.4);
+    const stations = lampStations(length, plan.spacing);
+    let k = start[e]!;
+    let passed = 0;
+    for (const [n, s] of stations.entries()) {
+      while (k < start[e + 1]! - 2 && passed + Math.hypot(xs[k + 1]! - xs[k]!, zs[k + 1]! - zs[k]!) < s) {
+        passed += Math.hypot(xs[k + 1]! - xs[k]!, zs[k + 1]! - zs[k]!);
+        k++;
+      }
+      const l = Math.hypot(xs[k + 1]! - xs[k]!, zs[k + 1]! - zs[k]!) || 1;
+      const tx = (xs[k + 1]! - xs[k]!) / l, tz = (zs[k + 1]! - zs[k]!) / l;
+      const t = Math.min(l, s - passed);
+      for (const side of plan.both ? [1, -1] : [(n + e) & 1 ? 1 : -1]) {
+        // Right-hand side of the direction of travel, seen from above: (-tz, tx).
+        const x = xs[k]! + tx * t - tz * offset * side;
+        const z = zs[k]! + tz * t + tx * offset * side;
+        if (!isFree(x, z)) continue;
+        if (streets.nearest(x, z, near) && near.edge !== e && near.distance < 0.1) continue;
+        const fx = (x - ground.x0) / ground.step, fz = (z - ground.z0) / ground.step;
+        if (fx < 0 || fz < 0 || fx >= ground.nx - 1 || fz >= ground.nz - 1) continue;
+        const onDeck = !Number.isNaN(deck[k]!);
+        if (!onDeck && bilinear(coast, ground.nx, ground.nz, fx, fz) < -1) continue;
+        const y = onDeck ? deck[k]! + ((deck[k + 1]! - deck[k]!) * t) / l : triangleHeight(ground, x, z);
+        data.push(x, y, z, plan.height * (0.97 + hash2(e, n) * 0.06), Math.atan2(tz * side, tx * side));
+        kinds.push(plan.kind);
+        const id = cell(x, z);
+        const list = taken.get(id);
+        if (list) list.push(x, z);
+        else taken.set(id, [x, z]);
+      }
+    }
+  }
+  return { count: kinds.length, data: new Float32Array(data), kind: new Uint8Array(kinds) };
+}
+
+/** One picture of the whole city for the far ground: colours in RGB and the light of the street lamps in A. */
+function paintOverview(base: BaseData, areas: Area[], coast: Float32Array, lamps: LampList, size: number): Prepared['overview'] {
+  const t = base.terrain;
+  const mpp = ((t.nx - 1) * t.step) / size;
+  const grid: Grid = { x0: t.x0, z0: t.z0, mpp, w: size, h: Math.ceil(((t.nz - 1) * t.step) / mpp) };
+  const pixels = new Uint8Array(grid.w * grid.h * 4);
+  const sea = groundColour(GROUND.sea), town = groundColour(GROUND.urban);
+  for (let y = 0; y < grid.h; y++) {
+    const fz = ((y + 0.5) * mpp) / t.step;
+    for (let x = 0; x < grid.w; x++) {
+      const s = bilinear(coast, t.nx, t.nz, ((x + 0.5) * mpp) / t.step, fz);
+      const k = Math.min(1, Math.max(0, 0.5 + s / 8));
+      const q = (y * grid.w + x) * 4;
+      for (let c = 0; c < 3; c++) pixels[q + c] = sea[c]! + (town[c]! - sea[c]!) * k;
+    }
+  }
+  for (const a of areas) {
+    const colour = groundColour(a.type);
+    fillPolygon(grid, a.rings, 2, (y, xa, xb, cover) => {
+      for (let x = xa; x <= xb; x++) {
+        const q = (y * grid.w + x) * 4;
+        const k = Math.min(1, cover[x]!);
+        for (let c = 0; c < 3; c++) pixels[q + c]! += (colour[c]! - pixels[q + c]!) * k;
+      }
+    });
+  }
+  const field = new Float32Array(grid.w * grid.h).fill(Infinity);
+  const { start, xs, zs } = base.roads.lines;
+  for (const main of [false, true]) {
+    field.fill(Infinity);
+    for (let e = 0; e < base.roads.count; e++) {
+      const cls = base.roads.cls[e]!;
+      if (isMotor(cls) !== main || base.roads.flags[e]! & ROAD_FLAG.tunnel || (cls >= ROAD.footway && cls !== ROAD.rail)) continue;
+      const half = base.roads.width[e]! / 2 + (main && cls !== ROAD.service ? 0.8 : 0);
+      for (let k = start[e]!; k < start[e + 1]! - 1; k++) stampSegment(field, grid, xs[k]!, zs[k]!, xs[k + 1]!, zs[k + 1]!, half, mpp);
+    }
+    const colour = roadTone(main);
+    for (let k = 0; k < field.length; k++) {
+      const share = Math.min(1, Math.max(0, 0.5 - field[k]! / mpp));
+      if (share > 0) for (let c = 0; c < 3; c++) pixels[k * 4 + c]! += (colour[c]! - pixels[k * 4 + c]!) * share;
+    }
+  }
+  const light = new Float32Array(grid.w * grid.h);
+  for (let i = 0; i < lamps.count; i++) {
+    const main = lamps.kind[i] === 1;
+    stampLight(light, grid, lamps.data[i * LAMP_STRIDE]!, lamps.data[i * LAMP_STRIDE + 2]!, Math.max(mpp * 1.6, main ? 24 : 16), main ? 0.75 : 0.5);
+  }
+  for (let k = 0; k < light.length; k++) pixels[k * 4 + 3] = Math.min(255, light[k]! * 150);
+  return { grid, pixels };
+}
+
+/** Ground class of the whole city on a 5 m raster, for the queries far from the player. */
+function typeRaster(base: BaseData, areas: Area[], coast: Float32Array): Prepared['types'] {
+  const t = base.terrain;
+  const mpp = 5;
+  const grid: Grid = { x0: t.x0, z0: t.z0, mpp, w: Math.floor(((t.nx - 1) * t.step) / mpp), h: Math.floor(((t.nz - 1) * t.step) / mpp) };
+  const values = new Uint8Array(grid.w * grid.h);
+  const ratio = mpp / t.step;
+  for (let y = 0; y < grid.h; y++) {
+    for (let x = 0; x < grid.w; x++) {
+      values[y * grid.w + x] = bilinear(coast, t.nx, t.nz, (x + 0.5) * ratio, (y + 0.5) * ratio) < 0 ? GROUND.sea : GROUND.urban;
+    }
+  }
+  for (const a of areas) {
+    fillPolygon(grid, a.rings, 1, (y, xa, xb, cover) => {
+      for (let x = xa; x <= xb; x++) if (cover[x]! > 0.5) values[y * grid.w + x] = a.type;
+    });
+  }
+  return { grid, values };
+}
+
+export { NATURAL };

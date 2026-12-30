@@ -1,0 +1,300 @@
+/**
+ * Keyboard, mouse, touch and gamepad. The result is one `Controls` object and a few one-time requests.
+ *
+ * Touch has no visible buttons: hold to fly, drag from the first touch point to steer and to change the height, a second
+ * finger brakes, a double tap changes the view.
+ */
+import { makeControls, type Controls } from './flight';
+import { clamp, clamp01 } from './gull/shape';
+
+const DEAD_ZONE = 10;
+const HOLD_MS = 130;
+const TAP_MS = 230;
+const DOUBLE_TAP_MS = 320;
+
+const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space']);
+
+interface Finger {
+  id: number;
+  /** Point where the drag starts. It follows the finger when the finger goes far, so a turn back works at once. */
+  ax: number;
+  ay: number;
+  x: number;
+  y: number;
+  since: number;
+  moved: boolean;
+}
+
+export class BirdInput {
+  readonly controls: Controls = makeControls();
+  /** Camera turn from the mouse or the right stick, radians. Returns to 0 by itself. */
+  lookYaw = 0;
+  lookPitch = 0;
+  /** Camera distance from the mouse wheel, 1 = normal. */
+  zoom = 1;
+
+  private readonly keys = new Set<string>();
+  private first: Finger | null = null;
+  private second = -1;
+  private lastTap = -1e9;
+  private lastTapX = 0;
+  private lastTapY = 0;
+  private pendingTap = 0;
+  private mouse = -1;
+  private lastLook = -1e9;
+  private wantView = false;
+  private wantSnatch = false;
+  private wantSquawk = false;
+  private wantDrop = false;
+  private wantGo = false;
+  private hasPad = false;
+  private padButtons = 0;
+
+  /** `active` is false while the game is paused: then nothing reacts. */
+  constructor(canvas: HTMLElement, private readonly active: () => boolean) {
+    addEventListener('keydown', this.onKeyDown);
+    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    addEventListener('blur', () => this.release());
+    document.addEventListener('visibilitychange', () => document.hidden && this.release());
+    // Interface elements lie above the canvas and take their own touches, so only the canvas is watched here.
+    canvas.addEventListener('pointerdown', this.onDown);
+    canvas.addEventListener('pointermove', this.onMove);
+    canvas.addEventListener('pointerup', this.onUp);
+    canvas.addEventListener('pointercancel', this.onCancel);
+    canvas.addEventListener('lostpointercapture', this.onCancel);
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    canvas.addEventListener('wheel', (e) => {
+      if (!this.active()) return;
+      e.preventDefault();
+      this.zoom = clamp(this.zoom * Math.exp(e.deltaY * 0.0009), 0.65, 2.4);
+    }, { passive: false });
+    addEventListener('gamepadconnected', () => (this.hasPad = true));
+  }
+
+  /** Lets go of everything. Called when the page loses the focus and when the game pauses. */
+  release(): void {
+    this.keys.clear();
+    this.first = null;
+    this.second = -1;
+    this.mouse = -1;
+    this.pendingTap = 0;
+    this.wantView = this.wantSnatch = this.wantSquawk = this.wantDrop = this.wantGo = false;
+  }
+
+  /** The crosshair calls this when the player taps it. */
+  requestSnatch(): void {
+    this.wantSnatch = true;
+  }
+
+  takeView(): boolean {
+    const v = this.wantView;
+    this.wantView = false;
+    return v;
+  }
+  takeSquawk(): boolean {
+    const v = this.wantSquawk;
+    this.wantSquawk = false;
+    return v;
+  }
+  takeDropping(): boolean {
+    const v = this.wantDrop;
+    this.wantDrop = false;
+    return v;
+  }
+
+  /** Call once per frame with real seconds. `perched` keeps the mouse view longer. */
+  update(dt: number, perched: boolean): Controls {
+    const c = this.controls;
+    const k = (code: string) => (this.keys.has(code) ? 1 : 0);
+    let forward = k('KeyW');
+    let brake = k('KeyS');
+    let turn = Math.min(1, k('KeyD') + k('ArrowRight')) - Math.min(1, k('KeyA') + k('ArrowLeft'));
+    let climb = k('ArrowUp') - k('ArrowDown');
+    let burst = k('ShiftLeft') + k('ShiftRight') > 0;
+    if (burst && !brake && climb <= 0) forward = 1;
+
+    const now = performance.now();
+    const f = this.first;
+    if (f) {
+      const reach = clamp(Math.min(innerWidth, innerHeight) * 0.2, 55, 120);
+      if (f.moved || now - f.since > HOLD_MS) {
+        forward = 0.78;
+        turn = axis(f.x - f.ax, reach);
+        climb = -axis(f.y - f.ay, reach);
+      }
+      if (this.second >= 0) {
+        forward = 0;
+        brake = 1;
+      }
+      const pull = 1.2 * reach;
+      f.ax = clamp(f.ax, f.x - pull, f.x + pull);
+      f.ay = clamp(f.ay, f.y - pull, f.y + pull);
+    }
+    // One tap starts a perched bird. The wait leaves time for the second tap of a double tap.
+    if (this.pendingTap && now - this.pendingTap > DOUBLE_TAP_MS) {
+      this.pendingTap = 0;
+      if (perched) this.wantGo = true;
+    }
+
+    if (this.hasPad) {
+      const pad = navigator.getGamepads?.().find((p) => p?.connected);
+      if (pad) {
+        const stick = (i: number) => axis((pad.axes[i] ?? 0) * 100, 100, 14);
+        const trigger = (i: number) => pad.buttons[i]?.value ?? 0;
+        turn = clamp(turn + stick(0), -1, 1);
+        // Stick forward is down, as in most flying games.
+        climb = clamp(climb + stick(1), -1, 1);
+        forward = Math.max(forward, trigger(7));
+        brake = Math.max(brake, trigger(6));
+        burst ||= trigger(5) > 0.5 || trigger(10) > 0.5;
+        if (stick(2) || stick(3)) {
+          this.lookYaw = clamp(this.lookYaw + stick(2) * dt * 2.6, -Math.PI, Math.PI);
+          this.lookPitch = clamp(this.lookPitch - stick(3) * dt * 1.8, -1, 1);
+          this.lastLook = now;
+        }
+        const pressed = pad.buttons.reduce((bits, b, i) => (b.pressed && i < 8 ? bits | (1 << i) : bits), 0);
+        const fresh = pressed & ~this.padButtons;
+        this.padButtons = pressed;
+        if (this.active()) {
+          if (fresh & 1) this.wantSnatch = this.wantGo = true;
+          if (fresh & 8) this.wantView = true;
+          if (fresh & 4) this.wantSquawk = true;
+          if (fresh & 2) this.wantDrop = true;
+        }
+      }
+    }
+
+    if (!this.active()) {
+      this.release();
+      forward = brake = turn = climb = 0;
+      burst = false;
+    }
+
+    // Keys are on or off. A short ramp makes them feel like a stick.
+    const ramp = 1 - Math.exp(-dt * 14);
+    c.forward += (forward - c.forward) * ramp;
+    c.brake += (brake - c.brake) * ramp;
+    c.turn += (turn - c.turn) * ramp;
+    c.climb += (climb - c.climb) * ramp;
+    if (Math.abs(c.turn) < 0.01 && turn === 0) c.turn = 0;
+    if (Math.abs(c.climb) < 0.01 && climb === 0) c.climb = 0;
+    if (c.forward < 0.01 && forward === 0) c.forward = 0;
+    if (c.brake < 0.01 && brake === 0) c.brake = 0;
+    c.burst = burst;
+    c.go = this.wantGo || k('Space') > 0;
+    c.snatch = this.wantSnatch;
+    this.wantGo = this.wantSnatch = false;
+
+    // The free look returns behind the bird when the mouse rests.
+    if (this.mouse < 0 && now - this.lastLook > (perched ? 6000 : 900)) {
+      const back = Math.exp(-dt * 2.4);
+      this.lookYaw *= back;
+      this.lookPitch *= back;
+    }
+    return c;
+  }
+
+  private readonly onKeyDown = (e: KeyboardEvent): void => {
+    if (e.ctrlKey || e.metaKey || e.altKey || !this.active() || typing(e.target)) return;
+    if (KEYS.has(e.code)) {
+      this.keys.add(e.code);
+      // The page must not scroll and a focused button must not be pressed again.
+      e.preventDefault();
+      return;
+    }
+    if (e.repeat) return;
+    if (e.code === 'KeyX') this.wantSnatch = true;
+    else if (e.code === 'KeyV') this.wantView = true;
+    else if (e.code === 'KeyQ') this.wantSquawk = true;
+    else if (e.code === 'KeyC') this.wantDrop = true;
+  };
+
+  private readonly onDown = (e: PointerEvent): void => {
+    if (!this.active()) return;
+    if (e.pointerType === 'mouse') {
+      this.mouse = e.pointerId;
+      capture(e);
+      return;
+    }
+    e.preventDefault();
+    if (!this.first) {
+      this.first = { id: e.pointerId, ax: e.clientX, ay: e.clientY, x: e.clientX, y: e.clientY, since: performance.now(), moved: false };
+      capture(e);
+    } else if (this.second < 0 && e.pointerId !== this.first.id) {
+      this.second = e.pointerId;
+      this.first.moved = true;
+      capture(e);
+    }
+  };
+
+  private readonly onMove = (e: PointerEvent): void => {
+    if (e.pointerId === this.mouse) {
+      this.lookYaw = clamp(this.lookYaw + e.movementX * 0.0052, -Math.PI, Math.PI);
+      this.lookPitch = clamp(this.lookPitch - e.movementY * 0.004, -1.05, 1.0);
+      this.lastLook = performance.now();
+      return;
+    }
+    const f = this.first;
+    if (f?.id !== e.pointerId) return;
+    f.x = e.clientX;
+    f.y = e.clientY;
+    if (Math.hypot(f.x - f.ax, f.y - f.ay) > DEAD_ZONE) f.moved = true;
+  };
+
+  private readonly onUp = (e: PointerEvent): void => {
+    if (e.pointerId === this.mouse) {
+      this.mouse = -1;
+      this.lastLook = performance.now();
+      return;
+    }
+    if (e.pointerId === this.second) {
+      this.second = -1;
+      return;
+    }
+    const f = this.first;
+    if (f?.id !== e.pointerId) return;
+    const now = performance.now();
+    if (!f.moved && now - f.since < TAP_MS && this.second < 0) {
+      if (now - this.lastTap < DOUBLE_TAP_MS && Math.hypot(f.x - this.lastTapX, f.y - this.lastTapY) < 70) {
+        this.wantView = true;
+        this.pendingTap = 0;
+        this.lastTap = -1e9;
+      } else {
+        this.lastTap = this.pendingTap = now;
+        this.lastTapX = f.x;
+        this.lastTapY = f.y;
+      }
+    }
+    this.first = null;
+    // The other finger stays on the glass: it must not become the steering finger with a jump.
+    this.second = -1;
+  };
+
+  /** The system took the touch away (a call, a gesture of the phone): glide on. */
+  private readonly onCancel = (e: PointerEvent): void => {
+    if (e.pointerId === this.mouse) this.mouse = -1;
+    if (e.pointerId === this.second) this.second = -1;
+    if (this.first?.id === e.pointerId) {
+      this.first = null;
+      this.second = -1;
+    }
+  };
+}
+
+/** -1 to 1 from a drag, with a dead zone and a soft start. */
+export function axis(value: number, reach: number, dead = DEAD_ZONE): number {
+  const k = clamp01((Math.abs(value) - dead) / (reach - dead));
+  return Math.sign(value) * k ** 1.25;
+}
+
+function typing(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+}
+
+function capture(e: PointerEvent): void {
+  try {
+    (e.target as Element).setPointerCapture(e.pointerId);
+  } catch {
+    // A very short touch can be over before the capture. The normal events are enough then.
+  }
+}

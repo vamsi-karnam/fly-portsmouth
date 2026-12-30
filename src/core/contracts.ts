@@ -174,6 +174,12 @@ export interface PlayerApi {
   speed: number;
   /** Height above the surface below, metres. */
   clearance: number;
+  /** Speed through the air along the flight path, m/s. Good for the wind sound. */
+  airspeed: number;
+  /** Vertical movement of the air around the bird, m/s: sea wall and building updraughts, thermals. */
+  lift: number;
+  /** How hard the wings work now: 0 = gliding or perched, 1 = full flapping. */
+  wingbeat: number;
   /** The target under the crosshair, or null. */
   target: SnatchTarget | null;
   carrier: Carrier | null;

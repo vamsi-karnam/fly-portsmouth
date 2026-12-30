@@ -1,0 +1,505 @@
+import { Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import { CRUISE, FAST, makeControls, type Controls } from '../src/bird/flight';
+import { STAND } from '../src/bird/gull/rest';
+import { BODY_BACK, BODY_FRONT, bodyPoint, HAND, wingFeathers } from '../src/bird/gull/shape';
+import { buildBones, buildGeometry } from '../src/bird/gull/geometry';
+import { LiftField } from '../src/bird/lift';
+import { BirdSim, type SimContext } from '../src/bird/sim';
+import type { Carrier, SnatchTarget, SurfaceHit, WorldQuery } from '../src/core/contracts';
+import { EventBus, type GameEvents } from '../src/core/events';
+import { SPAWN } from '../src/core/geo';
+
+interface Box {
+  x0: number; x1: number; z0: number; z1: number; top: number; kind?: SurfaceHit['kind'];
+}
+
+const GROUND = 3;
+const HALF = 2000;
+const TOWER: Box = { x0: SPAWN.x - 3, x1: SPAWN.x + 3, z0: SPAWN.z - 3, z1: SPAWN.z + 3, top: 170 };
+
+/** Flat land with boxes, water where x is above 600, and a square boundary. */
+class TestWorld implements WorldQuery {
+  ready = true;
+  private readonly hit: SurfaceHit = { y: 0, kind: 'ground' };
+  constructor(readonly boxes: Box[] = [TOWER]) {}
+  groundHeight = (x: number): number => (x > 600 ? -6 : GROUND);
+  isWater = (x: number): boolean => x > 600;
+  groundType = (): number => 1;
+  surface(x: number, z: number, maxY = Infinity): SurfaceHit {
+    const h = this.hit;
+    h.y = this.isWater(x) ? 0 : GROUND;
+    h.kind = this.isWater(x) ? 'water' : 'ground';
+    for (const b of this.boxes) {
+      if (x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && b.top <= maxY && b.top > h.y) {
+        h.y = b.top;
+        h.kind = b.kind ?? 'roof';
+      }
+    }
+    return h;
+  }
+  collide(p: Vector3, r: number, n: Vector3): boolean {
+    let contact = false;
+    n.set(0, 0, 0);
+    for (const b of this.boxes) {
+      if (b.kind === 'prop' || p.y - r > b.top || p.x < b.x0 - r || p.x > b.x1 + r || p.z < b.z0 - r || p.z > b.z1 + r) continue;
+      const push = [p.x - (b.x0 - r), b.x1 + r - p.x, p.z - (b.z0 - r), b.z1 + r - p.z, b.top + r - p.y];
+      const k = push.indexOf(Math.min(...push));
+      if (k === 0) (p.x = b.x0 - r), (n.x -= 1);
+      if (k === 1) (p.x = b.x1 + r), (n.x += 1);
+      if (k === 2) (p.z = b.z0 - r), (n.z -= 1);
+      if (k === 3) (p.z = b.z1 + r), (n.z += 1);
+      if (k === 4) (p.y = b.top + r), (n.y += 1);
+      contact = true;
+    }
+    const floor = (this.isWater(p.x) ? 0 : GROUND) + r;
+    if (p.y < floor) {
+      p.y = floor;
+      n.y += 1;
+      contact = true;
+    }
+    if (contact) n.normalize();
+    return contact;
+  }
+  boundaryDistance = (x: number, z: number): number => HALF - Math.max(Math.abs(x), Math.abs(z));
+}
+
+interface Rig {
+  sim: BirdSim;
+  log: (keyof GameEvents)[];
+  context: SimContext;
+  targets: SnatchTarget[];
+  run(seconds: number, controls?: Partial<Controls>, dt?: number, each?: (sim: BirdSim) => void): void;
+}
+
+function rig(options: { at?: [number, number, number]; yaw?: number; world?: TestWorld; wind?: [number, number]; carrier?: Carrier } = {}): Rig {
+  const events = new EventBus();
+  const log: (keyof GameEvents)[] = [];
+  for (const name of ['player:takeoff', 'player:perch', 'player:boundary', 'player:bump', 'player:splash', 'snatch:start', 'snatch:contact', 'snatch:end'] as const) {
+    events.on(name, () => log.push(name));
+  }
+  const targets: SnatchTarget[] = [];
+  const roof = new Vector3();
+  const context = {
+    events, city: null, world: options.world ?? new TestWorld(),
+    env: {
+      wind: new Vector3(options.wind?.[0] ?? 0, 0, options.wind?.[1] ?? 0), gust: 0, cloudCover: 1, sunElevation: 20, rain: 0, tide: 0, now: new Date(0),
+    },
+    quality: { touch: false },
+    options: { at: options.at ?? null, yaw: options.yaw ?? null, debug: false },
+    life: {
+      targets: () => targets,
+      surfaces: {
+        surfaceAt(x: number, z: number, maxY: number) {
+          const c = options.carrier;
+          if (!c || !c.roof(roof)) return null;
+          if (Math.abs(x - roof.x) > c.half.x || Math.abs(z - roof.z) > c.half.z || roof.y > maxY) return null;
+          return { y: roof.y, kind: 'vehicle' as const, carrier: c };
+        },
+      },
+      stats: { people: 0, vehicles: 0, boats: 0 }, bustle: 0, wanted: 0,
+    },
+  } as unknown as SimContext;
+  const sim = new BirdSim(context);
+  sim.update(0, makeControls());
+  const run: Rig['run'] = (seconds, controls = {}, dt = 1 / 60, each) => {
+    const c = { ...makeControls(), ...controls };
+    for (let t = 0; t < seconds - 1e-9; t += dt) {
+      sim.update(dt, c);
+      c.snatch = c.go = false;
+      each?.(sim);
+    }
+  };
+  return { sim, log, context, targets, run };
+}
+
+const walker = (start: Vector3, speed: Vector3, sim: () => BirdSim, kind: SnatchTarget['kind'] = 'food'): SnatchTarget & { grabs: number; at: Vector3 } => {
+  const t = {
+    id: 7, kind, label: 'chips', grabs: 0, at: new Vector3(),
+    position(out: Vector3) {
+      t.at.copy(start).addScaledVector(speed, sim().time);
+      out.copy(t.at);
+      return true;
+    },
+    grab: () => (t.grabs++, true),
+    carryMesh: () => null,
+  };
+  return t;
+};
+
+describe('flight from the tower', () => {
+  it('starts on the top of the tower and waits for the player', () => {
+    const { sim, run } = rig();
+    run(3);
+    expect(sim.mode).toBe('perched');
+    expect(sim.position.y).toBeCloseTo(170 + STAND, 2);
+  });
+
+  it('drops off the edge in a satisfying way and then flies level by itself', () => {
+    const { sim, run, log } = rig();
+    run(0.1, { forward: 1 });
+    expect(log).toEqual(['player:takeoff']);
+    let lowest = Infinity;
+    run(6, { forward: 1 }, 1 / 60, (s) => (lowest = Math.min(lowest, s.position.y)));
+    expect(170 - lowest).toBeGreaterThan(8);
+    expect(170 - lowest).toBeLessThan(35);
+    expect(Math.abs(sim.velocity.y)).toBeLessThan(1);
+    expect(sim.speed).toBeGreaterThan(24);
+  });
+
+  it('reaches road level in about 12 to 15 seconds and levels off above it', () => {
+    const { sim, run } = rig();
+    let t = 0;
+    let arrival = 0;
+    run(20, { climb: -1, forward: 1 }, 1 / 60, (s) => {
+      t += 1 / 60;
+      if (!arrival && s.clearance < 2.5 && t > 1) arrival = t;
+    });
+    // The bird is on the way at once: "down" alone does not start the flight, "forward" does.
+    expect(arrival).toBeGreaterThan(10.5);
+    expect(arrival).toBeLessThan(15);
+    expect(sim.position.y).toBeGreaterThan(GROUND + 0.5);
+    expect(sim.mode).toBe('flying');
+  });
+
+  it('climbs back to the tower top in about 30 to 40 seconds', () => {
+    const { sim, run } = rig({ at: [0, GROUND + 4, 500], yaw: 0 });
+    let t = 0;
+    let arrival = 0;
+    run(45, { climb: 1 }, 1 / 60, (s) => {
+      t += 1 / 60;
+      if (!arrival && s.position.y > 170) arrival = t;
+    });
+    expect(arrival).toBeGreaterThan(28);
+    expect(arrival).toBeLessThan(40);
+    expect(sim.flight.airspeed).toBeLessThan(20);
+  });
+});
+
+describe('flight feel', () => {
+  it('glides with no input and loses only a little height', () => {
+    const { sim, run } = rig({ at: [0, 80, 900], yaw: 0 });
+    run(20);
+    expect(80 - sim.position.y).toBeGreaterThan(2);
+    expect(80 - sim.position.y).toBeLessThan(12);
+    expect(sim.speed).toBeGreaterThan(CRUISE - 2);
+  });
+
+  it('flies fast with forward, slower with the brake, faster in a dive', () => {
+    const fast = rig({ at: [0, 200, 1500], yaw: 0 });
+    fast.run(8, { forward: 1 });
+    expect(fast.sim.flight.airspeed).toBeGreaterThan(FAST - 2);
+    fast.run(3, { forward: 1, climb: -1 });
+    expect(fast.sim.flight.airspeed).toBeGreaterThan(FAST + 1);
+    const slow = rig({ at: [0, 200, 900], yaw: 0 });
+    slow.run(6, { brake: 1 });
+    expect(slow.sim.flight.airspeed).toBeLessThan(6);
+    expect(200 - slow.sim.position.y).toBeLessThan(4);
+    const burst = rig({ at: [0, 200, 1500], yaw: 0 });
+    burst.run(2.5, { forward: 1, burst: true });
+    expect(burst.sim.flight.airspeed).toBeGreaterThan(33);
+  });
+
+  it('turns in a radius that fits the streets', () => {
+    for (const [controls, limit] of [[{}, 15], [{ forward: 1 }, 32], [{ brake: 1 }, 4]] as const) {
+      const { sim, run } = rig({ at: [0, 200, 0], yaw: 0 });
+      run(5, controls);
+      run(1.5, { ...controls, turn: 1 });
+      let turned = 0;
+      let way = 0;
+      let last = sim.yaw;
+      run(3, { ...controls, turn: 1 }, 1 / 60, (s) => {
+        turned += Math.abs(Math.atan2(Math.sin(s.yaw - last), Math.cos(s.yaw - last)));
+        last = s.yaw;
+        way += s.speed / 60;
+      });
+      expect(sim.roll).toBeGreaterThan(0.3);
+      expect(way / turned).toBeLessThan(limit);
+      expect(way / turned).toBeGreaterThan(0.8);
+    }
+  });
+
+  it('stays below the ceiling', () => {
+    const { sim, run } = rig({ at: [0, 400, 0], yaw: 0 });
+    let top = 0;
+    run(40, { climb: 1, turn: 0.6, burst: true }, 1 / 60, (s) => (top = Math.max(top, s.position.y)));
+    expect(top).toBeLessThan(455);
+    expect(sim.position.y).toBeGreaterThan(395);
+  });
+
+  it('drifts gently with the wind', () => {
+    const { sim, run } = rig({ at: [0, 150, 500], yaw: 0, wind: [12, 0] });
+    run(5);
+    expect(sim.position.x).toBeGreaterThan(10);
+    expect(sim.position.x).toBeLessThan(30);
+  });
+});
+
+describe('boundary', () => {
+  it('turns the bird back with one message per event, also at full speed', () => {
+    for (const forward of [0, 1]) {
+      const { sim, run, log, context } = rig({ at: [0, 60, -1500], yaw: 0 });
+      let nearest = Infinity;
+      run(45, { forward, burst: forward === 1 }, 1 / 60, (s) => (nearest = Math.min(nearest, context.world.boundaryDistance(s.position.x, s.position.z))));
+      expect(nearest).toBeGreaterThan(-5);
+      expect(nearest).toBeLessThan(125);
+      expect(log.filter((e) => e === 'player:boundary').length).toBeGreaterThanOrEqual(1);
+      expect(log.filter((e) => e === 'player:boundary').length).toBeLessThanOrEqual(forward ? 2 : 1);
+      expect(context.world.boundaryDistance(sim.position.x, sim.position.z)).toBeGreaterThan(20);
+    }
+  });
+
+  it('gives more room over the sea, and turns the bird back there too', () => {
+    const { run, log, context } = rig({ at: [1500, 60, 0], yaw: 90 });
+    let nearest = Infinity;
+    run(45, { forward: 1 }, 1 / 60, (s) => (nearest = Math.min(nearest, context.world.boundaryDistance(s.position.x, s.position.z))));
+    expect(nearest).toBeLessThan(-150);
+    expect(nearest).toBeGreaterThan(-330);
+    expect(log.filter((e) => e === 'player:boundary').length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('snatch', () => {
+  const flyTo = (kind: SnatchTarget['kind'], altitude: number, ahead: number, speed = new Vector3(0.9, 0, 0.4)) => {
+    const r = rig({ at: [100, altitude, 300], yaw: 0 });
+    const t = walker(new Vector3(100 + 4, GROUND + 1.2, 300 - 16 - ahead), speed, () => r.sim, kind);
+    r.targets.push(t);
+    r.run(1);
+    return { ...r, t };
+  };
+
+  it('dives to a moving person, touches the food and returns to the first height', () => {
+    for (const altitude of [9, 20, 36]) {
+      const { sim, run, log, t } = flyTo('food', altitude, 22);
+      expect(sim.target?.id).toBe(7);
+      const height = sim.position.y;
+      let touch = Infinity;
+      let seconds = 0;
+      let done = 0;
+      const bill = new Vector3();
+      run(1 / 60, { snatch: true });
+      expect(sim.mode).toBe('swooping');
+      run(6, {}, 1 / 60, (s) => {
+        seconds += 1 / 60;
+        if (s.mode === 'swooping' || log.at(-1) === 'snatch:contact') touch = Math.min(touch, bill.copy(s.position).distanceTo(t.at));
+        if (!done && log.includes('snatch:end')) {
+          done = seconds;
+          expect(Math.abs(s.position.y - height)).toBeLessThan(1);
+          expect(s.speed).toBeGreaterThan(12);
+        }
+      });
+      expect(touch).toBeLessThan(0.75);
+      expect(t.grabs).toBe(1);
+      expect(done).toBeGreaterThan(2.8);
+      expect(done).toBeLessThan(4.7);
+      expect(log.filter((e) => e.startsWith('snatch'))).toEqual(['snatch:start', 'snatch:contact', 'snatch:end']);
+    }
+  });
+
+  it('makes a splash for a fish', () => {
+    const r = rig({ at: [900, 15, 300], yaw: 0 });
+    r.targets.push(walker(new Vector3(902, -0.1, 262), new Vector3(0, 0, 0), () => r.sim, 'fish'));
+    r.run(1);
+    r.run(1 / 60, { snatch: true });
+    r.run(5);
+    expect(r.log).toContain('player:splash');
+    expect(r.log.at(-1)).toBe('snatch:end');
+  });
+
+  it('does not offer food behind a wall', () => {
+    const wall: Box = { x0: 60, x1: 140, z0: 270, z1: 276, top: 60 };
+    const r = rig({ at: [100, 8, 300], yaw: 0, world: new TestWorld([wall]) });
+    r.targets.push(walker(new Vector3(100, GROUND + 1.2, 262), new Vector3(), () => r.sim));
+    r.run(0.1, { brake: 1 });
+    expect(r.sim.target).toBeNull();
+  });
+});
+
+describe('landing and perching', () => {
+  it('lands with brake and down, then takes off with forward', () => {
+    const { sim, run, log } = rig({ at: [0, 30, 300], yaw: 0 });
+    run(14, { brake: 1, climb: -1 });
+    expect(sim.mode).toBe('perched');
+    expect(sim.position.y).toBeCloseTo(GROUND + STAND, 1);
+    run(3, { forward: 1 });
+    expect(sim.mode).toBe('flying');
+    expect(sim.position.y).toBeGreaterThan(GROUND + 2);
+    expect(log.filter((e) => e !== 'player:bump')).toEqual(['player:perch', 'player:takeoff']);
+  });
+
+  it('lands by itself after a low glide without input, and never on forward', () => {
+    const a = rig({ at: [0, GROUND + 2.5, 1500], yaw: 0 });
+    a.run(12);
+    expect(a.sim.mode).toBe('perched');
+    const b = rig({ at: [0, GROUND + 2.5, 1500], yaw: 0 });
+    b.run(12, { forward: 1, climb: -1 });
+    expect(b.sim.mode).toBe('flying');
+  });
+
+  it('prefers a lamp post to the ground', () => {
+    const post: Box = { x0: -0.6, x1: 0.6, z0: 283, z1: 284.2, top: 11, kind: 'prop' };
+    const { sim, run } = rig({ at: [0, 13.2, 300], yaw: 0, world: new TestWorld([post]) });
+    run(9, { brake: 1 });
+    expect(sim.mode).toBe('perched');
+    expect(sim.position.y).toBeGreaterThan(GROUND);
+  });
+
+  it('floats on water and jumps off when somebody shoos it', () => {
+    const { sim, run, log } = rig({ at: [900, 6, 300], yaw: 0 });
+    run(8, { brake: 1, climb: -1 });
+    expect(sim.mode).toBe('floating');
+    sim.launch('shooed');
+    expect(sim.mode).toBe('flying');
+    run(1.5);
+    expect(sim.position.y).toBeGreaterThan(3);
+    expect(log).toContain('player:splash');
+  });
+
+  it('lands on a moving car and rides with it', () => {
+    let time = () => 0;
+    const car: Carrier = {
+      id: 1, kind: 'car', half: { x: 0.8, z: 1.3 },
+      roof(out) {
+        out.set(0, GROUND + 1.5, 300 - 8 * time());
+        return { yaw: 0, speed: 8 };
+      },
+    };
+    const r = rig({ at: [0, GROUND + 4, 312], yaw: 0, carrier: car });
+    time = () => r.sim.time;
+    r.run(12, { brake: 0.62, climb: -0.4 }, 1 / 60, () => undefined);
+    if (r.sim.mode !== 'riding') r.run(0);
+    expect(r.sim.mode).toBe('riding');
+    expect(r.sim.carrier?.id).toBe(1);
+    const z = r.sim.position.z;
+    r.run(2);
+    expect(z - r.sim.position.z).toBeCloseTo(16, 0);
+    expect(r.sim.position.y).toBeCloseTo(GROUND + 1.5 + STAND, 1);
+  });
+});
+
+describe('safety', () => {
+  const street = () => {
+    const boxes: Box[] = [TOWER];
+    for (let i = -8; i < 8; i++) for (let j = -8; j < 8; j++) boxes.push({ x0: i * 40, x1: i * 40 + 28, z0: j * 40, z1: j * 40 + 28, top: 9 + ((i * 7 + j * 13 + 200) % 23) });
+    return new TestWorld(boxes);
+  };
+
+  it('never ends inside a building or below the ground, whatever the player does', () => {
+    const world = street();
+    let seed = 1;
+    let inside = 0;
+    let low = Infinity;
+    const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let trial = 0; trial < 14; trial++) {
+      const { run } = rig({ at: [random() * 400 - 200, 45, random() * 400 - 200], yaw: random() * 360, world });
+      for (let k = 0; k < 12; k++) {
+        const c = { forward: random() > 0.4 ? 1 : 0, brake: random() > 0.8 ? 1 : 0, turn: Math.round(random() * 2 - 1), climb: random() > 0.35 ? -1 : random() > 0.5 ? 1 : 0, burst: random() > 0.7 };
+        run(2, c, 1 / 60, (s) => {
+          const p = s.position;
+          low = Math.min(low, p.y);
+          for (const b of world.boxes) if (p.x > b.x0 + 0.5 && p.x < b.x1 - 0.5 && p.z > b.z0 + 0.5 && p.z < b.z1 - 0.5 && p.y < b.top - 0.5) inside++;
+        });
+      }
+    }
+    expect(inside).toBe(0);
+    expect(low).toBeGreaterThan(GROUND + 0.05);
+  });
+
+  it('follows a street without steering', () => {
+    const { sim, run, log } = rig({ at: [34, 7, 300], yaw: 4, world: street() });
+    run(14, { forward: 0.4 });
+    expect(sim.position.z).toBeLessThan(120);
+    expect(log.filter((e) => e === 'player:bump').length).toBeLessThanOrEqual(1);
+  });
+
+  it('gets out when it starts inside a building', () => {
+    const world = street();
+    const { sim, run } = rig({ at: [14, 5, 14], yaw: 0, world });
+    run(3, { forward: 1 });
+    expect(world.surface(sim.position.x, sim.position.z).y).toBeLessThan(sim.position.y + 0.1);
+  });
+
+  it('has no broken numbers for any frame time', () => {
+    for (const dt of [0, 1e-5, 0.004, 1 / 144, 1 / 60, 1 / 30, 0.1]) {
+      const { sim, run, targets } = rig({ at: [0, 40, 300], yaw: 0 });
+      targets.push(walker(new Vector3(0, GROUND + 1, 260), new Vector3(), () => sim));
+      const steps = 90;
+      for (const c of [{ forward: 1 }, { snatch: true }, { brake: 1, climb: -1 }, { turn: -1, burst: true }, {}] as const) run(Math.max(dt, 1e-6) * steps, c, Math.max(dt, 1e-6) === dt ? dt : 0.5);
+      for (let i = 0; i < 10; i++) sim.update(dt, makeControls());
+      const p = sim.position;
+      expect(Number.isFinite(p.x + p.y + p.z + sim.yaw + sim.roll + sim.pitch + sim.speed + sim.flight.airspeed)).toBe(true);
+    }
+  });
+
+  it('flies almost the same way at 30 and at 120 frames per second', () => {
+    const at = [30, 120].map((fps) => {
+      const { sim, run } = rig({ at: [0, 120, 900], yaw: 0 });
+      run(4, { forward: 1 }, 1 / fps);
+      run(3, { forward: 1, turn: 0.7, climb: -0.5 }, 1 / fps);
+      return sim.position.clone();
+    });
+    expect(at[0]!.distanceTo(at[1]!)).toBeLessThan(4);
+  });
+});
+
+describe('rising air', () => {
+  const sky = { cloudCover: 1, sunElevation: 10, rain: 0, now: new Date(0), tide: 0 };
+  it('lifts in front of a tall building when the wind blows against it', () => {
+    const world = new TestWorld([{ x0: 0, x1: 20, z0: -20, z1: 20, top: 63 }]);
+    const field = new LiftField(null);
+    const windward = field.at(-5, 45, 0, world, { ...sky, wind: new Vector3(10, 0, 0) });
+    const lee = field.at(-5, 45, 0, world, { ...sky, wind: new Vector3(-10, 0, 0) });
+    expect(windward).toBeGreaterThan(1);
+    expect(lee).toBeLessThan(0.1);
+  });
+  it('lifts over the sea wall when the wind comes from the sea', () => {
+    // Land on the left of the line: a line to the east has land in the north (negative z).
+    const coast = { start: new Uint32Array([0, 2]), xs: new Float32Array([0, 70]), zs: new Float32Array([0, 0]) };
+    const field = new LiftField({ ground: { coast, coastKind: new Uint8Array([1]) } } as never);
+    const world = new TestWorld([]);
+    const onshore = { ...sky, wind: new Vector3(0, 0, -9) };
+    expect(field.at(35, GROUND + 6, -2, world, onshore)).toBeGreaterThan(1.5);
+    expect(field.at(35, GROUND + 6, -2, world, { ...sky, wind: new Vector3(0, 0, 9) })).toBe(0);
+    expect(field.at(35, GROUND + 80, -2, world, onshore)).toBe(0);
+  });
+  it('has weak thermals over land on sunny days only', () => {
+    const field = new LiftField(null);
+    const world = new TestWorld([]);
+    let best = 0;
+    let cloudy = 0;
+    for (let x = -1200; x < 0; x += 20) {
+      for (let z = -600; z < 600; z += 20) {
+        const now = new Date(360_000);
+        best = Math.max(best, field.at(x, 150, z, world, { ...sky, wind: new Vector3(), cloudCover: 0.1, sunElevation: 50, now }));
+        cloudy = Math.max(cloudy, field.at(x, 150, z, world, { ...sky, wind: new Vector3(), now }));
+      }
+    }
+    expect(best).toBeGreaterThan(0.8);
+    expect(best).toBeLessThan(2.6);
+    expect(cloudy).toBe(0);
+  });
+});
+
+describe('gull model', () => {
+  it('has the size of an adult herring gull', () => {
+    expect(BODY_BACK - BODY_FRONT + 0.055 + 0.08).toBeGreaterThan(0.58);
+    const tip = Math.max(...wingFeathers().map((f) => f.root.x + Math.cos(f.angle) * f.length));
+    expect(tip * 2).toBeGreaterThan(1.35);
+    expect(tip * 2).toBeLessThan(1.5);
+    expect(HAND.x).toBeLessThan(tip);
+    const p = bodyPoint(0.02, Math.PI / 2, { x: 0, y: 0, z: 0 });
+    expect(p.x).toBeGreaterThan(0.06);
+  });
+
+  it('has a clean mesh: finite numbers, unit normals and full skin weights', () => {
+    const g = buildGeometry(buildBones());
+    for (const name of ['position', 'normal', 'uv', 'skinWeight', 'aFold', 'aFoldNormal', 'aExtra']) {
+      const a = g.getAttribute(name).array as Float32Array;
+      expect(a.every(Number.isFinite), name).toBe(true);
+    }
+    const w = g.getAttribute('skinWeight').array as Float32Array;
+    for (let i = 0; i < w.length; i += 4) expect(Math.abs(w[i]! + w[i + 1]! + w[i + 2]! + w[i + 3]! - 1)).toBeLessThan(1e-4);
+    expect(g.index!.count / 3).toBeLessThan(18000);
+    expect(g.getAttribute('position').count).toBeLessThan(65536);
+  });
+});

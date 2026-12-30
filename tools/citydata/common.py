@@ -3,30 +3,39 @@
 from __future__ import annotations
 
 import json
+import os
 import zipfile
 from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 import rasterio
+import shapely
+from affine import Affine
 from pyproj import Transformer
-from shapely.geometry import MultiPolygon, Polygon
-from shapely.ops import linemerge, polygonize, unary_union
-from shapely.geometry import LineString
+from rasterio import features
+from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
+from shapely.ops import polygonize, unary_union
+from shapely.strtree import STRtree
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data" / "raw"
 CACHE = ROOT / "data" / "cache"
-OUT = ROOT / "city"
+# FP_CITY_OUT lets a trial build write somewhere else, so it does not disturb a running game.
+OUT = Path(os.environ.get("FP_CITY_OUT", ROOT / "city"))
 ORIGIN_E, ORIGIN_N = 463000.0, 100000.0
 
-_to_grid = Transformer.from_crs(4326, 27700, always_xy=True)
+_to_grid = Transformer.from_crs(4326, 27700, always_xy=True, only_best=False)
+
+# Without the OSTN15 grid file pyproj falls back to a seven-parameter shift that is 1.5 m off here. The error is
+# the same (within 0.15 m) over the whole city, so a constant puts the map on the LiDAR. Measured against OSTN15.
+OSTN15_FIX_E, OSTN15_FIX_N = -0.95, 1.19
 
 
 def project(lon, lat) -> np.ndarray:
     """WGS84 to the game frame. Returns an (n, 2) array of x, z in metres."""
     e, n = _to_grid.transform(np.asarray(lon, float), np.asarray(lat, float))
-    return np.stack([np.asarray(e) - ORIGIN_E, ORIGIN_N - np.asarray(n)], axis=-1)
+    return np.stack([np.asarray(e) + OSTN15_FIX_E - ORIGIN_E, ORIGIN_N - np.asarray(n) - OSTN15_FIX_N], axis=-1)
 
 
 @lru_cache(maxsize=None)
@@ -78,37 +87,53 @@ def boundary() -> Polygon:
 
 
 class Lidar:
-    """One LiDAR product as a 1 m grid. Cells without data are NaN."""
+    """One LiDAR product as a 1 m grid. Cells without data are NaN.
+
+    Reading the zip archives takes about 20 s for each product, so the joined grid is cached in data/cache.
+    The cache key holds the names and sizes of the tiles: a new tile makes a new cache by itself.
+    """
 
     E0, N0, E1, N1 = 455000, 95000, 470000, 110000
 
     def __init__(self, product: str) -> None:
+        paths = sorted((RAW / "lidar").glob(f"{product}_*.zip"))
+        self.tiles = [p.stem for p in paths]
+        key = ["v2"] + [[p.name, p.stat().st_size] for p in paths]
+        CACHE.mkdir(parents=True, exist_ok=True)
+        cache, note = CACHE / f"lidar_{product}.npy", CACHE / f"lidar_{product}.json"
+        if cache.exists() and note.exists() and json.loads(note.read_text("utf-8")) == key:
+            self.grid = np.load(cache)
+            return
         self.grid = np.full((self.N1 - self.N0, self.E1 - self.E0), np.nan, np.float32)
-        self.tiles: list[str] = []
-        for path in sorted((RAW / "lidar").glob(f"{product}_*.zip")):
-            with zipfile.ZipFile(path) as z:
-                names = [n for n in z.namelist() if n.lower().endswith(".tif")]
-            for name in names:
-                with rasterio.open(f"/vsizip/{path.as_posix()}/{name}") as src:
-                    data = src.read(1).astype(np.float32)
-                    data[(data < -40) | (data > 1000)] = np.nan
-                    if src.nodata is not None:
-                        data[data == np.float32(src.nodata)] = np.nan
-                    col = int(round(src.bounds.left)) - self.E0
-                    row = self.N1 - int(round(src.bounds.top))
-                    r0, c0 = max(row, 0), max(col, 0)
-                    r1 = min(row + data.shape[0], self.grid.shape[0])
-                    c1 = min(col + data.shape[1], self.grid.shape[1])
-                    if r1 > r0 and c1 > c0:
-                        part = data[r0 - row : r1 - row, c0 - col : c1 - col]
-                        view = self.grid[r0:r1, c0:c1]
-                        view[:] = np.where(np.isnan(part), view, part)
-            self.tiles.append(path.stem)
+        for path in paths:
+            self._add(path)
+        np.save(cache, self.grid)
+        note.write_text(json.dumps(key), "utf-8")
+
+    def _add(self, path: Path) -> None:
+        with zipfile.ZipFile(path) as z:
+            # The vegetation archives also hold a hill-shade picture ("_HS_"), which is not data.
+            names = [n for n in z.namelist() if n.lower().endswith(".tif") and "_HS_" not in n]
+        for name in names:
+            with rasterio.open(f"/vsizip/{path.as_posix()}/{name}") as src:
+                data = src.read(1).astype(np.float32)
+                data[(data < -40) | (data > 70000)] = np.nan
+                if src.nodata is not None:
+                    data[data == np.float32(src.nodata)] = np.nan
+                col = int(round(src.bounds.left)) - self.E0
+                row = self.N1 - int(round(src.bounds.top))
+                r0, c0 = max(row, 0), max(col, 0)
+                r1 = min(row + data.shape[0], self.grid.shape[0])
+                c1 = min(col + data.shape[1], self.grid.shape[1])
+                if r1 > r0 and c1 > c0:
+                    part = data[r0 - row : r1 - row, c0 - col : c1 - col]
+                    view = self.grid[r0:r1, c0:c1]
+                    view[:] = np.where(np.isnan(part), view, part)
 
     def index(self, x, z) -> tuple[np.ndarray, np.ndarray]:
         """Row and column of game positions."""
-        col = np.floor(np.asarray(x) + ORIGIN_E - self.E0).astype(int)
-        row = np.floor(self.N1 - (ORIGIN_N - np.asarray(z))).astype(int)
+        col = np.floor(np.asarray(x) - GRID_X0).astype(int)
+        row = np.floor(np.asarray(z) - GRID_Z0).astype(int)
         return np.clip(row, 0, self.grid.shape[0] - 1), np.clip(col, 0, self.grid.shape[1] - 1)
 
     def at(self, x, z) -> np.ndarray:
@@ -116,4 +141,47 @@ class Lidar:
         return self.grid[r, c]
 
 
-__all__ = ["linemerge"]
+# Game position of the north-west corner of the LiDAR grid. Row = z - GRID_Z0, column = x - GRID_X0.
+GRID_X0, GRID_Z0 = Lidar.E0 - ORIGIN_E, ORIGIN_N - Lidar.N1
+
+
+def raster(shapes, x0: float, z0: float, nx: int, nz: int, step: float = 1.0, dtype=np.uint8) -> np.ndarray:
+    """Burn shapes, or (shape, value) pairs, into a grid. A cell belongs to a shape when its centre is inside."""
+    shapes = [s for s in shapes if not (s[0] if isinstance(s, tuple) else s).is_empty]
+    if not shapes:
+        return np.zeros((nz, nx), dtype)
+    if nx * nz * len(shapes) < 60000 and not isinstance(shapes[0], tuple):
+        # The rasteriser needs several milliseconds to start. For one building a direct point test is far quicker.
+        gx, gz = np.meshgrid(x0 + step * (np.arange(nx) + 0.5), z0 + step * (np.arange(nz) + 0.5))
+        out = np.zeros(nx * nz, bool)
+        for shape in shapes:
+            shapely.prepare(shape)
+            out |= shapely.contains_xy(shape, gx.ravel(), gz.ravel())
+        return out.reshape(nz, nx).astype(dtype)
+    return features.rasterize(shapes, (nz, nx), transform=Affine(step, 0, x0, 0, step, z0), fill=0, dtype=dtype)
+
+
+@lru_cache(maxsize=1)
+def sea_area():
+    """The part of the map outside the coast line (mean high water): sea, harbours, creeks, beaches and mud.
+
+    OpenStreetMap draws the coast with the land on the left, which tells the two sides apart.
+    """
+    coast = [LineString(way_xy(e)) for e in osm("areas") if e.get("tags", {}).get("natural") == "coastline"]
+    frame = box(-6700, -9500, 7300, 5900)
+    faces = polygonize(unary_union(coast + [frame.exterior]).intersection(frame))
+    parts = [LineString(p) for line in coast for p in zip(line.coords[:-1], line.coords[1:])]
+    tree, sea = STRtree(parts), []
+    for face in faces:
+        ring = np.array(face.exterior.coords)
+        middle, votes = (ring[:-1] + ring[1:]) / 2, 0
+        for m in middle[:: max(1, len(middle) // 60)]:
+            near = parts[tree.nearest(Point(m))]
+            if near.distance(Point(m)) > 0.05:
+                continue
+            a, b = np.array(near.coords)
+            left = np.array([b[1] - a[1], a[0] - b[0]])
+            votes += -1 if face.contains(Point(m + left / np.hypot(*left) * 0.5)) else 1
+        if votes > 0:
+            sea.append(face)
+    return unary_union(sea)

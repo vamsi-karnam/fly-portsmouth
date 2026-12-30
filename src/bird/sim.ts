@@ -1,0 +1,839 @@
+/**
+ * Everything that the bird does, without rendering: flying, landing, standing, riding, floating, snatching, the boundary
+ * wind and the rules that keep it out of walls. `Bird` in index.ts adds the model, the camera and the input.
+ */
+import { Vector3 } from 'three';
+import type { Carrier, GameContext, PlayerMode, SnatchTarget, SurfaceHit, SurfaceKind } from '../core/contracts';
+import { SPAWN } from '../core/geo';
+import { Rng } from '../core/rng';
+import { CRUISE, Flight, makeControls, wrapAngle, type AirState, type Controls } from './flight';
+import { STAND, SWIM } from './gull/rest';
+import { clamp, clamp01, lerp, smooth } from './gull/shape';
+import { LiftField } from './lift';
+import { hermite, Swoop } from './swoop';
+
+export type SimContext = Pick<GameContext, 'world' | 'env' | 'life' | 'events' | 'quality' | 'options' | 'city'>;
+
+const STEP = 1 / 60;
+const RADIUS = 0.42;
+/** The bird sees food up to this distance. Touch players get more help. */
+const SNATCH_RANGE = 45;
+/** The wind that turns the bird back starts at this distance from the city boundary. */
+const EDGE = 120;
+/**
+ * More room over open water, metres. The council boundary follows the low-water line at Southsea, and a gull must be
+ * able to fly around the piers and look back at the beach.
+ */
+const SEA_ROOM = 320;
+/** Distances to look ahead for walls, as a share of the reach. */
+const PROBES = [0.3, 0.6, 1] as const;
+/** Distances to look ahead for the roof of a vehicle, metres. */
+const LEADS = [0, 1.6, 3.2, 5] as const;
+/** Below this height a sinking bird lands. */
+const SKIM_BAND = 1.75;
+
+/** Heading at the start: over the harbour mouth, with Old Portsmouth on the left. */
+export const START_YAW = 3.42;
+
+interface Perch {
+  kind: SurfaceKind;
+  label: string | undefined;
+  carrier: Carrier | null;
+  /** Place on the carrier (metres to its right, metres behind its middle) and heading relative to it. */
+  side: number;
+  back: number;
+  yaw: number;
+  /** The place on the tower where the game starts. */
+  spawn: boolean;
+  /** Wide and flat enough for a short walk. */
+  wide: boolean;
+}
+
+export class BirdSim {
+  readonly position = new Vector3(SPAWN.x, SPAWN.y + STAND, SPAWN.z);
+  readonly velocity = new Vector3();
+  readonly flight = new Flight();
+  readonly swoop = new Swoop();
+  mode: PlayerMode = 'perched';
+  yaw = START_YAW;
+  pitch = 0;
+  roll = 0;
+  yawRate = 0;
+  speed = 0;
+  clearance = 0;
+  lift = 0;
+  target: SnatchTarget | null = null;
+  carrier: Carrier | null = null;
+  time = 0;
+  /** Above 0 while the bird glides in to a perch, 1 at the touchdown. */
+  landing = 0;
+  /** True from the contact until the end of the climb. */
+  carrying = false;
+  /** Walking speed, m/s, and turning on the spot, rad/s, for the model. */
+  walk = 0;
+  turnRate = 0;
+  /** Air against a standing bird on a moving car, m/s. */
+  headwind = 0;
+  /** 1 right after a bump or a scare, fades in about a second. */
+  shock = 0;
+  /** A target for tests, used when city life has none. */
+  extra: SnatchTarget | null = null;
+  perchedSince = 0;
+
+  private lifts: LiftField | null = null;
+  private readonly perch: Perch = { kind: 'roof', label: undefined, carrier: null, side: 0, back: 0, yaw: 0, spawn: true, wide: false };
+  private readonly air: AirState = { wind: new Vector3(), rough: 0, lift: 0, room: 50, altitude: 0 };
+  private readonly controls: Controls = makeControls();
+  /** The controls after the help and the wind have changed them. */
+  private readonly own: Controls = makeControls();
+  private readonly rng = new Rng(77);
+  private readonly single: SnatchTarget[] = [];
+  private started = false;
+
+  private nextLift = 0;
+  private liftTarget = 0;
+  private nextEdge = 0;
+  private edge = 1000;
+  /** 1 over water, 0 over land, with a slow change so that the wind never jumps. */
+  private seaward = 0;
+  private overWater = false;
+  private readonly inward = new Vector3();
+  private edgeEvent = false;
+  private nextAvoid = 0;
+  private avoidTurn = 0;
+  private avoidClimb = 0;
+  private avoidBrake = 0;
+  private lastBump = -9;
+  private badSince = -1;
+  private nextTarget = 0;
+  private snatchUntil = -1;
+  private lowSince = -1;
+  private sinkSince = -1;
+  private nextPerchCheck = 0;
+  private nextLand = 0;
+  private walkUntil = 0;
+  private nextWalk = 0;
+  private lastLaunch = -9;
+  private speedBefore = CRUISE;
+
+  /** Landing curve: start, start tangent, seat, end tangent. */
+  private readonly l0 = new Vector3();
+  private readonly lm0 = new Vector3();
+  private readonly l1 = new Vector3();
+  private readonly lm1 = new Vector3();
+  private landSeconds = 1;
+
+  private readonly v1 = new Vector3();
+  private readonly v2 = new Vector3();
+  private readonly n = new Vector3();
+  private readonly before = new Vector3();
+  /** Last position in free air. */
+  private readonly good = new Vector3(SPAWN.x, SPAWN.y + STAND, SPAWN.z);
+
+  private readonly takeoffMessage: { reason: 'input' | 'shooed' | 'shaken' } = { reason: 'input' };
+  private readonly bumpMessage = { speed: 0 };
+
+  constructor(private readonly ctx: SimContext) {}
+
+  /** Runs the simulation. Large steps are cut into small ones, so slow devices fly the same way. */
+  update(dt: number, controls: Controls): void {
+    if (!this.started) this.place();
+    if (!(dt > 0)) return;
+    const steps = Math.max(1, Math.ceil(dt / STEP - 1e-6));
+    copyControls(this.controls, controls);
+    for (let i = 0; i < steps; i++) {
+      this.step(dt / steps, this.controls);
+      this.controls.snatch = false;
+      this.controls.go = false;
+    }
+  }
+
+  private place(): void {
+    this.started = true;
+    this.lifts = new LiftField(this.ctx.city ?? null);
+    const { at, yaw } = this.ctx.options;
+    if (yaw !== null) this.yaw = (yaw * Math.PI) / 180;
+    if (at) this.teleport(at[0], at[1], at[2], this.yaw);
+    else {
+      this.position.set(SPAWN.x, this.spawnHeight() + STAND, SPAWN.z);
+      this.settle('roof', this.perch.label, null);
+      this.perch.spawn = true;
+      this.perch.wide = false;
+    }
+  }
+
+  /** The tower is a landmark that can arrive later than the bird. Until then the known height is used. */
+  private spawnHeight(): number {
+    const hit = this.ctx.world.surface(SPAWN.x, SPAWN.z, SPAWN.y + 12);
+    if (hit.y < 150) return SPAWN.y;
+    this.perch.label = hit.label;
+    return hit.y;
+  }
+
+  // ------------------------------------------------------------------ public actions
+
+  launch(reason: 'input' | 'shooed' | 'shaken'): void {
+    if (this.mode !== 'perched' && this.mode !== 'riding' && this.mode !== 'floating') return;
+    const p = this.position;
+    const fromWater = this.mode === 'floating';
+    const carried = this.carrier ? this.velocity.length() : 0;
+    // Is the ground far below in front of the bird? Then it tips over the edge.
+    const ahead = this.ctx.world.surface(p.x + Math.sin(this.yaw) * 5, p.z - Math.cos(this.yaw) * 5, p.y).y;
+    const fall = reason !== 'shooed' && p.y - ahead > 26;
+    if (reason !== 'input') this.shock = 1;
+    this.flight.launch(this.yaw, fall, 5.5 + carried, reason === 'input' ? 1 : 1.35);
+    p.y += 0.12;
+    this.mode = 'flying';
+    this.carrier = null;
+    this.perch.carrier = null;
+    this.perch.spawn = false;
+    this.landing = 0;
+    this.walk = this.turnRate = this.headwind = 0;
+    this.lastLaunch = this.time;
+    this.lowSince = this.sinkSince = -1;
+    this.takeoffMessage.reason = reason;
+    this.ctx.events.emit('player:takeoff', this.takeoffMessage);
+    if (fromWater) this.ctx.events.emit('player:splash', { at: p.clone() });
+  }
+
+  teleport(x: number, y: number, z: number, yaw = this.yaw): void {
+    this.started = true;
+    this.lifts ??= new LiftField(this.ctx.city ?? null);
+    const { y: top, kind, label } = this.ctx.world.surface(x, z, y + 0.6);
+    this.yaw = wrapAngle(yaw);
+    this.pitch = this.roll = this.yawRate = 0;
+    this.landing = 0;
+    this.carrier = this.perch.carrier = null;
+    this.carrying = false;
+    this.target = null;
+    this.edge = 1000;
+    this.nextEdge = 0;
+    this.badSince = -1;
+    this.perch.spawn = false;
+    this.position.set(x, Math.max(y, top + (kind === 'water' ? SWIM : STAND)), z);
+    if (y - top < 0.5) {
+      this.position.y = top + (kind === 'water' ? SWIM : STAND);
+      this.settle(kind, label, null);
+      return;
+    }
+    this.mode = 'flying';
+    this.velocity.set(Math.sin(yaw) * CRUISE, 0, -Math.cos(yaw) * CRUISE);
+    this.flight.resume(this.velocity, this.yaw);
+    this.good.copy(this.position);
+    this.lastLaunch = this.time;
+  }
+
+  impulse(v: Vector3): void {
+    if (this.mode === 'flying') this.flight.push.add(v);
+    else if (v.lengthSq() > 9 && this.mode !== 'swooping' && this.mode !== 'returning') {
+      this.launch('shaken');
+      this.flight.push.add(v);
+    }
+  }
+
+  // ------------------------------------------------------------------ one step
+
+  private step(dt: number, c: Controls): void {
+    this.time += dt;
+    this.shock = Math.max(0, this.shock - dt * 1.1);
+    const yawBefore = this.yaw;
+    if (this.mode === 'flying') {
+      if (this.landing > 0) this.stepLanding(dt, c);
+      else this.stepFlying(dt, c);
+    } else if (this.mode === 'swooping' || this.mode === 'returning') this.stepSwoop(dt);
+    else this.stepPerched(dt, c);
+
+    const p = this.position;
+    const v = this.velocity;
+    if (!Number.isFinite(p.x + p.y + p.z + v.x + v.y + v.z + this.yaw)) {
+      // Never let a broken number reach the camera.
+      this.teleport(this.good.x, this.good.y + 5, this.good.z, Number.isFinite(yawBefore) ? yawBefore : START_YAW);
+    }
+    if (this.time >= this.nextTarget) {
+      this.nextTarget = this.time + 0.1;
+      if (this.mode !== 'swooping' && this.mode !== 'returning') this.findTarget();
+    }
+    // A press just before the crosshair appears still counts.
+    if (c.snatch) this.snatchUntil = this.time + 0.5;
+    if (this.time < this.snatchUntil && this.target && this.landing === 0) {
+      this.snatchUntil = -1;
+      this.beginSwoop();
+    }
+    this.speed = Math.hypot(v.x, v.z);
+  }
+
+  /** The highest surface under a point, with vehicles. The result object is shared: read it at once. */
+  private under(x: number, z: number, maxY: number): SurfaceHit {
+    const moving = this.ctx.life.surfaces.surfaceAt(x, z, maxY);
+    const fixed = this.ctx.world.surface(x, z, maxY);
+    return moving && moving.y > fixed.y ? moving : fixed;
+  }
+
+  private stepFlying(dt: number, c: Controls): void {
+    const { world, env } = this.ctx;
+    const p = this.position;
+    const f = this.flight;
+    const v = this.velocity;
+
+    // ---- the air around the bird
+    const below = this.under(p.x, p.z, p.y + 0.3).y;
+    const next = world.surface(p.x + v.x * 0.45, p.z + v.z * 0.45, p.y + 0.4).y;
+    this.clearance = p.y - below;
+    const room = p.y - Math.max(below, next);
+    if (this.time >= this.nextLift) {
+      this.nextLift = this.time + 0.2;
+      this.liftTarget = this.lifts!.at(p.x, p.y, p.z, world, env);
+    }
+    this.lift += (this.liftTarget - this.lift) * (1 - Math.exp(-dt * 2.2));
+    this.air.wind.copy(env.wind);
+    this.air.lift = this.lift;
+    // At the start of a drop the edge is still under the feet. It must not hold the bird up.
+    this.air.room = f.dropping && this.time - this.lastLaunch < 0.65 ? 40 : room;
+    this.air.altitude = p.y;
+    this.air.rough = clamp01(env.gust / 22);
+
+    // ---- help and wind that change the controls
+    const own = copyControls(this.own, c);
+    this.avoid(own, c);
+    this.boundary(dt, own);
+    f.step(dt, own, this.air);
+    // Light buffeting. The bird moves, the view stays calm.
+    const rough = this.air.rough * smooth(3, 25, room);
+    f.push.x += Math.sin(this.time * 2.7) * rough * dt * 2.4;
+    f.push.y += Math.sin(this.time * 3.9 + 1) * rough * dt * 2.8;
+    f.push.z += Math.cos(this.time * 2.2) * rough * dt * 2.4;
+
+    v.copy(f.velocity);
+    p.addScaledVector(v, dt);
+    this.yaw = f.yaw;
+    this.pitch = f.pitch;
+    this.roll = f.roll;
+    this.yawRate = f.yawRate;
+
+    this.contact(dt, own);
+    if (this.mode === 'flying' && this.landing === 0) this.tryLanding(c, own);
+  }
+
+  /** Pushes the bird out of solid things and gives a small bounce. */
+  private contact(dt: number, c: Controls): void {
+    const { world, life } = this.ctx;
+    const p = this.position;
+    const f = this.flight;
+    this.v1.copy(p);
+    let hit = world.collide(p, RADIUS, this.n);
+    // Vehicles are not in the static world. Stay above their roofs.
+    const roof = life.surfaces.surfaceAt(p.x, p.z, p.y + 1.4);
+    if (roof && roof.kind !== 'water' && p.y < roof.y + RADIUS) {
+      p.y = roof.y + RADIUS;
+      if (!hit) this.n.set(0, 1, 0);
+      hit = true;
+    }
+    if (!hit) {
+      this.badSince = -1;
+      if (this.clearance > 1.5) this.good.copy(p);
+      return;
+    }
+    const into = -this.velocity.dot(this.n);
+    if (this.n.y > 0.7) {
+      // Floor or roof. A slow bird lands, a fast one skips off.
+      if (f.airspeed < 9.5 && c.forward < 0.3 && c.climb <= 0.1 && this.time - this.lastLaunch > 1.2) {
+        this.beginLanding(p.x, p.z, p.y + 0.3);
+        if (this.landing > 0) return;
+      }
+      if (f.climbRate < 0) f.climbRate = Math.min(1.6, -f.climbRate * 0.25);
+      if (into > 5) this.bump(into);
+    } else if (into > 0.2) {
+      const flat = Math.hypot(this.n.x, this.n.z) || 1;
+      const nx = this.n.x / flat, nz = this.n.z / flat;
+      const dx = Math.sin(f.yaw), dz = -Math.cos(f.yaw);
+      const facing = dx * nx + dz * nz;
+      if (facing < -0.05) {
+        // Turn the heading along the wall, and a little away from it.
+        const k = -facing * 1.3;
+        const turned = wrapAngle(Math.atan2(dx + nx * k, -(dz + nz * k)) - f.yaw);
+        f.yaw = wrapAngle(f.yaw + turned * Math.min(1, dt * (8 + into)));
+        f.airspeed = Math.max(5, f.airspeed * (1 - clamp01(-facing) * Math.min(0.5, into * 0.03)));
+      }
+      const back = Math.min(7, 1.4 + into * 0.32);
+      f.push.x += nx * back;
+      f.push.z += nz * back;
+      f.push.clampLength(0, 16);
+      if (into > 3.5) this.bump(into);
+    }
+    // Contact for a full second, or a big correction, means that the bird is caught inside something.
+    if (this.badSince < 0) this.badSince = this.time;
+    const caught = this.time - this.badSince > 1 && this.n.y < 0.7;
+    if (caught || this.v1.distanceTo(p) > 6 || p.y < world.groundHeight(p.x, p.z) - 0.5) this.rescue();
+  }
+
+  private bump(speed: number): void {
+    if (this.time - this.lastBump < 0.6) return;
+    this.lastBump = this.time;
+    this.shock = Math.max(this.shock, clamp01(speed / 18));
+    this.bumpMessage.speed = speed;
+    this.ctx.events.emit('player:bump', this.bumpMessage);
+  }
+
+  /** Moves the bird straight up into free air. */
+  private rescue(): void {
+    const top = this.ctx.world.surface(this.position.x, this.position.z).y;
+    this.position.y = Math.max(this.position.y, top + 3);
+    this.flight.climbRate = 2;
+    this.flight.push.set(0, 0, 0);
+    this.badSince = -1;
+  }
+
+  // ------------------------------------------------------------------ assistance
+
+  /** Looks ahead for walls. The help is weaker when the player steers. */
+  private avoid(own: Controls, c: Controls): void {
+    const f = this.flight;
+    if (this.time >= this.nextAvoid) {
+      this.nextAvoid = this.time + 0.1;
+      this.avoidTurn = this.avoidClimb = this.avoidBrake = 0;
+      if (f.airspeed > 6 && this.clearance < 90) this.look(c, clamp(f.airspeed * 0.95, 7, 26));
+    }
+    const free = 1 - Math.abs(c.turn);
+    own.turn = clamp(own.turn + this.avoidTurn * free, -1, 1);
+    if (c.climb > -0.3) own.climb = Math.max(own.climb, this.avoidClimb * 0.9);
+    own.brake = Math.max(own.brake, this.avoidBrake * free);
+  }
+
+  private look(c: Controls, reach: number): void {
+    const yaw = this.flight.yaw;
+    const front = this.blocked(yaw, reach);
+    if (front === 'free') return;
+    if (front === 'top') {
+      this.avoidClimb = 1;
+      return;
+    }
+    const right = this.blocked(yaw + 0.62, reach) === 'free';
+    const left = this.blocked(yaw - 0.62, reach) === 'free';
+    if (right || left) {
+      this.avoidTurn = right && left ? (c.turn < 0 ? -1 : 1) : right ? 1 : -1;
+      return;
+    }
+    // A dead end: slow down, climb and take the wider side.
+    this.avoidTurn = this.blocked(yaw + 1.3, reach * 0.8) === 'free' ? 1 : this.blocked(yaw - 1.3, reach * 0.8) === 'free' ? -1 : 0;
+    this.avoidBrake = 0.45;
+    this.avoidClimb = 0.8;
+  }
+
+  private blocked(yaw: number, reach: number): 'free' | 'top' | 'wall' {
+    const from = this.position;
+    const dx = Math.sin(yaw), dz = -Math.cos(yaw);
+    for (const k of PROBES) {
+      const probe = this.v2.set(from.x + dx * reach * k, from.y, from.z + dz * reach * k);
+      if (!this.ctx.world.collide(probe, 0.55, this.n)) continue;
+      if (this.n.y <= 0.7) return 'wall';
+      // A roof or a slope that rises above the flight path. The level-off rule deals with everything lower.
+      if (probe.y - from.y > 0.25) return 'top';
+    }
+    return 'free';
+  }
+
+  /** At the edge of the city a strong wind turns the bird back. It never feels like a wall. */
+  private boundary(dt: number, own: Controls): void {
+    const { world } = this.ctx;
+    const p = this.position;
+    this.seaward += ((this.overWater ? 1 : 0) - this.seaward) * (1 - Math.exp(-dt * (this.overWater ? 1.6 : 0.3)));
+    if (this.time >= this.nextEdge) {
+      this.overWater = world.isWater(p.x, p.z);
+      this.edge = world.boundaryDistance(p.x, p.z) + SEA_ROOM * this.seaward;
+      this.nextEdge = this.time + (this.edge < 260 ? 0.12 : clamp((this.edge - 200) / 60, 0.2, 3));
+      if (this.edge < EDGE + 20) {
+        const e = 9;
+        const gx = world.boundaryDistance(p.x + e, p.z) - world.boundaryDistance(p.x - e, p.z);
+        const gz = world.boundaryDistance(p.x, p.z + e) - world.boundaryDistance(p.x, p.z - e);
+        const l = Math.hypot(gx, gz);
+        if (l > 0.01) this.inward.set(gx / l, 0, gz / l);
+      } else if (this.edge > EDGE + 50) this.edgeEvent = false;
+    }
+    if (this.edge >= EDGE || this.inward.lengthSq() < 0.5) return;
+    const k = smooth(EDGE, 12, this.edge);
+    const f = this.flight;
+    const away = wrapAngle(Math.atan2(this.inward.x, -this.inward.z) - f.yaw);
+    if (Math.abs(away) > 0.7 || k > 0.75) {
+      if (!this.edgeEvent) {
+        this.edgeEvent = true;
+        this.ctx.events.emit('player:boundary', {});
+      }
+      own.turn = lerp(own.turn, clamp(away * 1.8, -1, 1), clamp01(0.45 + k * 1.6));
+    }
+    // The wind grows until it beats the quickest bird.
+    f.push.addScaledVector(this.inward, dt * (4 * smooth(EDGE, EDGE - 25, this.edge) + 40 * k));
+    f.push.y += dt * k * 3 * Math.sin(this.time * 6);
+  }
+
+  // ------------------------------------------------------------------ landing
+
+  private tryLanding(c: Controls, own: Controls): void {
+    const f = this.flight;
+    const p = this.position;
+    if (this.time < this.nextLand || this.time - this.lastLaunch < 1.4 || this.edge < 60) return;
+    this.nextLand = this.time + 0.08;
+    if (c.forward > 0.3 || c.climb > 0.2 || this.avoidTurn !== 0) {
+      this.lowSince = this.sinkSince = -1;
+      return;
+    }
+    const braking = own.brake > 0.4 && c.brake > 0.4;
+    const sinking = c.climb < -0.3;
+    const dx = Math.sin(f.yaw), dz = -Math.cos(f.yaw);
+
+    // A vehicle close below: match its speed and step onto the roof.
+    if (braking || sinking) {
+      for (const lead of LEADS) {
+        const roof = this.ctx.life.surfaces.surfaceAt(p.x + dx * lead, p.z + dz * lead, p.y + 0.4);
+        if (!roof?.carrier || p.y - roof.y > 7) continue;
+        this.beginLanding(p.x + dx * lead, p.z + dz * lead, p.y + 0.4);
+        if (this.landing > 0) return;
+      }
+    }
+    if (braking && f.airspeed < 9.5 && this.clearance < 7) {
+      const lead = clamp(f.airspeed * 0.55, 0.6, 5);
+      this.beginLanding(p.x + dx * lead, p.z + dz * lead, p.y + 0.3);
+      return;
+    }
+    const sinksLow = sinking && this.clearance < SKIM_BAND;
+    const glidesLow = !sinking && c.brake < 0.1 && Math.abs(c.turn) < 0.2 && this.clearance < 3;
+    this.sinkSince = sinksLow ? (this.sinkSince < 0 ? this.time : this.sinkSince) : -1;
+    this.lowSince = glidesLow ? (this.lowSince < 0 ? this.time : this.lowSince) : -1;
+    if ((sinksLow && this.time - this.sinkSince > 0.35) || (glidesLow && this.time - this.lowSince > 2.2)) {
+      const lead = clamp(f.airspeed * 0.75, 1, 14);
+      this.beginLanding(p.x + dx * lead, p.z + dz * lead, p.y + 0.3);
+    }
+  }
+
+  /** Chooses the best place near a point and starts the glide to it. */
+  private beginLanding(x: number, z: number, maxY: number): void {
+    const { world } = this.ctx;
+    const perch = this.perch;
+    let best = -Infinity;
+    for (let i = 0; i < 17; i++) {
+      // The point itself, then a small and a large ring around it.
+      const ring = i === 0 ? 0 : i < 9 ? 1.1 : 2.6;
+      const a = (i * Math.PI) / 4 + (i > 8 ? 0.39 : 0);
+      const cx = x + Math.cos(a) * ring;
+      const cz = z + Math.sin(a) * ring;
+      const { y, kind, label, carrier } = this.under(cx, cz, maxY);
+      let score = -ring * 0.55 - Math.abs(y - (this.position.y - 1)) * 0.08;
+      if (kind === 'prop') score += 2.6;
+      else if (kind === 'vehicle' || kind === 'boat') score += 2.2;
+      else if (kind === 'water') score -= 1.6;
+      else {
+        // A flat seat is better than a slope.
+        const side = world.surface(cx + 0.35, cz, y + 0.4).y;
+        const side2 = world.surface(cx, cz + 0.35, y + 0.4).y;
+        score += (kind === 'roof' ? 0.5 : 0) - Math.min(1.2, (Math.abs(side - y) + Math.abs(side2 - y)) * 0.8);
+      }
+      if (score <= best) continue;
+      // The body must have free air at the seat.
+      if (kind !== 'water' && !carrier && world.collide(this.v2.set(cx, y + 0.5, cz), 0.3, this.n)) continue;
+      if (carrier) {
+        const roof = carrier.roof(this.v2);
+        if (!roof) continue;
+        const ox = cx - this.v2.x, oz = cz - this.v2.z;
+        const cos = Math.cos(roof.yaw), sin = Math.sin(roof.yaw);
+        perch.side = clamp(ox * cos + oz * sin, -carrier.half.x * 0.55, carrier.half.x * 0.55);
+        perch.back = clamp(-ox * sin + oz * cos, -carrier.half.z * 0.6, carrier.half.z * 0.6);
+        // Gulls stand head to wind, so the bird faces the way the vehicle goes.
+        const relative = wrapAngle(this.yaw - roof.yaw);
+        perch.yaw = Math.abs(relative) < 2.2 ? relative * 0.25 : Math.PI;
+      }
+      best = score;
+      perch.kind = kind;
+      perch.label = label;
+      perch.carrier = carrier ?? null;
+      this.l1.set(cx, y + (kind === 'water' ? SWIM : STAND), cz);
+    }
+    if (best === -Infinity) return;
+    this.l0.copy(this.position);
+    const way = this.l0.distanceTo(this.l1);
+    this.landSeconds = clamp(way / Math.max(2.4, this.velocity.length() * 0.52), 0.55, 2.4);
+    this.lm0.copy(this.velocity).multiplyScalar(this.landSeconds);
+    this.landing = 1e-4;
+    perch.spawn = false;
+    this.lowSince = this.sinkSince = -1;
+  }
+
+  /** Writes the place of the bird on its carrier. */
+  private seat(out: Vector3): { yaw: number; speed: number } | false {
+    const { carrier, side, back } = this.perch;
+    const roof = carrier!.roof(out);
+    if (!roof) return false;
+    const cos = Math.cos(roof.yaw), sin = Math.sin(roof.yaw);
+    out.x += side * cos - back * sin;
+    out.z += side * sin + back * cos;
+    out.y += STAND;
+    return roof;
+  }
+
+  private stepLanding(dt: number, c: Controls): void {
+    const p = this.position;
+    this.before.copy(p);
+    let yaw = this.yaw;
+    // Arrive with a small drop, along the flight direction or with the movement of the vehicle.
+    this.lm1.set(Math.sin(this.yaw) * 0.9, -0.9, -Math.cos(this.yaw) * 0.9);
+    if (this.perch.carrier) {
+      const roof = this.seat(this.l1);
+      if (!roof) {
+        this.abortLanding();
+        return;
+      }
+      yaw = roof.yaw + this.perch.yaw;
+      this.lm1.set(Math.sin(roof.yaw) * roof.speed, -0.8, -Math.cos(roof.yaw) * roof.speed);
+    }
+    this.lm1.multiplyScalar(this.landSeconds);
+    this.landing = Math.min(1, this.landing + dt / this.landSeconds);
+    hermite(this.l0, this.lm0, this.l1, this.lm1, this.landing, p);
+    this.velocity.copy(p).sub(this.before).divideScalar(dt);
+    if (this.landing < 0.8 && this.ctx.world.collide(p, 0.2, this.n) && this.n.y < 0.7) {
+      // A wall is in the way: give up and fly on.
+      this.abortLanding();
+      return;
+    }
+    this.yaw = wrapAngle(this.yaw + wrapAngle(yaw - this.yaw) * (1 - Math.exp(-dt * 5)));
+    this.roll *= Math.exp(-dt * 5);
+    this.yawRate = 0;
+    this.pitch += (0.62 * smooth(0.1, 0.7, this.landing) - this.pitch) * (1 - Math.exp(-dt * 7));
+    this.clearance = Math.max(0, p.y - this.l1.y + STAND);
+    this.lift *= Math.exp(-dt * 3);
+    if ((c.forward > 0.3 || c.climb > 0.3 || c.go) && this.landing < 0.92) {
+      this.abortLanding();
+      return;
+    }
+    if (this.landing >= 1) {
+      const { kind, label, carrier } = this.perch;
+      this.settle(kind, label, carrier);
+      if (kind === 'water') this.ctx.events.emit('player:splash', { at: p.clone() });
+      this.ctx.events.emit('player:perch', { x: p.x, y: p.y, z: p.z, label, carrier: carrier ?? undefined });
+    }
+  }
+
+  private abortLanding(): void {
+    this.landing = 0;
+    this.velocity.clampLength(6, 30);
+    this.flight.resume(this.velocity, this.yaw, this.roll);
+    this.lastLaunch = this.time;
+  }
+
+  // ------------------------------------------------------------------ on a perch
+
+  private settle(kind: SurfaceKind, label: string | undefined, carrier: Carrier | null): void {
+    this.perch.kind = kind;
+    this.perch.label = label;
+    this.perch.carrier = carrier;
+    this.perch.wide = kind === 'ground' || kind === 'roof';
+    this.carrier = carrier;
+    this.mode = carrier ? 'riding' : kind === 'water' ? 'floating' : 'perched';
+    this.landing = 0;
+    this.velocity.set(0, 0, 0);
+    this.pitch = this.roll = this.yawRate = 0;
+    this.clearance = 0;
+    this.flight.airspeed = 0;
+    this.flight.power = 0;
+    this.perchedSince = this.time;
+    this.nextPerchCheck = this.time + 0.4;
+    this.nextWalk = this.time + this.rng.range(7, 14);
+    this.walkUntil = 0;
+  }
+
+  private stepPerched(dt: number, c: Controls): void {
+    const { world, env } = this.ctx;
+    const p = this.position;
+    const perch = this.perch;
+    this.lift = 0;
+    this.edge = 1000;
+    this.turnRate += (c.turn * 2.3 - this.turnRate) * (1 - Math.exp(-dt * 12));
+    if (Math.abs(this.turnRate) < 0.02) this.turnRate = 0;
+    this.yaw = wrapAngle(this.yaw + this.turnRate * dt);
+    this.walk = 0;
+
+    if (perch.carrier) {
+      this.before.copy(p);
+      const roof = this.seat(p);
+      if (!roof || p.distanceToSquared(this.before) > 400) {
+        // The vehicle is gone, or it moved to another place at once.
+        p.copy(this.before);
+        this.launch('shaken');
+        return;
+      }
+      perch.yaw = wrapAngle(perch.yaw + this.turnRate * dt);
+      this.yaw = wrapAngle(roof.yaw + perch.yaw);
+      this.velocity.set(Math.sin(roof.yaw) * roof.speed, 0, -Math.cos(roof.yaw) * roof.speed);
+      this.headwind += (roof.speed - this.headwind) * (1 - Math.exp(-dt * 3));
+    } else if (this.mode === 'floating') {
+      this.velocity.set(env.wind.x * 0.02, 0, env.wind.z * 0.02);
+      p.addScaledVector(this.velocity, dt);
+      p.y = env.tide + SWIM + Math.sin(this.time * 1.5) * 0.018 + Math.sin(this.time * 2.3 + 1) * 0.01;
+      if (this.time > this.nextPerchCheck) {
+        this.nextPerchCheck = this.time + 0.5;
+        const { y, kind, label } = world.surface(p.x, p.z, p.y + 0.6);
+        if (kind !== 'water') {
+          // The tide went out, or the bird drifted onto the beach.
+          p.y = y + STAND;
+          this.settle(kind, label, null);
+        }
+      }
+    } else {
+      this.velocity.set(0, 0, 0);
+      if (this.time > this.nextPerchCheck) {
+        this.nextPerchCheck = this.time + 0.5;
+        // Details of the city can arrive after the bird. Follow small changes of the surface, never a large fall.
+        const top = perch.spawn ? this.spawnHeight() : world.surface(p.x, p.z, p.y + 0.35).y;
+        const change = top + STAND - p.y;
+        if (Math.abs(change) > 0.01 && (change > -2.5 || perch.spawn)) p.y += change;
+        else if (change <= -2.5) {
+          this.launch('shaken');
+          return;
+        }
+      }
+      if (perch.wide && !perch.spawn) this.stroll(dt, c);
+    }
+    if (c.forward > 0.2 || c.climb > 0.2 || c.go) this.launch('input');
+  }
+
+  /** After a while on open ground the bird takes a few steps by itself. */
+  private stroll(dt: number, c: Controls): void {
+    if (this.time > this.nextWalk) {
+      this.walkUntil = this.time + this.rng.range(0.9, 2.4);
+      this.nextWalk = this.walkUntil + this.rng.range(5, 15);
+    }
+    if (this.time > this.walkUntil || Math.abs(c.turn) > 0.1) return;
+    const { world } = this.ctx;
+    const p = this.position;
+    const dx = Math.sin(this.yaw), dz = -Math.cos(this.yaw);
+    const { y, kind } = world.surface(p.x + dx * 0.4, p.z + dz * 0.4, p.y + 0.2);
+    const flat = Math.abs(y + STAND - p.y) < 0.09 && kind !== 'water';
+    if (!flat || world.collide(this.v2.set(p.x + dx * 0.4, p.y + 0.35, p.z + dz * 0.4), 0.25, this.n)) {
+      this.walkUntil = 0;
+      return;
+    }
+    this.walk = 0.34;
+    p.x += dx * this.walk * dt;
+    p.z += dz * this.walk * dt;
+    p.y += clamp(world.surface(p.x, p.z, p.y + 0.2).y + STAND - p.y, -0.2 * dt, 0.2 * dt);
+  }
+
+  // ------------------------------------------------------------------ snatch
+
+  private findTarget(): void {
+    const { life, quality, world } = this.ctx;
+    const p = this.position;
+    const range = SNATCH_RANGE * (quality.touch ? 1.15 : 1);
+    const cone = Math.cos(quality.touch ? 1.05 : 0.78);
+    const old = this.target;
+    let best: SnatchTarget | null = null;
+    let second: SnatchTarget | null = null;
+    let bestScore = Infinity;
+    let secondScore = Infinity;
+    if (this.landing === 0 && this.time - this.lastLaunch > 0.8 && !this.perch.spawn) {
+      let list = life.targets(p.x, p.z, range);
+      if (!list.length && this.extra) {
+        this.single[0] = this.extra;
+        list = this.single;
+      }
+      const fx = Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i]!;
+        if (!t.position(this.v1)) continue;
+        const dx = this.v1.x - p.x, dy = this.v1.y - p.y, dz = this.v1.z - p.z;
+        const distance = Math.hypot(dx, dy, dz);
+        if (distance > range || distance < 2.5 || dy > 3) continue;
+        const flat = Math.hypot(dx, dz);
+        const facing = flat < 3 ? 1 : (dx * fx + dz * fz) / flat;
+        if (facing < cone) continue;
+        // Near and in the middle wins. The old target keeps a small advantage, so the crosshair does not jump.
+        const score = (distance + 6) * (1 + 1.6 * (1 - facing)) * (old && t.id === old.id ? 0.72 : 1);
+        if (score < bestScore) {
+          second = best;
+          secondScore = bestScore;
+          best = t;
+          bestScore = score;
+        } else if (score < secondScore) {
+          second = t;
+          secondScore = score;
+        }
+      }
+    }
+    // Show only food that the bird can reach without hitting a wall.
+    const from = this.mode === 'flying' ? this.velocity : this.v2.set(0, 2, 0);
+    if (best && this.swoop.plan(world, p, from, this.yaw, best)) this.target = best;
+    else if (second && this.swoop.plan(world, p, from, this.yaw, second)) this.target = second;
+    else this.target = null;
+  }
+
+  private beginSwoop(): void {
+    const target = this.target!;
+    const flying = this.mode === 'flying';
+    const from = flying ? this.velocity : this.v2.set(0, 2.5, 0);
+    if (!this.swoop.plan(this.ctx.world, this.position, from, this.yaw, target)) {
+      this.target = null;
+      return;
+    }
+    this.speedBefore = flying ? clamp(this.flight.airspeed, 13, 30) : 14;
+    this.swoop.begin(this.position.y + (flying ? 0 : 4));
+    this.carrier = this.perch.carrier = null;
+    this.walk = this.turnRate = this.headwind = 0;
+    this.mode = 'swooping';
+    this.ctx.events.emit('snatch:start', { target });
+  }
+
+  private stepSwoop(dt: number): void {
+    const { world, events } = this.ctx;
+    const p = this.position;
+    const s = this.swoop;
+    const what = s.step(dt, p, this.velocity);
+    // The curve is planned through free air, but the target can move. Slide along anything solid.
+    if (!(s.phase === 'dive' && s.s > 0.8)) world.collide(p, 0.3, this.n);
+    this.steer(dt);
+    this.clearance = p.y - this.under(p.x, p.z, p.y + 0.3).y;
+    if (what === 'contact') {
+      const target = s.target!;
+      s.success = target.position(this.v1) && target.grab();
+      this.carrying = s.success;
+      s.planClimb(world, p, this.speedBefore);
+      this.mode = 'returning';
+      this.target = null;
+      if (target.kind === 'fish') events.emit('player:splash', { at: p.clone() });
+      events.emit('snatch:contact', { target, success: s.success });
+    } else if (what === 'end') {
+      const v = this.velocity;
+      p.y = s.altitude;
+      this.mode = 'flying';
+      this.carrying = false;
+      const yaw = Math.hypot(v.x, v.z) > 1 ? Math.atan2(v.x, -v.z) : this.yaw;
+      v.set(Math.sin(yaw), 0, -Math.cos(yaw)).multiplyScalar(this.speedBefore);
+      this.flight.resume(v, yaw, this.roll);
+      this.lastLaunch = this.time;
+      this.edge = 1000;
+      this.nextEdge = 0;
+      events.emit('snatch:end', { success: s.success });
+    }
+  }
+
+  /** Attitude from the movement along the curve. */
+  private steer(dt: number): void {
+    const v = this.velocity;
+    const flat = Math.hypot(v.x, v.z);
+    if (flat > 1.5) {
+      const turn = wrapAngle(Math.atan2(v.x, -v.z) - this.yaw);
+      const step = turn * (1 - Math.exp(-dt * 11));
+      this.yaw = wrapAngle(this.yaw + step);
+      this.yawRate += (clamp(step / dt, -4, 4) - this.yawRate) * (1 - Math.exp(-dt * 9));
+    }
+    this.roll += (clamp(this.yawRate * 0.62, -1.25, 1.25) - this.roll) * (1 - Math.exp(-dt * 7));
+    this.pitch += (clamp(Math.atan2(v.y, Math.max(flat, 3)), -1.15, 0.95) - this.pitch) * (1 - Math.exp(-dt * 10));
+  }
+}
+
+function copyControls(out: Controls, c: Controls): Controls {
+  out.forward = c.forward;
+  out.brake = c.brake;
+  out.turn = c.turn;
+  out.climb = c.climb;
+  out.burst = c.burst;
+  out.go = c.go;
+  out.snatch = c.snatch;
+  return out;
+}

@@ -1,13 +1,45 @@
 /** Height, surface and collision queries on the static city. No rendering here. */
 import { Vector3 } from 'three';
-import { REGION_SIZE, type CityStore, type RegionData } from '../core/city';
+import { GROUND, REGION_SIZE, ROOF, type CityStore, type RegionData } from '../core/city';
 import type { SurfaceHit, WorldQuery } from '../core/contracts';
+import { bilinear as smoothAt, inGrid, triangleHeight, type HeightGrid } from './build/heights';
+import { insideRing as insideFlat, ringOf } from './build/polygon';
+import type { Grid } from './build/raster';
+import { leanOf, roofHeight, roofParts, type RoofPart } from './build/roofs';
+import { deckHalf } from './build/structures';
 
 const CELL = 25;
 
 interface Footprint {
   region: RegionData;
   index: number;
+  /** The same roof pieces that the near mesh shows. Made at the first query. */
+  parts: RoofPart[] | null;
+}
+
+/** The land as it is drawn: level behind the quay walls, with a deep sea bed in front of them. */
+export interface GroundModel {
+  land: HeightGrid;
+  bed: Float32Array;
+  /** Signed distance to the coast on the same grid. */
+  coast: Float32Array;
+  types: { grid: Grid; values: Uint8Array };
+  /** Number of points, water level, points; one lake after the other. */
+  lakes: Float32Array;
+  /** Height of the road points on bridges, NaN on the ground. */
+  deck: Float32Array;
+}
+
+interface Lake {
+  ring: Float32Array;
+  level: number;
+  x0: number; x1: number; z0: number; z1: number;
+}
+
+interface DeckPart {
+  ax: number; ay: number; az: number;
+  bx: number; by: number; bz: number;
+  half: number;
 }
 
 /** A solid added by hand-made landmarks: a vertical prism with a flat or sloped top. */
@@ -36,14 +68,82 @@ export class CityQuery implements WorldQuery {
   ready = false;
   private readonly cells = new Map<number, Footprint[]>();
   private readonly solids = new Map<number, Solid[]>();
+  private readonly decks = new Map<number, DeckPart[]>();
+  private readonly lakes: Lake[] = [];
+  private model: GroundModel | null = null;
   private readonly hit: SurfaceHit = { y: 0, kind: 'ground' };
   /** Sea level now, set by the world system each frame. */
   seaLevel = 0;
   /** Set by the ground painter when it has a land-use raster. */
   groundTypeAt: ((x: number, z: number) => number) | null = null;
   isWaterAt: ((x: number, z: number) => boolean) | null = null;
+  /** Ground class from the fine raster of the loaded chunks, or -1. */
+  protected nearTypeAt: ((x: number, z: number) => number) | null = null;
 
   constructor(private readonly city: CityStore) {}
+
+  /** Switches the queries from the raw terrain to the land that is drawn. */
+  useGround(model: GroundModel): void {
+    this.model = model;
+    for (let i = 0; i < model.lakes.length; ) {
+      const n = model.lakes[i]!;
+      const level = model.lakes[i + 1]!;
+      const ring = model.lakes.subarray(i + 2, i + 2 + n * 2);
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (let k = 0; k < ring.length; k += 2) {
+        x0 = Math.min(x0, ring[k]!); x1 = Math.max(x1, ring[k]!);
+        z0 = Math.min(z0, ring[k + 1]!); z1 = Math.max(z1, ring[k + 1]!);
+      }
+      this.lakes.push({ ring, level, x0, x1, z0, z1 });
+      i += 2 + n * 2;
+    }
+    const { roads } = this.city;
+    const { start, xs, zs } = roads.lines;
+    for (let e = 0; e < roads.count; e++) {
+      if (Number.isNaN(model.deck[start[e]!]!)) continue;
+      const half = deckHalf(roads, e);
+      for (let k = start[e]!; k < start[e + 1]! - 1; k++) {
+        const part: DeckPart = { ax: xs[k]!, ay: model.deck[k]!, az: zs[k]!, bx: xs[k + 1]!, by: model.deck[k + 1]!, bz: zs[k + 1]!, half };
+        this.spread(this.decks, Math.min(part.ax, part.bx) - half, Math.max(part.ax, part.bx) + half, Math.min(part.az, part.bz) - half, Math.max(part.az, part.bz) + half, part);
+      }
+    }
+  }
+
+  /** Highest bridge deck at or below maxY, or -Infinity. */
+  private deckAt(x: number, z: number, maxY: number): number {
+    const list = this.decks.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
+    let best = -Infinity;
+    if (!list) return best;
+    for (const d of list) {
+      const ex = d.bx - d.ax, ez = d.bz - d.az;
+      const t = Math.min(1, Math.max(0, ((x - d.ax) * ex + (z - d.az) * ez) / (ex * ex + ez * ez || 1)));
+      if ((x - d.ax - ex * t) ** 2 + (z - d.az - ez * t) ** 2 > d.half * d.half) continue;
+      const y = d.ay + (d.by - d.ay) * t + 0.04;
+      if (y <= maxY && y > best) best = y;
+    }
+    return best;
+  }
+
+  /**
+   * Height of a road at a distance (metres) from its first node, on the ground or on a bridge. For wheels and feet
+   * that follow the road graph: surface() cannot know whether a car is on a bridge or below it.
+   */
+  roadHeight(edge: number, at: number): number {
+    const { start, xs, zs } = this.city.roads.lines;
+    const last = start[edge + 1]! - 1;
+    let k = start[edge]!;
+    let left = Math.max(0, at);
+    let length = Math.hypot(xs[k + 1]! - xs[k]!, zs[k + 1]! - zs[k]!);
+    while (k < last - 1 && left > length) {
+      left -= length;
+      k++;
+      length = Math.hypot(xs[k + 1]! - xs[k]!, zs[k + 1]! - zs[k]!);
+    }
+    const t = Math.min(1, left / (length || 1));
+    const deck = this.model?.deck;
+    if (deck && !Number.isNaN(deck[k]!)) return deck[k]! + (deck[k + 1]! - deck[k]!) * t + 0.04;
+    return this.groundHeight(xs[k]! + (xs[k + 1]! - xs[k]!) * t, zs[k]! + (zs[k + 1]! - zs[k]!) * t);
+  }
 
   addRegion(region: RegionData): void {
     const { start, xs, zs } = region.rings;
@@ -53,7 +153,7 @@ export class CityQuery implements WorldQuery {
         x0 = Math.min(x0, xs[k]!); x1 = Math.max(x1, xs[k]!);
         z0 = Math.min(z0, zs[k]!); z1 = Math.max(z1, zs[k]!);
       }
-      this.spread(this.cells, x0 - 1, x1 + 1, z0 - 1, z1 + 1, { region, index });
+      this.spread(this.cells, x0 - 1, x1 + 1, z0 - 1, z1 + 1, { region, index, parts: null });
     }
   }
 
@@ -78,11 +178,23 @@ export class CityQuery implements WorldQuery {
   }
 
   groundHeight(x: number, z: number): number {
-    const t = this.city.terrain;
-    const fx = (x - t.x0) / t.step;
-    const fz = (z - t.z0) / t.step;
-    if (fx < 0 || fz < 0 || fx >= t.nx - 1 || fz >= t.nz - 1) return this.farHeight(x, z);
-    return bilinear(t.h, t.nx, fx, fz);
+    const m = this.model;
+    const t = m ? m.land : this.city.terrain;
+    if (!inGrid(t, x, z)) return this.farHeight(x, z);
+    if (m) {
+      // Beside a quay wall the level land goes on under the drawn edge. Past the wall there is only the sea bed.
+      const k = Math.floor((z - t.z0) / t.step) * t.nx + Math.floor((x - t.x0) / t.step);
+      const corners = [k, k + 1, k + t.nx, k + t.nx + 1] as const;
+      if (corners.some((c) => t.h[c] !== m.bed[c]) && this.pastWall(m, x, z)) return Math.min(...corners.map((c) => m.bed[c]!));
+    }
+    return triangleHeight(t, x, z);
+  }
+
+  private pastWall(m: GroundModel, x: number, z: number): boolean {
+    const type = this.nearTypeAt?.(x, z) ?? -1;
+    if (type >= 0) return type === GROUND.dock;
+    const t = m.land;
+    return smoothAt(m.coast, t.nx, t.nz, (x - t.x0) / t.step, (z - t.z0) / t.step) < 0;
   }
 
   private farHeight(x: number, z: number): number {
@@ -93,51 +205,72 @@ export class CityQuery implements WorldQuery {
   }
 
   isWater(x: number, z: number): boolean {
-    return this.isWaterAt ? this.isWaterAt(x, z) : this.groundHeight(x, z) < this.seaLevel;
+    return this.waterLevel(x, z) > -Infinity;
+  }
+
+  /** Height of the calm water at a position: the tide, the level of a lake, or -Infinity on dry ground. */
+  waterLevel(x: number, z: number): number {
+    if (this.isWaterAt) return this.isWaterAt(x, z) ? this.seaLevel : -Infinity;
+    const m = this.model;
+    if (m && this.lakes.length && this.groundType(x, z) === GROUND.lake) {
+      for (const l of this.lakes) if (x > l.x0 && x < l.x1 && z > l.z0 && z < l.z1 && insideFlat(l.ring, x, z)) return l.level;
+    }
+    if (this.groundHeight(x, z) >= this.seaLevel) return -Infinity;
+    // Low land behind the sea defences stays dry.
+    if (m && inGrid(m.land, x, z)) {
+      const t = m.land;
+      if (smoothAt(m.coast, t.nx, t.nz, (x - t.x0) / t.step, (z - t.z0) / t.step) > 3) return -Infinity;
+    }
+    return this.seaLevel;
   }
 
   groundType(x: number, z: number): number {
-    return this.groundTypeAt?.(x, z) ?? 1;
+    const near = this.nearTypeAt?.(x, z) ?? -1;
+    if (near >= 0) return near;
+    if (this.groundTypeAt) return this.groundTypeAt(x, z);
+    if (!this.model) return GROUND.urban;
+    const { grid, values } = this.model.types;
+    const c = Math.floor((x - grid.x0) / grid.mpp), r = Math.floor((z - grid.z0) / grid.mpp);
+    return c < 0 || r < 0 || c >= grid.w || r >= grid.h ? GROUND.sea : values[r * grid.w + c]!;
   }
 
-  /** Roof height above a point inside a footprint, including the slope of simple roofs. */
-  private roofHeight(region: RegionData, index: number, x: number, z: number): number {
-    const walls = region.base[index]! + region.eaves[index]!;
+  /** Roof height above a point inside a footprint. It follows the drawn roof. */
+  private roofHeight(f: Footprint, x: number, z: number): number {
+    const { region, index } = f;
+    const walls = region.base[index]! + Math.max(1.8, region.eaves[index]!);
     const rise = region.rise[index]!;
-    if (rise < 0.2) return walls;
+    const kind = region.roof[index]!;
+    if (rise < 0.25 || kind === ROOF.flat) return walls;
     const { start, xs, zs } = region.rings;
-    const angle = region.ridge[index]!;
-    // Distance across the ridge, relative to the half width of the building.
-    const nx = Math.cos(angle);
-    const nz = Math.sin(angle);
-    let min = Infinity;
-    let max = -Infinity;
-    for (let k = start[index]!; k < start[index + 1]!; k++) {
-      const d = xs[k]! * nx + zs[k]! * nz;
-      min = Math.min(min, d);
-      max = Math.max(max, d);
-    }
-    const half = (max - min) / 2 || 1;
-    const off = Math.abs(x * nx + z * nz - (min + max) / 2) / half;
-    return walls + rise * Math.max(0, 1 - off);
+    f.parts ??= roofParts(ringOf(xs, zs, start[index]!, start[index + 1]!), kind, region.ridge[index]!, rise, leanOf(region.flags[index]!));
+    if (f.parts.length === 1) return walls + roofHeight(f.parts[0]!, x, z);
+    let best = 0;
+    for (const p of f.parts) if (insideFlat(p.poly, x, z)) best = Math.max(best, roofHeight(p, x, z));
+    return walls + best;
   }
 
   surface(x: number, z: number, maxY = Infinity): SurfaceHit {
     const hit = this.hit;
     const ground = this.groundHeight(x, z);
     hit.label = undefined;
-    if (ground < this.seaLevel && this.isWater(x, z)) {
-      hit.y = this.seaLevel;
+    const water = this.waterLevel(x, z);
+    if (water > ground) {
+      hit.y = water;
       hit.kind = 'water';
     } else {
       hit.y = ground;
+      hit.kind = 'ground';
+    }
+    const deck = this.deckAt(x, z, maxY);
+    if (deck > hit.y) {
+      hit.y = deck;
       hit.kind = 'ground';
     }
     const key = cellKey(Math.floor(x / CELL), Math.floor(z / CELL));
     for (const f of this.cells.get(key) ?? []) {
       const { start, xs, zs } = f.region.rings;
       if (!insideRing(xs, zs, start[f.index]!, start[f.index + 1]!, x, z)) continue;
-      const y = this.roofHeight(f.region, f.index, x, z);
+      const y = this.roofHeight(f, x, z);
       if (y <= maxY && y > hit.y) {
         hit.y = y;
         hit.kind = 'roof';
@@ -164,13 +297,14 @@ export class CityQuery implements WorldQuery {
       const to = start[f.index + 1]!;
       const top = base + f.region.eaves[f.index]! + f.region.rise[f.index]!;
       if (pos.y - radius > top || pos.y + radius < base - 2) continue;
-      if (this.pushOut(pos, radius, xs, zs, from, to, () => this.roofHeight(f.region, f.index, pos.x, pos.z), outNormal)) contact = true;
+      if (this.pushOut(pos, radius, xs, zs, from, to, () => this.roofHeight(f, pos.x, pos.z), outNormal)) contact = true;
     }
     for (const s of this.solids.get(key) ?? []) {
       if (pos.y - radius > s.top || pos.y + radius < s.bottom) continue;
       if (this.pushOut(pos, radius, s.xs, s.zs, 0, s.xs.length, () => s.top, outNormal)) contact = true;
     }
-    const floor = Math.max(this.groundHeight(pos.x, pos.z), this.isWater(pos.x, pos.z) ? this.seaLevel : -Infinity) + radius;
+    // A deck counts as the floor only when the bird is above it or just at its edge.
+    const floor = Math.max(this.groundHeight(pos.x, pos.z), this.waterLevel(pos.x, pos.z), this.deckAt(pos.x, pos.z, pos.y + 0.5)) + radius;
     if (pos.y < floor) {
       pos.y = floor;
       outNormal.y += 1;

@@ -1,0 +1,485 @@
+/**
+ * Streaming of the city. Every 2 km region has one far mesh for its buildings and one for its land. Around the
+ * player, 500 m chunks with more detail take their place: ground pictures, facades, road paint, street furniture.
+ * The workers build all of it. The main thread adds one heavy item for each frame.
+ */
+import { BufferAttribute, DynamicDrawUsage, Group, Mesh, type BufferGeometry, type Material, type Object3D, type WebGLRenderer } from 'three';
+import { CHUNK_SIZE, REGION_SIZE } from '../core/city';
+import type { GameContext } from '../core/contracts';
+import type { Quality } from '../core/quality';
+import { chunkRange, type FarGround } from './build/ground';
+import { disposeMaterial, facadeMaterial, farMaterial, groundMaterial, markingMaterial, solidMaterial } from './materials';
+import { attribute, bounds, facadeParts, farGeometry, FAR_SCALE, FAR_Y0, markingGeometry, picture, solidGeometry } from './render/meshes';
+import type { TreeList } from './build/trees';
+import type { WorkerPool } from './worker/pool';
+import type { Tasks } from './worker/protocol';
+
+type LayerName = 'ground' | 'buildings' | 'detail';
+
+interface Layer {
+  /** Level on the screen now, 0 = none. */
+  have: number;
+  /** Level that was asked from the workers, or "have". */
+  asked: number;
+  objects: Object3D[];
+  release: (() => void)[];
+}
+
+export interface Chunk {
+  cx: number;
+  cz: number;
+  distance: number;
+  /** The far mesh shows this chunk with its coarse shapes. */
+  coarse: boolean;
+  layers: Record<LayerName, Layer>;
+  /** Ground classes on a 2 m raster, when the ground is loaded. */
+  types: Uint8Array | null;
+  detail: Tasks['detail']['result'] | null;
+}
+
+interface Far {
+  mesh: Mesh;
+  full: Uint32Array;
+  blocks: Int32Array;
+  layer: LayerName;
+  dirty: boolean;
+}
+
+export interface Region {
+  i: number;
+  j: number;
+  distance: number;
+  /** The workers have the buildings of this region. */
+  told: boolean;
+  asked: boolean;
+  treesAsked: boolean;
+  exists: boolean;
+  buildings: Far | null;
+  land: Far | null;
+  trees: TreeList | null;
+}
+
+interface Step {
+  run: () => void;
+  bytes: number;
+}
+
+/** Distance limits in metres for level 1, 2, 3 of each layer. */
+function limits(q: Quality): Record<LayerName, readonly number[]> {
+  if (q.level === 'low') return { ground: [750, 130, 0], buildings: [q.detailDistance * 0.75, 110], detail: [240] };
+  if (q.level === 'medium') return { ground: [1250, 480, 130], buildings: [q.detailDistance * 0.75, 200], detail: [400] };
+  return { ground: [1700, 650, 180], buildings: [q.detailDistance * 0.75, 270], detail: [520] };
+}
+const BIAS: Record<LayerName, number> = { ground: 0, buildings: 30, detail: 110 };
+/** Beyond this distance the far city uses its coarse shapes, metres. */
+const COARSE = { low: 700, medium: 1300, high: 1900 } as const;
+/** Bytes that may go to the graphics card in one frame. */
+const FRAME_BYTES = 2.6e6;
+
+export class Streamer {
+  readonly root = new Group();
+  readonly regions: Region[] = [];
+  readonly chunks: Chunk[] = [];
+  /** Called when the detail of a chunk comes or goes. */
+  onDetail: (chunk: Chunk, shown: boolean) => void = () => {};
+  onRegion: (region: Region) => void = () => {};
+  private readonly byKey = new Map<number, Chunk>();
+  private readonly steps: Step[] = [];
+  private readonly uncull: Object3D[] = [];
+  private readonly facade = facadeMaterial();
+  private readonly solid = solidMaterial();
+  private readonly far = farMaterial();
+  private readonly paint = markingMaterial();
+  private overview: Material | null = null;
+  private scanX = Infinity;
+  private scanZ = Infinity;
+  private wait = 0;
+  private loading = 0;
+  private level = '';
+
+  constructor(private readonly ctx: GameContext, private readonly pool: WorkerPool, private readonly tide: { value: number }) {
+    this.root.name = 'city';
+    const empty = (): Layer => ({ have: 0, asked: 0, objects: [], release: [] });
+    const range = chunkRange(ctx.city.terrain);
+    for (let cx = range.x0; cx <= range.x1; cx++) {
+      for (let cz = range.z0; cz <= range.z1; cz++) {
+        const chunk: Chunk = { cx, cz, distance: Infinity, coarse: true, layers: { ground: empty(), buildings: empty(), detail: empty() }, types: null, detail: null };
+        this.chunks.push(chunk);
+        this.byKey.set(key(cx, cz), chunk);
+      }
+    }
+    const side = REGION_SIZE / CHUNK_SIZE;
+    for (let i = Math.floor(range.x0 / side); i <= Math.floor(range.x1 / side); i++) {
+      for (let j = Math.floor(range.z0 / side); j <= Math.floor(range.z1 / side); j++) {
+        this.regions.push({ i, j, distance: Infinity, told: false, asked: false, treesAsked: false, exists: ctx.city.hasRegion(i, j), buildings: null, land: null, trees: null });
+      }
+    }
+  }
+
+  chunkAt(x: number, z: number): Chunk | undefined {
+    return this.byKey.get(key(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE)));
+  }
+
+  /** The city-wide data is ready: the land can be shown. */
+  start(overview: Material): void {
+    this.overview = overview;
+  }
+
+  /** True when the place of the player can be shown: land, far city and the ground under the player. */
+  complete(x: number, z: number): boolean {
+    const chunk = this.chunkAt(x, z);
+    const near = this.regions.filter((r) => r.distance < 600);
+    return this.steps.length === 0 && near.every((r) => r.land && (!r.exists || r.buildings)) && (!chunk || (chunk.layers.ground.have > 0 && (chunk.layers.buildings.have > 0 || !this.regionOf(chunk)?.exists)));
+  }
+
+  private regionOf(c: Chunk): Region | undefined {
+    const side = REGION_SIZE / CHUNK_SIZE;
+    const i = Math.floor(c.cx / side), j = Math.floor(c.cz / side);
+    return this.regions.find((r) => r.i === i && r.j === j);
+  }
+
+  update(real: number, hurry: boolean): void {
+    for (const o of this.uncull) o.frustumCulled = true;
+    this.uncull.length = 0;
+    const { x, z } = this.ctx.player.position;
+    this.wait -= real;
+    if (hurry || this.wait <= 0 || Math.hypot(x - this.scanX, z - this.scanZ) > 25 || this.level !== this.ctx.quality.level) {
+      this.wait = 0.4;
+      this.scanX = x;
+      this.scanZ = z;
+      this.level = this.ctx.quality.level;
+      this.scan();
+    }
+    const started = performance.now();
+    let bytes = 0;
+    while (this.steps.length && (bytes === 0 || hurry || (bytes + this.steps[0]!.bytes < FRAME_BYTES && performance.now() - started < 3))) {
+      const step = this.steps.shift()!;
+      step.run();
+      bytes += step.bytes;
+    }
+    // One index list for each frame, because a list can have some megabytes.
+    for (const r of this.regions) {
+      const far = r.buildings?.dirty ? r.buildings : r.land?.dirty ? r.land : null;
+      if (!far) continue;
+      this.sift(far);
+      if (!hurry) break;
+    }
+  }
+
+  // -------------------------------------------------------------- what should be loaded
+
+  private scan(): void {
+    const { player, quality, camera } = this.ctx;
+    const { x, y, z } = player.position;
+    const up = Math.max(0, y - 20) * 0.6;
+    const boxDistance = (x0: number, z0: number, side: number) => Math.hypot(Math.max(0, x0 - x, x - x0 - side), Math.max(0, z0 - z, z - z0 - side), up);
+    const view = quality.viewDistance * 1.35;
+
+    for (const r of this.regions) {
+      r.distance = boxDistance(r.i * REGION_SIZE, r.j * REGION_SIZE, REGION_SIZE);
+      const visible = r.distance < view;
+      if (r.buildings) r.buildings.mesh.visible = visible;
+      if (r.land) r.land.mesh.visible = visible;
+      if (this.overview && !r.land && visible) this.askLand(r);
+      if (this.overview && r.told && !r.treesAsked) {
+        r.treesAsked = true;
+        void this.pool.ask('trees', { i: r.i, j: r.j }, () => r.distance + 400).then((t) => {
+          if (!t) return;
+          r.trees = t;
+          this.onRegion(r);
+        });
+      }
+    }
+    // Two regions at a time, the nearest first.
+    if (this.loading < 2) {
+      let best: Region | null = null;
+      for (const r of this.regions) if (r.exists && !r.asked && r.distance < view && (!best || r.distance < best.distance)) best = r;
+      if (best) void this.loadRegion(best);
+    }
+
+    const limit = limits(quality);
+    camera.getWorldDirection(forward);
+    for (const c of this.chunks) {
+      c.distance = boxDistance(c.cx * CHUNK_SIZE, c.cz * CHUNK_SIZE, CHUNK_SIZE);
+      const region = this.regionOf(c);
+      const coarse = c.distance > COARSE[quality.level] * (c.coarse ? 0.94 : 1.04);
+      if (coarse !== c.coarse) {
+        c.coarse = coarse;
+        if (region?.buildings) region.buildings.dirty = true;
+      }
+      for (const name of NAMES) {
+        const layer = c.layers[name];
+        const list = limit[name];
+        let want = 0;
+        for (let k = 0; k < list.length; k++) if (c.distance < list[k]!) want = k + 1;
+        // Keep a finer level a little longer, so a bird on the border does not load it again and again.
+        if (layer.have > want && c.distance < (list[layer.have - 1] ?? 0) * 1.15 + 40) want = layer.have;
+        if (name !== 'buildings' && !this.overview) continue;
+        if (name !== 'ground' && !region?.told) {
+          if (name === 'buildings' || region?.exists) continue;
+        }
+        if (want === layer.asked) continue;
+        layer.asked = want;
+        if (want === 0) this.clear(c, name);
+        else if (want !== layer.have) this.ask(c, name, want);
+      }
+      for (const o of c.layers.buildings.objects) o.renderOrder = 1 + Math.min(60, Math.floor(c.distance / 100));
+      for (const o of c.layers.ground.objects) o.renderOrder = 1.5 + Math.min(60, Math.floor(c.distance / 100));
+    }
+  }
+
+  private priority(c: Chunk, name: LayerName, level: number): () => number {
+    return () => {
+      if (c.layers[name].asked !== level) return Infinity;
+      const p = this.ctx.player.position;
+      const dx = c.cx * CHUNK_SIZE + CHUNK_SIZE / 2 - p.x, dz = c.cz * CHUNK_SIZE + CHUNK_SIZE / 2 - p.z;
+      const ahead = (dx * forward.x + dz * forward.z) / (Math.hypot(dx, dz) || 1);
+      return c.distance * (1.35 - 0.35 * ahead) + BIAS[name] + (level > 1 ? 60 : 0);
+    };
+  }
+
+  private ask(c: Chunk, name: LayerName, level: number): void {
+    const { cx, cz } = c;
+    const priority = this.priority(c, name, level);
+    const wanted = () => c.layers[name].asked === level;
+    if (name === 'buildings') {
+      void this.pool.ask('buildings', { cx, cz, lod: level > 1 ? 0 : 1 }, priority).then((m) => m && wanted() && this.addBuildings(c, level, m));
+    } else if (name === 'ground') {
+      const top = Math.min(1024, this.ctx.quality.groundTexture);
+      const size = level === 3 ? top : level === 2 ? Math.min(512, top) : 256;
+      void this.pool.ask('ground', { cx, cz, size, step: level > 1 ? 10 : 0 }, priority).then((m) => m && wanted() && this.addGround(c, level, size, m));
+    } else {
+      void this.pool.ask('detail', { cx, cz }, priority).then((m) => m && wanted() && this.addDetail(c, m));
+    }
+  }
+
+  private async loadRegion(r: Region): Promise<void> {
+    r.asked = true;
+    this.loading++;
+    try {
+      const data = await this.ctx.city.region(r.i, r.j);
+      void this.pool.tell('region', data);
+      r.told = true;
+      this.onRegion(r);
+      const near = () => r.distance;
+      void this.pool.ask('far', { i: r.i, j: r.j }, near).then((m) => {
+        if (!m || !m.index.length) return;
+        const g = farGeometry(m);
+        const mesh = new Mesh(g, this.far);
+        mesh.scale.copy(FAR_SCALE);
+        mesh.position.set(r.i * REGION_SIZE, FAR_Y0, r.j * REGION_SIZE);
+        g.boundingSphere = bounds(0, 0, REGION_SIZE, m.yMin - FAR_Y0, m.yMax - FAR_Y0, 80);
+        // The ball is measured in metres; undo the scale of the mesh, whose largest factor is FAR_SCALE.x.
+        g.boundingSphere.center.divide(FAR_SCALE);
+        g.boundingSphere.radius /= FAR_SCALE.x;
+        mesh.name = `far ${r.i}_${r.j}`;
+        mesh.renderOrder = 70;
+        const far = (r.buildings = this.asFar(mesh, m.index, m.blocks, 'buildings'));
+        this.later(m.position.byteLength + m.index.byteLength, () => {
+          this.show(mesh);
+          far.dirty = true;
+        });
+      });
+    } catch (error) {
+      console.error(error);
+      r.asked = false;
+    } finally {
+      this.loading--;
+    }
+  }
+
+  private askLand(r: Region): void {
+    const place = new Mesh();
+    r.land = { mesh: place, full: new Uint32Array(0), blocks: new Int32Array(0), layer: 'ground', dirty: false };
+    void this.pool.ask('terrain', { i: r.i, j: r.j }, () => r.distance * 0.5).then((m: FarGround | null) => {
+      if (!m) return;
+      const mesh = place as unknown as Mesh<BufferGeometry, Material>;
+      mesh.geometry.dispose();
+      mesh.geometry.setAttribute('position', attribute(m.position, 3));
+      mesh.geometry.setAttribute('normal', attribute(m.normal, 4, true));
+      mesh.geometry.setIndex(new BufferAttribute(m.index, 1));
+      mesh.geometry.boundingSphere = bounds(r.i * REGION_SIZE, r.j * REGION_SIZE, REGION_SIZE, m.yMin, m.yMax, 0);
+      mesh.material = this.overview!;
+      mesh.receiveShadow = true;
+      mesh.renderOrder = 71;
+      mesh.name = `land ${r.i}_${r.j}`;
+      r.land = this.asFar(place, m.index, m.blocks, 'ground');
+      this.later(m.position.byteLength, () => {
+        this.show(place);
+        r.land!.dirty = true;
+      });
+    });
+  }
+
+  private asFar(mesh: Mesh, full: Uint32Array, blocks: Int32Array, layer: LayerName): Far {
+    const index = new BufferAttribute(full.slice(), 1);
+    index.setUsage(DynamicDrawUsage);
+    mesh.geometry.setIndex(index);
+    return { mesh, full, blocks, layer, dirty: false };
+  }
+
+  /** Takes the near chunks out of a far mesh. */
+  private sift(far: Far): void {
+    far.dirty = false;
+    const index = far.mesh.geometry.index!;
+    const out = index.array as Uint32Array;
+    let used = 0;
+    for (let k = 0; k < far.blocks.length; k += 6) {
+      const chunk = this.byKey.get(key(far.blocks[k]!, far.blocks[k + 1]!));
+      if (chunk && chunk.layers[far.layer].have > 0) continue;
+      const level = chunk && !chunk.coarse ? 2 : 4;
+      const first = far.blocks[k + level]!, count = far.blocks[k + level + 1]!;
+      out.set(far.full.subarray(first, first + count), used);
+      used += count;
+    }
+    index.clearUpdateRanges();
+    if (used) index.addUpdateRange(0, used);
+    index.needsUpdate = true;
+    far.mesh.geometry.setDrawRange(0, used);
+  }
+
+  // -------------------------------------------------------------- results from the workers
+
+  private later(bytes: number, run: () => void): void {
+    this.steps.push({ run, bytes });
+  }
+
+  /** Adds an object and draws it once, also behind the camera, so the upload does not wait for a turn of the head. */
+  private show(object: Object3D): void {
+    this.root.add(object);
+    object.updateMatrixWorld(true);
+    object.matrixAutoUpdate = false;
+    if (object.frustumCulled) {
+      object.frustumCulled = false;
+      this.uncull.push(object);
+    }
+  }
+
+  private clear(c: Chunk, name: LayerName): void {
+    const layer = c.layers[name];
+    for (const o of layer.objects) o.removeFromParent();
+    for (const f of layer.release) f();
+    layer.objects = [];
+    layer.release = [];
+    if (name === 'detail' && c.detail) {
+      this.onDetail(c, false);
+      c.detail = null;
+    }
+    if (layer.have) this.mark(c, name);
+    layer.have = 0;
+  }
+
+  private mark(c: Chunk, name: LayerName): void {
+    const region = this.regionOf(c);
+    const far = name === 'buildings' ? region?.buildings : name === 'ground' ? region?.land : null;
+    if (far) far.dirty = true;
+  }
+
+  private swap(c: Chunk, name: LayerName, level: number, meshes: Mesh[], release: (() => void)[]): void {
+    this.clear(c, name);
+    const layer = c.layers[name];
+    layer.have = level;
+    layer.objects = meshes;
+    layer.release = [...meshes.map((m) => () => m.geometry.dispose()), ...release];
+    for (const m of meshes) this.show(m);
+    this.mark(c, name);
+  }
+
+  private sphere(c: Chunk, m: { yMin: number; yMax: number }, margin: number) {
+    return bounds(c.cx * CHUNK_SIZE, c.cz * CHUNK_SIZE, CHUNK_SIZE, m.yMin, m.yMax, margin);
+  }
+
+  private addBuildings(c: Chunk, level: number, m: Tasks['buildings']['result']): void {
+    this.later(m.position.length * 12, () => {
+      if (c.layers.buildings.asked !== level) return;
+      const meshes: Mesh[] = [];
+      if (m.index.length) {
+        const parts = facadeParts(m);
+        const side = parts.length > 1 ? CHUNK_SIZE / 2 : CHUNK_SIZE;
+        for (const [k, g] of parts.entries()) {
+          if (!g.drawRange.count) continue;
+          g.boundingSphere = bounds(c.cx * CHUNK_SIZE + (k & 1) * side, c.cz * CHUNK_SIZE + (k >> 1) * side, side, m.yMin, m.yMax, 60);
+          const mesh = new Mesh(g, this.facade);
+          mesh.castShadow = mesh.receiveShadow = true;
+          mesh.name = `buildings ${c.cx}_${c.cz}`;
+          mesh.renderOrder = 1 + Math.min(60, Math.floor(c.distance / 100));
+          meshes.push(mesh);
+        }
+      }
+      this.swap(c, 'buildings', level, meshes, []);
+    });
+  }
+
+  private addGround(c: Chunk, level: number, size: number, m: Tasks['ground']['result']): void {
+    const sharp = this.ctx.quality.level === 'high' ? 8 : this.ctx.quality.level === 'medium' ? 4 : 2;
+    const paint = picture(m.paint, size, size, sharp);
+    const field = picture(m.field, size, size, sharp);
+    const renderer: WebGLRenderer = this.ctx.renderer;
+    const stale = () => c.layers.ground.asked !== level;
+    this.later(size * size * 5, () => void (stale() || renderer.initTexture(paint)));
+    this.later(size * size * 5, () => void (stale() || renderer.initTexture(field)));
+    this.later(m.position.byteLength + m.index.byteLength + m.structures.position.length * 6, () => {
+      if (stale()) {
+        paint.dispose();
+        field.dispose();
+        return;
+      }
+      const material = groundMaterial(paint, field, m.grid.x0, m.grid.z0, m.grid.mpp * size, this.tide);
+      const land = new Mesh(terrainGeometry(m), material);
+      land.geometry.boundingSphere = this.sphere(c, m, 0);
+      land.receiveShadow = true;
+      land.name = `ground ${c.cx}_${c.cz}`;
+      land.renderOrder = 1.5 + Math.min(60, Math.floor(c.distance / 100));
+      const meshes: Mesh[] = [land];
+      if (m.structures.index.length) {
+        const s = new Mesh(solidGeometry(m.structures, this.sphere(c, m.structures, 60)), this.solid);
+        s.castShadow = s.receiveShadow = true;
+        s.name = `structures ${c.cx}_${c.cz}`;
+        meshes.push(s);
+      }
+      this.swap(c, 'ground', level, meshes, [() => disposeMaterial(material), () => paint.dispose(), () => field.dispose()]);
+      c.types = m.types;
+    });
+  }
+
+  private addDetail(c: Chunk, m: Tasks['detail']['result']): void {
+    this.later(m.markings.position.length * 12 + m.props.position.length * 6, () => {
+      if (c.layers.detail.asked !== 1) return;
+      const meshes: Mesh[] = [];
+      const ball = { yMin: -10, yMax: 130 };
+      if (m.markings.index.length) {
+        const mesh = new Mesh(markingGeometry(m.markings, this.sphere(c, ball, 80)), this.paint);
+        mesh.receiveShadow = true;
+        mesh.renderOrder = -20;
+        mesh.name = `markings ${c.cx}_${c.cz}`;
+        meshes.push(mesh);
+      }
+      if (m.props.index.length) {
+        const mesh = new Mesh(solidGeometry(m.props, this.sphere(c, m.props, 20)), this.solid);
+        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.name = `props ${c.cx}_${c.cz}`;
+        meshes.push(mesh);
+      }
+      this.swap(c, 'detail', 1, meshes, []);
+      c.detail = m;
+      this.onDetail(c, true);
+    });
+  }
+
+  /** Everything that is still on its way, for tests and for the start screen. */
+  get busy(): number {
+    return this.pool.pending + this.steps.length + this.loading;
+  }
+}
+
+function terrainGeometry(m: { position: Float32Array; normal: Int8Array; index: Uint32Array }) {
+  const g = new Mesh().geometry;
+  g.setAttribute('position', attribute(m.position, 3));
+  g.setAttribute('normal', attribute(m.normal, 4, true));
+  g.setIndex(attribute(m.index, 1));
+  return g;
+}
+
+const NAMES: readonly LayerName[] = ['ground', 'buildings', 'detail'];
+const key = (cx: number, cz: number) => (cx + 4096) * 8192 + cz + 4096;
+const forward = new Mesh().position.clone();
