@@ -33,7 +33,7 @@ for any use of it.
 | Item | Used for | Licence |
 |---|---|---|
 | [Three.js](https://threejs.org/) | 3D drawing | MIT |
-| [Qwen3-TTS VoiceDesign](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign) | The spoken lines. All voices are synthetic and made from a written description. They do not copy a real person. | Apache 2.0 |
+| [Qwen3-TTS VoiceDesign](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign) | The spoken lines. All voices are synthetic and made from a written description. They do not copy a real person. | Model: Apache 2.0. The finished voice files are part of this project: GPL-3.0. |
 
 Models of the gull, the landmarks, the vehicles and the people, the textures and most sounds are made by the code of this
 game. Recordings that the game uses are listed in [public/audio/CREDITS.md](public/audio/CREDITS.md). The production build writes the

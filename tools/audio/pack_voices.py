@@ -1,0 +1,67 @@
+"""Pack the chosen voice clips into the files that the game downloads.
+
+Each clip is encoded on its own, and the encoded clips are joined to a pack. The game fetches a pack once and decodes only
+the clip that it needs, so a phone never holds minutes of raw sound in memory, and no clip can leak into the next one.
+
+    public/audio/voices-<pack>.ogg   Opus, 18 kbit/s: close to the original up to 12 kHz
+    public/audio/voices-<pack>.mp3   the same clips for browsers that cannot decode Ogg Opus (Safari before 18.4)
+    src/audio/voice-index.json       speakers, lines, clean text, length and byte size of each clip
+
+    python tools/audio/pack_voices.py [folder for temporary files]
+"""
+import hashlib, json, subprocess, sys, tempfile, wave
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+CLIPS = ROOT / "data/cache/voices/chosen"
+OUT = ROOT / "public/audio"
+# The reactions to the gull come first. Talk in the streets can wait a few seconds.
+PACKS = {"reactions": ["shoo", "snatched", "startled", "driver", "splat"], "city": ["chat", "fisher", "tourist", "wanted"]}
+FORMATS = {
+    "ogg": ["-c:a", "libopus", "-b:a", "18k", "-application", "audio", "-map_metadata", "-1"],
+    # Raw frames without tags, so that joined clips are a valid MP3 file as well.
+    "mp3": ["-c:a", "libmp3lame", "-b:a", "20k", "-abr", "1", "-write_xing", "0", "-id3v2_version", "0", "-map_metadata", "-1"],
+}
+
+
+def main() -> None:
+    doc = json.loads((ROOT / "tools/audio/lines.json").read_text(encoding="utf-8"))
+    voices = list(doc["voices"])
+    temp = Path(sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp())
+    temp.mkdir(parents=True, exist_ok=True)
+
+    def encode(job: tuple[str, str]) -> bytes:
+        name, ext = job
+        file = temp / f"{name}.{ext}"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-bitexact", "-i", str(CLIPS / f"{name}.wav"), "-ar", "24000", "-ac", "1",
+                        "-flags:a", "+bitexact", "-fflags", "+bitexact", *FORMATS[ext], str(file)], check=True)
+        return file.read_bytes()
+
+    index = {"voices": [[v, doc["voices"][v]["kind"]] for v in voices], "packs": [], "lines": []}
+    OUT.mkdir(parents=True, exist_ok=True)
+    for number, (pack, groups) in enumerate(PACKS.items()):
+        lines = [line for line in doc["lines"] if line["group"] in groups]
+        data: dict[str, list[bytes]] = {}
+        for ext in FORMATS:
+            with ThreadPoolExecutor(6) as pool:
+                data[ext] = list(pool.map(encode, [(line["id"], ext) for line in lines]))
+            whole = b"".join(data[ext])
+            (OUT / f"voices-{pack}.{ext}").write_bytes(whole)
+            print(f"voices-{pack}.{ext}: {len(lines)} clips, {len(whole) / 1000:.0f} KB")
+        # The hash goes into the address, so that a new pack never meets an old index in a browser cache.
+        stamp = hashlib.sha256(b"".join(data["ogg"] + data["mp3"])).hexdigest()[:8]
+        index["packs"].append({"name": pack, "hash": stamp, "ogg": sum(map(len, data["ogg"])), "mp3": sum(map(len, data["mp3"]))})
+        for k, line in enumerate(lines):
+            with wave.open(str(CLIPS / f"{line['id']}.wav")) as w:
+                ms = round(1000 * w.getnframes() / w.getframerate())
+            index["lines"].append([line["group"], voices.index(line["voice"]), number, ms, len(data["ogg"][k]), len(data["mp3"][k]), line["text"]])
+    rows = ",\n  ".join(json.dumps(r, ensure_ascii=False) for r in index["lines"])
+    text = '{\n "voices": ' + json.dumps(index["voices"]) + ',\n "packs": ' + json.dumps(index["packs"]) + ',\n "lines": [\n  ' + rows + "\n ]\n}\n"
+    json.loads(text)
+    (ROOT / "src/audio/voice-index.json").write_text(text, encoding="utf-8", newline="\n")
+    print(f"index: {len(index['lines'])} lines, {len(text) / 1000:.1f} KB")
+
+
+if __name__ == "__main__":
+    main()
