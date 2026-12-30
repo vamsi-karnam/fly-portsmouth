@@ -65,6 +65,8 @@ async function main(): Promise<void> {
     await system.init?.(ctx);
     progress(0.6 + (0.4 * (i + 1)) / systems.length);
   }
+  // Systems that start after the world add their own shaders. Without this the first frame waits for each of them in turn.
+  await Promise.race([renderer.compileAsync(ctx.scene, ctx.camera), new Promise((done) => setTimeout(done, 1500))]);
   boot.classList.add('done');
   setTimeout(() => boot.remove(), 900);
 

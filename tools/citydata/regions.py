@@ -9,6 +9,8 @@ from collections import defaultdict
 import numpy as np
 from shapely.geometry import Point, Polygon
 from shapely.geometry.polygon import orient
+from shapely.ops import unary_union
+from shapely.prepared import prep
 from shapely.strtree import STRtree
 
 import classify
@@ -39,6 +41,14 @@ def landmark_ids() -> set[str]:
     return {key[0] + key.split("/")[1] for item in items for key in item["osm"] if "/" in key}
 
 
+def landmark_areas() -> list[Polygon]:
+    """Ground that the hand-made landmark models cover. Nothing from the survey may stand there a second time."""
+    if not LANDMARKS.exists():
+        return []
+    items = json.loads(LANDMARKS.read_text("utf-8"))
+    return [Polygon(ring) for item in items for ring in item.get("area", [])]
+
+
 class City:
     """All buildings with their fitted roofs, ready to write."""
 
@@ -48,10 +58,13 @@ class City:
         self.surface = surface
         self.intensity = Lidar("intensity").grid
         self.landmarks = landmark_ids()
+        self.models = landmark_areas()
+        self.in_model = prep(unary_union(self.models)).contains
         zone = boundary().buffer(5)
         mapped = [b for b in fp.from_map() if (zone.contains(b.shape.centroid) or b.ident in self.landmarks) and not is_hut_row(b.tags)]
         # A landmark keeps its own outline. Rows and new outlines stay away from it.
         self.buildings, self.rows = self._outlines(mapped, surface, terrain)
+        self._clear_models()
         self.ctx = classify.Context()
         self.roofs = Roofs(surface)
         self.roofs.align(self.buildings)
@@ -62,9 +75,29 @@ class City:
             fronts[k] = (near, b.fit["ring"][:2])
         self.buildings, more = maprows.join(self.buildings, self.roofs, fronts, self.landmarks)
         self.rows += more
+        self._clear_models()
         self._heights()
         self._describe()
         self._describe_rows()
+
+    def _clear_models(self) -> None:
+        """Leave out buildings and single houses of a row that a landmark model replaces but that are not in its list of map features."""
+        before = len(self.buildings), sum(r.count for r in self.rows)
+        self.buildings = [b for b in self.buildings if b.ident in self.landmarks or not self.in_model(b.shape.centroid)]
+        rows = []
+        for r in self.rows:
+            free = [not self.in_model(r.quad(k, k + 1).centroid) for k in range(r.count)]
+            if all(free):
+                rows.append(r)
+                continue
+            start = 0
+            for k in range(r.count + 1):
+                if k == r.count or not free[k]:
+                    if k > start:
+                        rows.append(r.part(start, k))
+                    start = k + 1
+        self.rows = rows
+        print(f"left out for the landmark models: {before[0] - len(self.buildings)} buildings, {before[1] - sum(r.count for r in rows)} houses of rows")
 
     # ------------------------------------------------------------ outlines (slow, cached)
 

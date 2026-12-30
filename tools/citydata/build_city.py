@@ -61,9 +61,9 @@ def main() -> None:
     write("places", dict(names=names.items), spots)
     city = City(land, dtm)
     done("buildings ready")
-    outlines = outside_buildings(city.surface, land)
+    outlines = [o for o in outside_buildings(city.surface, land) if not city.in_model(o[0].centroid)]
     done(f"outside buildings {len(outlines)}")
-    regions = city.write(trees.tree_points(land, city.shapes), outlines)
+    regions = city.write(trees.tree_points(land, city.shapes + city.models), outlines)
     counts = city.counts | dict(outside=len(outlines))
     done(f"regions {len(regions)}, {sum(r['bytes'] for r in regions)} bytes, {sum(r['buildings'] for r in regions)} entries, {counts}")
     manifest = dict(version=2, built=dt.date.today().isoformat(), counts=counts, regions=regions, attribution=ATTRIBUTION)

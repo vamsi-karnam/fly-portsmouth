@@ -2,11 +2,11 @@
  "version": 2,
  "built": "2026-12-30",
  "counts": {
-  "openstreetmap": 29443,
-  "lidar": 45727,
-  "wings": 29158,
+  "openstreetmap": 29442,
+  "lidar": 45576,
+  "wings": 29134,
   "parts": 829,
-  "outside": 9615
+  "outside": 9614
  },
  "regions": [
   {
@@ -79,19 +79,19 @@
    "i": -1,
    "j": -3,
    "buildings": 2065,
-   "bytes": 24350
+   "bytes": 24351
   },
   {
    "i": -1,
    "j": -1,
-   "buildings": 826,
-   "bytes": 11799
+   "buildings": 825,
+   "bytes": 11783
   },
   {
    "i": -1,
    "j": 0,
-   "buildings": 843,
-   "bytes": 12140
+   "buildings": 822,
+   "bytes": 11995
   },
   {
    "i": -1,
@@ -120,32 +120,32 @@
   {
    "i": 0,
    "j": -1,
-   "buildings": 5605,
-   "bytes": 68064
+   "buildings": 5589,
+   "bytes": 67931
   },
   {
    "i": 0,
    "j": 0,
-   "buildings": 8341,
-   "bytes": 96912
+   "buildings": 8310,
+   "bytes": 96747
   },
   {
    "i": 0,
    "j": 1,
-   "buildings": 3,
-   "bytes": 435
+   "buildings": 2,
+   "bytes": 425
   },
   {
    "i": 1,
    "j": -4,
-   "buildings": 1775,
-   "bytes": 21162
+   "buildings": 1758,
+   "bytes": 21055
   },
   {
    "i": 1,
    "j": -3,
    "buildings": 9406,
-   "bytes": 76211
+   "bytes": 76212
   },
   {
    "i": 1,
@@ -156,14 +156,14 @@
   {
    "i": 1,
    "j": -1,
-   "buildings": 22048,
-   "bytes": 92158
+   "buildings": 22044,
+   "bytes": 92125
   },
   {
    "i": 1,
    "j": 0,
-   "buildings": 21937,
-   "bytes": 83617
+   "buildings": 21851,
+   "bytes": 83362
   },
   {
    "i": 1,
@@ -175,7 +175,7 @@
    "i": 2,
    "j": -4,
    "buildings": 1819,
-   "bytes": 23765
+   "bytes": 23771
   },
   {
    "i": 2,
