@@ -3,9 +3,19 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-    <title>Fly Portsmouth</title>
-    <meta name="description" content="Be a herring gull. Fly over a real-scale Portsmouth with live weather, tides and daylight, straight from your browser." />
+    <title>Fly Portsmouth: be a gull over the real city</title>
+    <meta name="description" content="Fly as a herring gull over a full-scale 3D Portsmouth: Spinnaker Tower, HMS Victory and the Southsea seafront, in today's weather and tide. Free in your browser." />
     <meta name="theme-color" content="#0f1c26" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Fly Portsmouth" />
+    <meta property="og:locale" content="en_GB" />
+    <meta property="og:title" content="Fly Portsmouth" />
+    <meta property="og:description" content="Be a herring gull. Steal the chips. See the city. A full-scale 3D Portsmouth with live weather, tides and daylight, free in your browser." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Fly Portsmouth" />
     <style>
       html { font-size: clamp(16px, .9vmin + 8px, 30px); }
       html, body { margin: 0; height: 100%; overflow: hidden; background: #0f1c26; color: #f4f8fa; font-family: system-ui, 'Segoe UI Variable Text', 'Segoe UI', Roboto, sans-serif; line-height: 1.5; overscroll-behavior: none; }
@@ -31,7 +41,7 @@
     <canvas id="view"></canvas>
     <div id="boot">
       <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M6 60c-1-13 2-22 8-29C15 18 23 10 34 10c8 0 14 4.5 16.5 11.5C52 26 50 33 45 36.5 41 40 40 47 43 60z" fill="#fff"/><path d="M47.5 20c6 .4 11.5 2.3 13.8 5.5 1.5 2.3 1.2 5.5-.4 8.3-1.2-2-3-2.900-5.300-2.900-3.600 0-6.800.4-10 .1z" fill="#f2b632"/><circle cx="55" cy="28.3" r="2.3" fill="#d8433b"/><circle cx="38.5" cy="21.5" r="3.7" fill="#f2b632"/><circle cx="38.5" cy="21.5" r="2.1" fill="#16242f"/></svg>
-      <h1>Fly Portsmouth</h1><div id="boot-bar"></div><p>Waking the gull</p></div>
+      <h1>Fly Portsmouth</h1><div id="boot-bar"></div><p>Getting ready to fly</p></div>
     <div id="ui"></div>
     <noscript>Fly Portsmouth needs JavaScript and WebGL 2.</noscript>
     <script type="module" src="/src/main.ts"></script>

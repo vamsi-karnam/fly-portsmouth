@@ -18,11 +18,16 @@ import { Photo } from './photo';
 import { Postcards } from './postcards';
 import { Store } from './store';
 import { Title } from './title';
+import { askToTurn } from './turn-phone';
 import type { Ui } from './ui';
 import './ui.css';
 
 checkBrowser();
 watchBoot();
+
+/** The wind turns the gull back at about this distance from the boundary of the city, metres, and there is more room over water. See src/bird/sim.ts. */
+const EDGE = 150;
+const SEA_ROOM = 320;
 
 const PANEL_KEYS: Record<string, PanelName> = { KeyM: 'map', KeyH: 'help' };
 
@@ -33,6 +38,7 @@ export class Screens implements GameSystem {
   private hints!: Hints;
   private readonly bubbles = new Bubbles();
   private last = 0;
+  private frames = 0;
   private area = '';
   private areaTime = 0;
   private areaWait = 0;
@@ -119,11 +125,19 @@ export class Screens implements GameSystem {
     });
     events.on('postcard:found', () => ui.hud.deed('postcard'));
     events.on('player:perch', () => did('perch'));
+    let warned = -Infinity;
+    events.on('player:boundary', () => {
+      const { x, z } = ctx.player.position;
+      // After a jump over water the wind pushes for a second although the gull is far from the edge. No words for that.
+      if (ctx.time - warned < 20 || ctx.world.boundaryDistance(x, z) + (ctx.world.isWater(x, z) ? SEA_ROOM : 0) > EDGE) return;
+      warned = ctx.time;
+      ui.hud.toast('The wind turns you back to the city here.', 6, 'This area is coming soon');
+    });
     events.on('speech', ({ text, at, who }) => this.bubbles.say(text, at, who));
     addEventListener('keydown', (e) => this.onKey(e));
     addEventListener('gamepadconnected', () => (this.pads = true));
     document.addEventListener('visibilitychange', () => !document.hidden && void this.stayAwake());
-    watchGraphics(ctx.renderer, () => ui.hold('panel'), () => !ui.panels.current && ui.release(), (text) => ui.hud.toast(text));
+    watchGraphics(ctx.renderer, () => ui.hold('panel'), (text) => ui.hud.toast(text));
   }
 
   private onKey(e: KeyboardEvent): void {
@@ -149,7 +163,7 @@ export class Screens implements GameSystem {
       if (ui.panels.current === panel) ui.panels.close(true);
       else ui.ctx.events.emit('ui:open', { panel });
     } else if (ui.panels.current) return;
-    else if (e.code === 'KeyT') ui.clock.toggle();
+    else if (e.code === 'KeyT') ui.clock.toggle(undefined, true);
     else if (e.code === 'KeyP' && ui.started) ui.photo.open();
     else return;
     e.preventDefault();
@@ -227,6 +241,8 @@ export class Screens implements GameSystem {
     const real = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     const { ui } = this;
+    // The first frames of a phone can take seconds. The message must not lose that time.
+    if (this.frames < 4 && ++this.frames === 4) askToTurn(ui.root);
     this.readPad();
     // The city waits on the start screen, but the player can already choose the time of day there.
     if (!ui.started && ctx.env.clock.warping) (ctx.env as unknown as GameSystem).update?.(real, ctx);

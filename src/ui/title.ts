@@ -11,7 +11,7 @@ export const WEATHER: Record<WeatherKind, string> = {
 /** Open-Meteo asks for this link beside each place that shows its values. */
 export const weatherCredit = (): HTMLAnchorElement => link('Weather data by Open-Meteo.com', 'https://open-meteo.com/');
 
-const degrees = (v: number) => `${Math.round(v) === 0 ? 0 : Math.round(v)} °C`;
+const degrees = (v: number) => `${Math.round(v) === 0 ? 0 : Math.round(v)}\u00a0°C`;
 
 const FROM = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 

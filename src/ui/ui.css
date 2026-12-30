@@ -140,6 +140,8 @@
 .toast, .hint { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .4rem .6rem; max-width: 100%; padding: .55rem 1.1rem; border-radius: .9rem; font-weight: 550; text-align: center; opacity: 0; transform: translateY(.6rem); transition: opacity .3s, transform .3s; }
 .toast:not(.on), .hint:not(.on) { visibility: hidden; transition: opacity .3s, transform .3s, visibility 0s .3s; }
 .toast.on, .hint.on { opacity: 1; transform: none; }
+.toast:has(strong) { flex-direction: column; gap: .1rem; }
+.toast strong { font-size: 1.12rem; font-weight: 750; }
 .hint .gesture { width: 2.4rem; height: 2.4rem; margin: -.3rem 0; }
 
 .guide { position: absolute; left: 0; top: 0; }
@@ -155,6 +157,21 @@
 .bubble::after { content: ''; position: absolute; left: 50%; top: 100%; margin: -1px 0 0 -.45rem; border: .45rem solid transparent; border-top-color: #fdfaf1; border-bottom: 0; }
 .bubble.driver { background: var(--bill); color: #1f1602; }
 .bubble.driver::after { border-top-color: var(--bill); }
+
+/* ---------------------------------------------------------------- turn the phone */
+
+/* The free strip between the title and the start button. In the air there is only sky here. */
+.turn-phone { position: absolute; left: 50%; top: calc(var(--top) + 14.2rem); translate: -50% 0; display: flex; align-items: center; gap: .7rem; padding: .55rem 1.1rem .55rem .8rem; border-radius: .9rem; background: rgba(12, 24, 34, .92); border: 1px solid var(--line); box-shadow: 0 .4rem 1.6rem rgba(4, 12, 18, .28); font-weight: 600; white-space: nowrap; pointer-events: auto; visibility: hidden; opacity: 0; transition: opacity .5s, visibility 0s .5s; -webkit-tap-highlight-color: transparent; }
+/* Below a new postcard or the box of a challenge. */
+.ui:has(.side:not([hidden]), .new-card.on) .turn-phone { top: calc(var(--top) + 19rem); }
+.turn-phone.on { visibility: visible; opacity: 1; transition: opacity .3s; }
+.turn-phone .icon { width: 2rem; height: 2rem; color: var(--bill); }
+.turn-phone g { transform-origin: 12px 12px; animation: turn-phone 2.6s ease-in-out 3 both; }
+@keyframes turn-phone { 0%, 15% { transform: none; } 55%, 100% { transform: rotate(90deg); } }
+@media (max-height: 600px) {
+  /* The strip is too narrow here. The message lies on the line below the name for a moment, never on the button. */
+  .turn-phone { top: calc(var(--top) + 9.9rem); padding-top: .4rem; padding-bottom: .4rem; }
+}
 
 /* ---------------------------------------------------------------- clock */
 
@@ -188,7 +205,7 @@
 
 .panel { position: fixed; inset: 0; margin: auto; padding: 0; width: min(40rem, calc(100vw - 2 * var(--gap))); height: fit-content; max-width: none; max-height: calc(100dvh - 2 * var(--gap)); color: var(--text); background: var(--glass-deep); border: 1px solid var(--line); border-radius: 1.25rem; -webkit-backdrop-filter: blur(22px) saturate(1.3); backdrop-filter: blur(22px) saturate(1.3); box-shadow: 0 1.5rem 5rem rgba(2, 8, 12, .5); pointer-events: auto; overflow: hidden; user-select: text; -webkit-user-select: text; }
 .lite .panel { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(13, 25, 35, .96); }
-.ui .panel:focus { outline: none; }
+.ui .panel:focus, .ui .panel-body:focus { outline: none; }
 .panel[open] { display: flex; flex-direction: column; animation: panel .22s cubic-bezier(.2, .8, .3, 1); }
 .panel::backdrop { background: rgba(5, 13, 19, .38); }
 .panel > header { flex: none; display: flex; align-items: center; gap: .5rem; padding: .7rem .7rem .7rem 1.4rem; border-bottom: 1px solid var(--line); }
@@ -381,22 +398,67 @@
 .photo-row .clock-slide { display: block; }
 .photo-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .photo-foot .button { flex: 1; }
+.photo-foot .working .icon { display: none; }
+.photo-foot [aria-disabled] { cursor: default; }
 .photo-frame { flex: 1 0 100%; display: flex; align-items: center; justify-content: space-between; gap: .6rem; min-height: 2.5rem; cursor: pointer; }
 .photo-flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
 .photo-flash.on { animation: flash .45s ease-out; }
-.photo-note { position: absolute; left: var(--sheet-x); top: var(--sheet-y); translate: -50% calc(-100% - 5rem); max-width: 80vw; background: rgba(12, 24, 34, .92); pointer-events: none; }
+.photo-note { position: absolute; translate: -50% -100%; width: max-content; max-width: min(80vw, 26rem); background: rgba(12, 24, 34, .92); pointer-events: none; }
 @keyframes flash { from { opacity: .85; } }
 
 @media (max-aspect-ratio: 1/1) {
   .photo-panel { left: 50%; right: auto; width: min(34rem, calc(100vw - var(--left) - var(--right))); translate: -50% 0; gap: .4rem; padding-bottom: .7rem; }
   .ui .photo-looks { display: flex; }
   .photo-foot { flex-wrap: nowrap; }
-  .photo-foot .button { flex: none; }
+  .photo-foot .button { flex: none; padding: .4rem .8rem; }
   .photo-frame { flex: 1; justify-content: start; }
 }
 @media (max-height: 480px) {
   .photo-panel { width: 18rem; gap: .25rem; padding: .2rem .8rem .7rem; }
 }
+
+/* ---------------------------------------------------------------- challenges */
+
+.ring-name { left: 0; top: 0; font-size: .95rem; transform-origin: 50% 100%; }
+.run-box { width: max-content; display: flex; align-items: center; gap: .3rem; padding: .35rem .35rem .5rem .9rem; }
+.run-main { min-width: 9.2rem; }
+.run-name { font-size: .88rem; font-weight: 600; color: var(--soft); }
+.run-line { display: flex; align-items: baseline; justify-content: space-between; gap: 1.2rem; font-variant-numeric: tabular-nums; }
+.run-time { font-size: 1.6rem; line-height: 1.15; font-weight: 750; }
+.run-count { font-weight: 650; transform-origin: 100% 60%; }
+.run-count.bump { animation: bump .3s; color: var(--bill); }
+.run-goal { font-size: .88rem; }
+/* On a narrow phone the box ends before the round buttons on the right. */
+.waiting .run-main { width: min(14rem, calc(100vw - var(--left) - var(--right) - 7.6rem)); }
+.waiting .run-time { display: none; }
+.waiting .run-count { font-size: 1.05rem; }
+.goals span::before, .run-goal[data-medal]::before { content: ''; display: inline-block; width: .6rem; height: .6rem; margin-right: .4rem; border-radius: 50%; background: var(--medal); }
+.bronze, [data-medal='bronze'] { --medal: #cf8d57; }
+.silver, [data-medal='silver'] { --medal: #cdd8de; }
+.gold, [data-medal='gold'] { --medal: #f2b632; }
+.waiting .run-goal::before { display: none; }
+.medal { flex: none; display: block; width: 2.4rem; height: 3rem; color: var(--medal); }
+.medal svg { width: 100%; height: 100%; display: block; }
+.medal.none { --medal: rgba(255, 255, 255, .22); }
+.medal.none svg path:first-child { fill: rgba(255, 255, 255, .22); }
+.result-card { position: absolute; right: var(--right); bottom: calc(var(--bottom) + .4rem); width: min(24rem, calc(100vw - var(--left) - var(--right))); display: grid; grid-template-columns: auto 1fr; align-items: center; gap: .8rem 1.1rem; padding: 1rem 1.2rem 1.1rem; background: var(--glass-deep); visibility: hidden; opacity: 0; transform: translateY(2rem); transition: opacity .35s, transform .4s, visibility 0s .4s; }
+.result-card.on { visibility: visible; opacity: 1; transform: none; transition: opacity .25s, transform .4s cubic-bezier(.2, 1.1, .4, 1); }
+.result-card .medal { width: 3.6rem; height: 4.5rem; }
+.result-card h3 { font-size: 1.35rem; font-weight: 750; line-height: 1.2; }
+.result-time { font-size: 1.35rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.result-time small { margin-left: .7rem; font-size: .9rem; font-weight: 500; color: var(--soft); }
+.result-card .button-row { grid-column: 1 / -1; }
+.result-card .button { flex: 1; }
+
+.panel-challenges { width: min(46rem, calc(100vw - 2 * var(--gap))); }
+.challenge-list { display: grid; }
+.challenge-list li { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr) auto; align-items: center; gap: .4rem 1rem; padding: .85rem 0; border-bottom: 1px solid rgba(255, 255, 255, .1); }
+.panel .challenge-list h3 { margin: 0; }
+.challenge-list p { color: #dde7ed; }
+.goals { display: flex; flex-wrap: wrap; gap: .1rem 1.1rem; margin-top: .25rem; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.goals b { font-weight: 650; color: var(--text); }
+.idea-icon { justify-self: center; color: var(--soft); }
+.done .idea-icon { color: var(--bill); }
 
 /* ---------------------------------------------------------------- small screens */
 
@@ -412,8 +474,18 @@
   /* Score, compass and buttons share the first row, the name of the place and the deeds follow below each other. */
   .top-middle { top: calc(var(--top) + var(--size) + .5rem); width: 9rem; margin-left: -4.5rem; }
   .deeds { position: absolute; top: 8.1rem; left: 0; width: 58vw; }
+  .side { position: absolute; top: 8.1rem; left: 0; }
+  .side:not([hidden]) ~ .deeds { top: 14.2rem; }
+  .challenge-list li { grid-template-columns: 2.6rem minmax(0, 1fr); gap: .5rem .8rem; }
+  .challenge-list .button { grid-column: 2; justify-self: start; }
+  .ui:has(.result-card.on) .bottom { bottom: calc(var(--bottom) + 14.2rem); }
+  .result-card { right: 50%; bottom: calc(var(--bottom) + 1rem); translate: 50% 0; }
   /* The sky is in the upper half of a tall picture, so the clock goes down. */
   .clock-panel { top: auto; bottom: var(--bottom); right: 50%; transform: translateX(50%); }
+}
+@media (min-width: 641px) {
+  /* Messages move into the space beside a card. */
+  .ui:has(.new-card.on, .result-card.on) .bottom { right: calc(var(--right) + min(31rem, 60vw) + 1rem); }
 }
 @media (max-width: 640px) {
   /* In the air the card stays small and high up, away from the fingers. */
@@ -433,7 +505,6 @@
 }
 @media (max-height: 480px) {
   .new-card { width: min(26rem, 60vw); }
-  .ui:has(.new-card.on) .hint { visibility: hidden; }
   .new-card .postcard { font-size: .8rem; padding: .4rem; }
   .new-card .postcard-front { min-height: 6rem; }
   .new-card :is(.stamp, .postmark) { display: none; }
@@ -456,6 +527,16 @@
   .key-button { padding: 0 .4rem; }
   .clock-button .icon { display: none; }
   .clock-text { padding: 0 .2rem; }
+  .photo-foot .button .icon { display: none; }
+  .ui .photo-looks label { flex: auto; }
+  .ui .photo-looks span { padding-left: .35rem; padding-right: .35rem; font-size: .92rem; }
+}
+
+@media (max-width: 340px) {
+  .waiting .run-goal { display: none; }
+  .ui .photo-looks { gap: 0; padding: .2rem; }
+  .ui .photo-looks span { padding-left: .25rem; padding-right: .25rem; font-size: .85rem; }
+  .photo-foot { gap: .35rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

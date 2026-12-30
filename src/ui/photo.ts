@@ -4,6 +4,7 @@
  */
 import { Euler, Vector2, Vector3 } from 'three';
 import type { GameSystem } from '../core/contracts';
+import { CATALOGUE } from '../landmarks/catalogue';
 import { lampView } from '../landmarks/material';
 import { pointScale } from '../world/render/glow';
 import { areaAt } from './areas';
@@ -11,6 +12,7 @@ import { dayColours } from './clock';
 import { button, calm, clamp, clockText, h, icon, iconButton, pad, replay } from './dom';
 import { ICONS } from './icons';
 import { applyLook, cssOf, LENS, lensAt, lensHalf, lensShare, LOOKS, pictureOn, sheetIn, type Box, type LookOf } from './photo-look';
+import { IDEAS, lightNow } from './photo-ideas';
 import { dateText } from './postcard';
 import { sunTimes } from './sun-times';
 import type { Ui } from './ui';
@@ -19,7 +21,7 @@ const CREDIT = '© OpenStreetMap contributors';
 const NEAR = 0.7;
 const FAR = 90;
 /** Long side of the saved picture in pixels. */
-const LONG = { low: 1800, medium: 2400, high: 3000 } as const;
+const LONG = { low: 1600, medium: 2000, high: 2400 } as const;
 /** Radians for one pixel of a drag, and radians in a second for a key. */
 const TURN = 0.005;
 const KEY_TURN = 1.3;
@@ -79,9 +81,6 @@ function drawSheet(g: CanvasRenderingContext2D, w: number, height: number, frame
 export class Photo {
   readonly root: HTMLElement;
   active = false;
-  /** Called after each picture. */
-  onTaken: ((sees: (x: number, y: number, z: number) => boolean) => void) | null = null;
-
   private readonly stage: HTMLElement;
   private readonly panel: HTMLElement;
   private readonly sheet = h('canvas', { class: 'photo-sheet', 'aria-hidden': 'true' });
@@ -154,6 +153,8 @@ export class Photo {
     if (this.active || !ui.started) return;
     ui.clock.toggle(false);
     ui.panels.close(true);
+    ui.postcards.hide();
+    ui.challenges.hideCard();
     this.active = true;
     ui.hold('photo');
     const { player, env, camera } = ctx;
@@ -390,9 +391,8 @@ export class Photo {
     const gap = Math.max(8, Math.min(innerWidth, innerHeight) * 0.02);
     const beside = panel.left > innerWidth * 0.3;
     this.box = sheetIn({ x: gap, y: gap, w: (beside ? panel.left : innerWidth) - 2 * gap, h: (beside ? innerHeight : panel.top) - 2 * gap });
-    const { style } = this.root;
-    style.setProperty('--sheet-x', `${this.box.x + this.box.w / 2}px`);
-    style.setProperty('--sheet-y', `${this.box.y + this.box.h}px`);
+    this.note.style.left = `${this.box.x + this.box.w / 2}px`;
+    this.note.style.top = `${this.box.y + this.box.h * 0.84}px`;
     this.paint();
   }
 
@@ -416,11 +416,14 @@ export class Photo {
     const g = out.getContext('2d', { willReadFrequently: true })!;
     const size = renderer.getSize(new Vector2());
     const ratio = renderer.getPixelRatio();
+    // Without smooth edges in the renderer, a larger drawing that is made smaller gives them.
+    const fine = renderer.getContextAttributes()?.antialias ? 1 : 1.6;
     try {
-      renderer.setDrawingBufferSize(at.w, at.h, 1);
-      this.project({ x: 0, y: 0, w: at.w, h: at.h }, at.w, at.h, at.h);
+      renderer.setDrawingBufferSize(at.w, at.h, fine);
+      this.project({ x: 0, y: 0, w: at.w, h: at.h }, at.w, at.h, at.h * fine);
       renderer.render(scene, camera);
-      g.drawImage(renderer.domElement, at.x, at.y);
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(renderer.domElement, at.x, at.y, at.w, at.h);
     } finally {
       renderer.setDrawingBufferSize(size.x, size.y, ratio);
       this.update(0);
@@ -437,26 +440,39 @@ export class Photo {
 
   private async shoot(way: 'save' | 'share'): Promise<void> {
     if (this.busy) return;
-    this.busy = true;
-    for (const b of this.buttons) b.disabled = true;
     const { ctx } = this.ui;
+    const pressed = this.buttons[way === 'save' ? 0 : 1]!;
+    const words = pressed.lastChild!;
+    const label = words.textContent;
+    this.busy = true;
+    // Not `disabled`: that would take the focus away from a player who uses the keyboard.
+    for (const b of this.buttons) b.setAttribute('aria-disabled', 'true');
+    pressed.style.minWidth = `${pressed.offsetWidth}px`;
+    pressed.classList.add('working');
+    words.textContent = way === 'save' ? 'Saving…' : 'One moment…';
     try {
       ctx.audio.play('shutter');
       replay(this.flash, 'on');
+      // The large drawing holds the page for a moment. The flash and the new words must be on the screen before it.
+      await new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
+      if (!this.active) return;
       const long = LONG[ctx.quality.level];
       const { w, h: high } = this.box;
       const k = long / Math.max(w, high);
       const canvas = this.render(Math.round(w * k), Math.round(high * k));
-      this.onTaken?.((x, y, z) => this.sees(x, y, z));
-      const type = way === 'save' ? 'image/png' : 'image/jpeg';
-      const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, type, 0.92));
-      if (!blob) throw new Error('No picture');
-      const name = `fly-portsmouth-${this.place.toLowerCase().replace(/[^a-z]+/g, '-')}.${way === 'save' ? 'png' : 'jpg'}`;
+      const idea = this.ideaIn();
+      // A PNG of this size takes the browser seven seconds and is too large to send to a friend.
+      const type = 'image/jpeg';
+      // `toBlob` waits until the page has nothing to do, and with a city to draw that can take seconds. This one works at once.
+      const text = atob(canvas.toDataURL(type, 0.93).split(',')[1] ?? '');
+      if (!text) throw new Error('No picture');
+      const blob = new Blob([Uint8Array.from(text, (c) => c.charCodeAt(0))], { type });
+      const name = `fly-portsmouth-${this.place.toLowerCase().replace(/[^a-z]+/g, '-')}.jpg`;
       if (way === 'save') {
         const href = URL.createObjectURL(blob);
         h('a', { href, download: name }).click();
         setTimeout(() => URL.revokeObjectURL(href), 60_000);
-        this.say('Picture saved');
+        this.say(idea ? `Picture saved. Photo idea done: ${idea}` : 'Picture saved');
       } else await navigator.share({ files: [new File([blob], name, { type })], title: 'Greetings from Portsmouth' });
     } catch (error) {
       // The player closed the share sheet.
@@ -466,8 +482,28 @@ export class Photo {
       }
     } finally {
       this.busy = false;
-      for (const b of this.buttons) b.disabled = false;
+      for (const b of this.buttons) b.removeAttribute('aria-disabled');
+      pressed.classList.remove('working');
+      pressed.style.minWidth = '';
+      words.textContent = label;
     }
+  }
+
+  /** Name of a new photo idea that this picture fulfils, or null. */
+  private ideaIn(): string | null {
+    const { env, player, world } = this.ui.ctx;
+    const { progress } = this.ui.store;
+    const light = lightNow(env);
+    for (const idea of IDEAS) {
+      const l = CATALOGUE.find((c) => c.id === idea.place);
+      if (!l || idea.light !== light || progress.photos.includes(idea.id) || Math.hypot(player.position.x - l.x, player.position.z - l.z) > l.radius * 1.5) continue;
+      const foot = Math.max(world.groundHeight(l.x, l.z), env.tide);
+      if (!this.sees(l.x, foot + (world.surface(l.x, l.z).y - foot) * 0.5, l.z)) continue;
+      progress.photos.push(idea.id);
+      this.ui.store.save();
+      return idea.name;
+    }
+    return null;
   }
 
   /** Is a place of the world inside the picture? */

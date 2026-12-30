@@ -44,6 +44,8 @@ export class Panels {
   /** Open panels: the last one is visible, the ones before it come back when it closes. */
   private stack: PanelName[] = [];
   private opener: Element | null = null;
+  /** Where the focus was in a panel when the next one opened from it. */
+  private readonly places = new Map<PanelName, Element | null>();
   private busy = false;
 
   constructor(private readonly ui: Ui) {}
@@ -68,14 +70,15 @@ export class Panels {
     try {
       let entry = this.ready.get(name);
       if (!entry) this.ready.set(name, (entry = this.build(name, (await LOAD[name]())(this.ui))));
+      if (this.current) this.places.set(this.current, document.activeElement);
       this.hideTop();
       this.stack = [...this.stack.filter((n) => n !== name), name];
       entry.dialog.classList.toggle('panel-second', this.stack.length > 1);
       entry.panel.open?.();
       entry.dialog.showModal();
       entry.scroller.scrollTop = 0;
-      // Start on the panel itself: a screen reader then reads the title, and no button looks pressed.
-      entry.dialog.focus({ preventScroll: true });
+      // Start on the text and not on a button: a screen reader reads the title, and the arrow keys and Page Down scroll.
+      entry.scroller.focus({ preventScroll: true });
       entry.panel.shown?.();
     } catch (error) {
       console.error(error);
@@ -98,6 +101,8 @@ export class Panels {
       panel.open?.();
       dialog.showModal();
       panel.shown?.();
+      const place = this.places.get(back);
+      if (place instanceof HTMLElement && dialog.contains(place)) place.focus();
       return;
     }
     if (this.opener instanceof HTMLElement && this.opener !== document.body && this.opener.isConnected) this.opener.focus({ preventScroll: true });

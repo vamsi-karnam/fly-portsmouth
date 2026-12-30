@@ -1,0 +1,409 @@
+import { readFileSync } from 'node:fs';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { CATALOGUE } from '../src/landmarks/catalogue';
+import { areaAt } from '../src/ui/areas';
+import { beats, CHALLENGES, headings, lapText, medalFor, resultText, Run, through, type Challenge, type Flown, type Spot } from '../src/ui/challenge-rules';
+import { landRings, settle, SHEET, scaleRange, toScreen, toWorld, zoomAt, type View } from '../src/ui/map-data';
+import { clockText, distanceText, isPhone } from '../src/ui/numbers';
+import { IDEAS, lightNow } from '../src/ui/photo-ideas';
+import { applyLook, cssOf, LENS, lensAt, lensShare, LOOKS, pictureOn, sheetIn } from '../src/ui/photo-look';
+import { cropAround, inFrame, Look, LOOK_SECONDS, type Sight } from '../src/ui/postcard-rule';
+import { COMBO_MAX, COMBO_SECONDS, Score, wordsFor } from '../src/ui/score';
+import { defaultProgress, defaultSettings, readSave, SAVE_VERSION } from '../src/ui/store';
+import { sunTimes } from '../src/ui/sun-times';
+
+describe('sunrise and sunset', () => {
+  // Known values for the shortest and the longest day on this part of the coast. A few minutes of difference are fine.
+  const near = (hours: number, clock: string, minutes = 5) => {
+    const [h, m] = clock.split(':').map(Number);
+    expect(Math.abs(hours - (h! + m! / 60)) * 60, `${clockText(hours)} instead of ${clock}`).toBeLessThan(minutes);
+  };
+
+  it('knows the shortest day, in winter time', () => {
+    const t = sunTimes(Date.UTC(2026, 11, 21, 12));
+    near(t.sunrise, '08:05');
+    near(t.sunset, '16:00');
+  });
+  it('knows the longest day, in summer time', () => {
+    const t = sunTimes(Date.UTC(2026, 5, 21, 12));
+    near(t.sunrise, '04:53');
+    near(t.sunset, '21:22');
+  });
+  it('gives the same day for every moment of it, with twilight around the day', () => {
+    const early = sunTimes(Date.UTC(2026, 3, 10, 1));
+    const late = sunTimes(Date.UTC(2026, 3, 10, 21));
+    expect(early.sunrise).toBeCloseTo(late.sunrise, 2);
+    expect(early.dawn).toBeLessThan(early.sunrise);
+    expect(early.sunrise).toBeLessThan(early.noon);
+    expect(early.noon).toBeLessThan(early.sunset);
+    expect(early.sunset).toBeLessThan(early.dusk);
+  });
+});
+
+describe('texts for numbers', () => {
+  it('shows the clock like a clock', () => {
+    expect(clockText(0)).toBe('00:00');
+    expect(clockText(13.5)).toBe('13:30');
+    expect(clockText(23.9999)).toBe('23:59');
+    expect(clockText(24)).toBe('00:00');
+    expect(clockText(-1)).toBe('23:00');
+  });
+  it('changes from metres to kilometres', () => {
+    expect(distanceText(43)).toBe('40 m');
+    expect(distanceText(994)).toBe('990 m');
+    expect(distanceText(996)).toBe('1.0 km');
+  });
+  it('knows a phone, for the message about landscape mode', () => {
+    expect(isPhone(true, 5, 390, 844)).toBe(true);
+    expect(isPhone(true, 5, 844, 390)).toBe(true);
+    expect(isPhone(true, 5, 440, 956)).toBe(true);
+    // Tablet, computer with a small window or a touch screen.
+    expect(isPhone(true, 5, 820, 1180)).toBe(false);
+    expect(isPhone(false, 0, 1280, 720)).toBe(false);
+    expect(isPhone(false, 10, 480, 800)).toBe(false);
+  });
+});
+
+describe('map', () => {
+  const view = (): View => ({ x: 0, z: 0, k: 0.5, w: 1000, h: 600 });
+
+  it('goes from the world to the screen and back', () => {
+    const v = view();
+    expect(toScreen(v, 0, 0)).toEqual([500, 300]);
+    expect(toScreen(v, 100, -100)).toEqual([550, 250]);
+    const [x, z] = toWorld(v, ...toScreen(v, 1234, -987));
+    expect(x).toBeCloseTo(1234);
+    expect(z).toBeCloseTo(-987);
+  });
+  it('keeps the place under the pointer while it zooms', () => {
+    const v = view();
+    const before = toWorld(v, 720, 110);
+    zoomAt(v, 1.7, 720, 110);
+    const after = toWorld(v, 720, 110);
+    expect(after[0]).toBeCloseTo(before[0]);
+    expect(after[1]).toBeCloseTo(before[1]);
+  });
+  it('stays on the sheet and in its range of scales', () => {
+    const v = settle({ ...view(), x: 99_999, z: -99_999, k: 50 });
+    expect(v).toMatchObject({ x: SHEET.x1, z: SHEET.z0, k: 3 });
+    v.k = 0.00001;
+    expect(settle(v).k).toBe(scaleRange(v.w, v.h)[0]);
+  });
+  it('closes an island and joins a coast that comes in pieces', () => {
+    // Land on the left: an island runs against the clock on a map with north at the top.
+    const island = [[0, 0], [0, 100], [100, 100], [100, 0], [0, 0]];
+    const lines = [island.slice(0, 3), island.slice(2)];
+    const start = [0], xs: number[] = [], zs: number[] = [];
+    for (const l of lines) {
+      for (const [x, z] of l) xs.push(x!), zs.push(z!);
+      start.push(xs.length);
+    }
+    const rings = landRings({ start, xs, zs }, -500, 500);
+    expect(rings).toHaveLength(1);
+    expect(rings[0]!.length).toBeGreaterThanOrEqual(8);
+  });
+});
+
+describe('names of the districts', () => {
+  it('knows some well-known places', () => {
+    const of = (id: string) => CATALOGUE.find((l) => l.id === id)!;
+    expect(areaAt(of('portsmouth-cathedral').x, of('portsmouth-cathedral').z, false)).toBe('Old Portsmouth');
+    expect(areaAt(of('spinnaker-tower').x, of('spinnaker-tower').z, false)).toBe('Gunwharf Quays');
+    expect(areaAt(of('kings-theatre').x, of('kings-theatre').z, false)).toBe('Southsea');
+    expect(areaAt(600, 2500, true)).toBe('The Solent');
+    expect(areaAt(-700, -900, true)).toBe('Portsmouth Harbour');
+  });
+});
+
+describe('postcards', () => {
+  const sight = (more: Partial<Sight> = {}): Sight => ({ id: 'a', distance: 100, radius: 200, sx: 0, sy: 0, ahead: true, clear: () => true, ...more });
+
+  it('counts only what is near, in front and in the picture', () => {
+    expect(inFrame(sight())).toBe(true);
+    expect(inFrame(sight({ distance: 201 }))).toBe(false);
+    expect(inFrame(sight({ ahead: false }))).toBe(false);
+    expect(inFrame(sight({ sx: -0.95 }))).toBe(false);
+    expect(inFrame(sight({ sy: 0.95 }))).toBe(false);
+  });
+  it('needs a clear view for the full time', () => {
+    const look = new Look();
+    const steps = Math.ceil(LOOK_SECONDS / 0.25);
+    for (let i = 1; i < steps; i++) expect(look.step(0.25, [sight()])).toBeNull();
+    expect(look.step(0.25, [sight()])).toBe('a');
+    for (let i = 0; i < 20; i++) expect(look.step(0.25, [sight({ clear: () => false })])).toBeNull();
+  });
+  it('forgives a short moment without a view', () => {
+    const look = new Look();
+    for (let i = 0; i < 5; i++) look.step(0.25, [sight()]);
+    look.step(0.25, []);
+    look.step(0.25, [sight()]);
+    expect(look.step(0.25, [sight()])).toBe('a');
+  });
+  it('takes the place in the middle first', () => {
+    const look = new Look();
+    let found: string | null = null;
+    for (let i = 0; i < 6; i++) found = look.step(0.25, [sight({ id: 'side', sx: 0.6 }), sight({ id: 'middle', sx: 0.1 })]);
+    expect(found).toBe('middle');
+  });
+  it('does not check the view of a place that is out of the picture', () => {
+    const clear = vi.fn(() => true);
+    new Look().step(0.25, [sight({ sx: 1, clear })]);
+    expect(clear).not.toHaveBeenCalled();
+  });
+  it('cuts a picture of 3 to 2 that stays inside', () => {
+    for (const [w, h, x, y, size] of [[1920, 1080, 0, 0, 500], [390, 844, 380, 800, 900], [3440, 1440, 3400, 700, 1440]] as const) {
+      const c = cropAround(w, h, x, y, size);
+      expect(c.w / c.h).toBeCloseTo(1.5);
+      expect(c.x).toBeGreaterThanOrEqual(0);
+      expect(c.y).toBeGreaterThanOrEqual(0);
+      expect(c.x + c.w).toBeLessThanOrEqual(w + 1e-6);
+      expect(c.y + c.h).toBeLessThanOrEqual(h + 1e-6);
+    }
+  });
+});
+
+describe('score', () => {
+  it('multiplies deeds that follow each other quickly', () => {
+    const s = new Score();
+    expect([s.add(50), s.add(50), s.add(50)]).toEqual([50, 100, 150]);
+    expect(s.total).toBe(300);
+    s.tick(COMBO_SECONDS - 0.1);
+    expect(s.multiplier).toBe(3);
+    s.tick(0.2);
+    expect(s.multiplier).toBe(1);
+    expect(s.add(50)).toBe(50);
+  });
+  it('stops at the highest multiplier', () => {
+    const s = new Score();
+    for (let i = 0; i < 20; i++) s.add(1);
+    expect(s.multiplier).toBe(COMBO_MAX);
+    expect(s.add(10)).toBe(10 * COMBO_MAX);
+  });
+  it('does not say the same words twice in a row', () => {
+    expect(wordsFor('food', 0)).not.toBe(wordsFor('food', 1));
+  });
+});
+
+describe('saved game', () => {
+  it('starts with the normal values when nothing or nonsense is stored', () => {
+    for (const text of [null, '', '{', 'null', '[]', '"x"', '{"settings":7,"progress":[1]}']) {
+      const save = readSave(text);
+      expect(save).toEqual({ v: SAVE_VERSION, settings: defaultSettings(), progress: defaultProgress() });
+    }
+  });
+  it('keeps good values beside bad ones', () => {
+    const save = readSave(JSON.stringify({
+      v: 1,
+      settings: { quality: 'ultra', volume: 7, muted: 'yes', invert: false, distance: null },
+      progress: { postcards: { a: '2026-12-30', b: 'yesterday', c: 5 }, challenges: { piers: { best: 81.2, medal: 'gold' }, x: { best: 'fast' }, y: { best: 9, medal: 'wood' } }, bestScore: -4, hints: ['fly', 3, 'fly'] },
+    }));
+    expect(save.settings).toEqual({ ...defaultSettings(), volume: 1, invert: false });
+    expect(save.progress.postcards).toEqual({ a: '2026-12-30' });
+    expect(save.progress.challenges).toEqual({ piers: { best: 81.2, medal: 'gold' }, y: { best: 9, medal: null } });
+    expect(save.progress.bestScore).toBe(0);
+    expect(save.progress.hints).toEqual(['fly']);
+  });
+  it('reads an older save without the photo ideas and a newer one with unknown fields', () => {
+    const { photos: _, ...old } = defaultProgress();
+    expect(readSave(JSON.stringify({ v: 1, progress: { ...old, bestScore: 900 } })).progress).toEqual({ ...defaultProgress(), bestScore: 900 });
+    const next = readSave(JSON.stringify({ v: 9, settings: { theme: 'pink' }, progress: { photos: ['tower-sunset'] } }));
+    expect(next.settings).toEqual(defaultSettings());
+    expect(next.progress.photos).toEqual(['tower-sunset']);
+  });
+  it('comes back the same after it was written', () => {
+    const save = readSave(JSON.stringify({ progress: { postcards: { a: '2026-01-02' }, bestCombo: 4 } }));
+    expect(readSave(JSON.stringify(save))).toEqual(save);
+  });
+});
+
+describe('challenges', () => {
+  const by = (id: string) => CHALLENGES.find((c) => c.id === id)!;
+  const still: Flown = { dt: 0.1, at: [0, 0, 0], from: [0, 0, 0], low: false, riding: false, snacks: 0 };
+  /** Flies straight from ring to ring. */
+  const race = (c: Challenge, speed: number): Run => {
+    const run = new Run(c);
+    if (c.kind !== 'rings') throw new Error('No rings');
+    let p: [number, number, number] = [c.start[0], c.start[2], c.start[1]];
+    // A little beyond each middle, as a real bird does.
+    for (const r of c.rings) {
+      const to = [r[0], r[2], r[1]] as const;
+      const length = Math.hypot(to[0] - p[0], to[1] - p[1], to[2] - p[2]);
+      const steps = Math.ceil(length / (speed * 0.1));
+      const from = p;
+      for (let i = 1; i <= steps + 1 && !run.over; i++) {
+        const s = i / steps;
+        const at: [number, number, number] = [from[0] + (to[0] - from[0]) * s, from[1] + (to[1] - from[1]) * s, from[2] + (to[2] - from[2]) * s];
+        run.step({ ...still, dt: length / speed / steps, from: p, at });
+        p = at;
+      }
+    }
+    return run;
+  };
+
+  it('has a name, a text and fair medals for each', () => {
+    expect(new Set(CHALLENGES.map((c) => c.id)).size).toBe(6);
+    for (const c of CHALLENGES) {
+      const [bronze, silver, gold] = c.seconds;
+      expect(beats(c, silver, bronze), c.id).toBe(true);
+      expect(beats(c, gold, silver), c.id).toBe(true);
+      expect(medalFor(c, gold)).toBe('gold');
+      expect(medalFor(c, silver)).toBe('silver');
+      expect(medalFor(c, bronze)).toBe('bronze');
+      expect(`${c.name} ${c.text}`).not.toMatch(/—|undefined/);
+    }
+  });
+  it('gives no medal for a result that is too slow or too short', () => {
+    expect(medalFor(by('piers'), by('piers').seconds[0] + 0.1)).toBeNull();
+    expect(medalFor(by('skim'), 9.9)).toBeNull();
+    expect(medalFor(by('chips'), Infinity)).toBeNull();
+  });
+
+  it('knows when the way goes through a ring', () => {
+    const ring: Spot = [0, 0, 20, 9];
+    expect(through(ring, 0, [0, 20, 3], [0, 20, -3])).toBe(true);
+    expect(through(ring, 0, [0, 20, -3], [0, 20, 3])).toBe(true);
+    expect(through(ring, 0, [0, 20, 3], [0, 20, 1])).toBe(false);
+    expect(through(ring, 0, [12, 20, 3], [12, 20, -3])).toBe(false);
+    expect(through(ring, 0, [0, 31, 3], [0, 31, -3])).toBe(false);
+    // Turned to the east, the same way only passes along the ring.
+    expect(through(ring, Math.PI / 2, [1, 20, 3], [1, 20, -3])).toBe(false);
+  });
+  it('turns the rings towards the way', () => {
+    const [a, b, c] = headings([[0, 0, 0, 9], [0, -100, 0, 9], [100, -100, 0, 9]]);
+    expect(a).toBeCloseTo(0);
+    expect(b).toBeCloseTo(Math.PI / 4);
+    expect(c).toBeCloseTo(Math.PI / 2);
+  });
+
+  for (const c of CHALLENGES.filter((x) => x.kind === 'rings')) {
+    it(`can be flown: ${c.name}`, () => {
+      const quick = race(c, 38);
+      expect(quick.count).toBe(quick.need);
+      expect(quick.medal).toBe('gold');
+      const slow = race(c, 16);
+      expect(slow.over).toBe(true);
+      expect(slow.medal).not.toBe('gold');
+    });
+  }
+
+  it('counts snacks and stops the clock at the last one', () => {
+    const run = new Run(by('chips'));
+    for (let i = 0; i < 4; i++) expect(run.step({ ...still, dt: 10, snacks: 1 })).toBe(true);
+    expect(run.over).toBe(false);
+    run.step({ ...still, dt: 15 });
+    run.step({ ...still, dt: 1, snacks: 2 });
+    expect(run).toMatchObject({ over: true, count: 5, result: 56, medal: 'gold' });
+  });
+  it('ends without a medal when the time is over', () => {
+    const run = new Run(by('chips'));
+    for (let i = 0; i < 130 && !run.over; i++) run.step({ ...still, dt: 1 });
+    expect(run.time).toBe(120);
+    expect(run).toMatchObject({ over: true, result: Infinity, medal: null });
+  });
+  it('keeps the longest stretch over the water', () => {
+    const run = new Run(by('skim'));
+    const fly = (seconds: number, low: boolean) => {
+      for (let i = 0; i < seconds * 2; i++) run.step({ ...still, dt: 0.5, low });
+    };
+    fly(12, true);
+    fly(1, false);
+    fly(5, true);
+    expect(run.best).toBe(12);
+    expect(run.aim).toBe('silver');
+    expect(run.over).toBe(false);
+    fly(60, false);
+    expect(run).toMatchObject({ over: true, result: 12, medal: 'bronze' });
+  });
+  it('ends when a gold stretch ends', () => {
+    const run = new Run(by('joyride'));
+    for (let i = 0; i < 82; i++) run.step({ ...still, dt: 0.5, riding: true });
+    expect(run.over).toBe(false);
+    run.step({ ...still, dt: 0.5 });
+    expect(run).toMatchObject({ over: true, result: 41, medal: 'gold' });
+  });
+  it('does not count while the game is paused', () => {
+    const run = new Run(by('skim'));
+    run.step({ ...still, dt: 0, low: true });
+    expect(run.time).toBe(0);
+  });
+  it('writes results as people say them', () => {
+    expect(lapText(67.9)).toBe('1:07');
+    expect(lapText(67.44, true)).toBe('1:07.4');
+    expect(lapText(59.97, true)).toBe('1:00.0');
+    expect(resultText(by('skim'), 12.34)).toBe('12.3 s');
+    expect(resultText(by('piers'), 90, false)).toBe('1:30');
+  });
+});
+
+describe('photo mode', () => {
+  it('fits the sheet into the free part of the screen', () => {
+    for (const free of [{ x: 10, y: 10, w: 1500, h: 1000 }, { x: 8, y: 8, w: 374, h: 500 }, { x: 0, y: 0, w: 3000, h: 700 }, { x: 0, y: 0, w: 320, h: 330 }]) {
+      const s = sheetIn(free);
+      expect(s.w / s.h).toBeCloseTo(free.w >= free.h ? 1.5 : 0.8);
+      expect(s.x).toBeGreaterThanOrEqual(free.x - 1e-6);
+      expect(s.y).toBeGreaterThanOrEqual(free.y - 1e-6);
+      expect(s.x + s.w).toBeLessThanOrEqual(free.x + free.w + 1e-6);
+      expect(s.y + s.h).toBeLessThanOrEqual(free.y + free.h + 1e-6);
+      const p = pictureOn(s.w, s.h, true);
+      expect(p.x).toBeGreaterThan(0);
+      expect(p.y + p.h).toBeLessThan(s.h);
+      expect(pictureOn(s.w, s.h, false)).toEqual({ x: 0, y: 0, w: s.w, h: s.h });
+    }
+  });
+  it('moves the lens evenly between its ends', () => {
+    expect(lensAt(0)).toBeCloseTo(LENS.low);
+    expect(lensAt(1)).toBeCloseTo(LENS.high);
+    expect(lensAt(lensShare(LENS.normal))).toBeCloseTo(LENS.normal);
+  });
+  it('gives the saved picture its colours', () => {
+    const paint = (id: string, ...rgb: [number, number, number]) => {
+      const data = new Uint8ClampedArray([...rgb, 255]);
+      applyLook(data, LOOKS.find((l) => l.id === id)!);
+      return [...data];
+    };
+    expect(paint('natural', 10, 120, 240)).toEqual([10, 120, 240, 255]);
+    const [r, g, b, a] = paint('mono', 200, 80, 40);
+    expect(r).toBe(g);
+    expect(g).toBe(b);
+    expect(a).toBe(255);
+    const old = paint('retro', 128, 128, 128);
+    expect(old[0]!).toBeGreaterThan(old[2]!);
+    expect(cssOf(LOOKS[0]!)).toBe('');
+    expect(cssOf(LOOKS.find((l) => l.id === 'mono')!)).toContain('grayscale(1)');
+  });
+  it('has photo ideas for places that exist', () => {
+    for (const idea of IDEAS) expect(CATALOGUE.some((l) => l.id === idea.place), idea.place).toBe(true);
+    expect([30, 2, -3, -12].map((sunElevation) => lightNow({ sunElevation }))).toEqual(['day', 'low', 'low', 'dark']);
+  });
+});
+
+describe('README', () => {
+  let controls: typeof import('../src/ui/controls');
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const table = (head: string): string[][] => {
+    const lines = readme.split(/\r?\n/);
+    const at = lines.indexOf(head);
+    if (at < 0) return [];
+    const rows: string[][] = [];
+    for (let i = at + 2; lines[i]?.startsWith('|'); i++) rows.push(lines[i]!.split('|').slice(1, -1).map((c) => c.trim()));
+    return rows;
+  };
+
+  beforeAll(async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => undefined }));
+    controls = await import('../src/ui/controls');
+  });
+
+  it('shows the same keys as the game', () => {
+    const { KEYBOARD, MOUSE } = controls;
+    const rows = KEYBOARD.map((c) => [c.keys.map((group) => group.map((k) => `\`${k}\``).join(' ')).join(' or '), c.action]);
+    expect(table('| Key | Action |')).toEqual([...rows, [MOUSE.name, MOUSE.action]]);
+  });
+  it('shows the same touch controls as the game', () => {
+    expect(table('| Touch | Action |')).toEqual(controls.TOUCH.map((t) => [t.name, t.action]));
+  });
+  it('shows the same gamepad controls as the game, when it has them', () => {
+    const rows = table('| Gamepad | Action |');
+    if (rows.length) expect(rows).toEqual(controls.GAMEPAD.map((t) => [t.name, t.action]));
+  });
+});

@@ -62,11 +62,19 @@ export class Hints {
   private time = 0;
   private rest = 0;
   private played = 0;
+  private quiet = false;
 
   constructor(private readonly ui: Ui) {}
 
   update(dt: number): void {
     if (dt <= 0) return;
+    // A race has its own words on the screen, and a new postcard lies where the hint would be. A hint that was there comes back after it.
+    const showing = this.ui.challenges.showing || this.ui.postcards.showing;
+    if (showing !== this.quiet) {
+      this.quiet = showing;
+      this.ui.hud.hint(showing || !this.active ? null : this.active.show(this.ui.ctx.quality.touch, this.ui));
+    }
+    if (showing) return;
     this.played += dt;
     this.time += dt;
     const { hints } = this.ui.store.progress;

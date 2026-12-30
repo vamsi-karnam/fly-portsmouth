@@ -34,6 +34,8 @@ export interface Progress {
   postcards: Record<string, string>;
   /** Challenge id to the best result and its medal. */
   challenges: Record<string, { best: number; medal: Medal | null }>;
+  /** Photo ideas that the player has taken. */
+  photos: string[];
   bestScore: number;
   bestCombo: number;
   /** Hints that the player has seen. */
@@ -47,12 +49,14 @@ export interface Save {
 }
 
 export const defaultSettings = (): Settings => ({ quality: 'auto', volume: 0.8, muted: false, invert: true, distance: 1, daylight: false, bubbles: true });
-export const defaultProgress = (): Progress => ({ postcards: {}, challenges: {}, bestScore: 0, bestCombo: 0, hints: [] });
+export const defaultProgress = (): Progress => ({ postcards: {}, challenges: {}, photos: [], bestScore: 0, bestCombo: 0, hints: [] });
 
 type Loose = Record<string, unknown>;
 const object = (v: unknown): Loose => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Loose) : {});
 const flag = (v: unknown, normal: boolean) => (typeof v === 'boolean' ? v : normal);
 const number = (v: unknown, normal: number, low: number, high: number) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, low, high) : normal);
+
+const words = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string'))] : []);
 
 export function readSave(text: string | null): Save {
   let raw: Loose = {};
@@ -86,7 +90,7 @@ export function readSave(text: string | null): Save {
       postcards, challenges,
       bestScore: number(p.bestScore, 0, 0, 1e9),
       bestCombo: number(p.bestCombo, 0, 0, 1e6),
-      hints: Array.isArray(p.hints) ? [...new Set(p.hints.filter((x): x is string => typeof x === 'string'))] : [],
+      hints: words(p.hints), photos: words(p.photos),
     },
   };
 }

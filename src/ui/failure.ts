@@ -40,26 +40,15 @@ export function watchBoot(): void {
   watcher.observe(line, { childList: true, characterData: true, subtree: true });
 }
 
-/** `hold` stops the game while there is no picture, `release` lets it go on. */
-export function watchGraphics(renderer: WebGLRenderer, hold: () => void, release: () => void, toast: (text: string) => void): void {
-  const canvas = renderer.domElement;
-  let box: HTMLElement | null = null;
-  canvas.addEventListener('webglcontextlost', () => {
-    if (box) return;
+/**
+ * `hold` stops the game when the graphics are gone. The city frees its shapes after they are on the graphics card, so a device
+ * that gives the graphics back shows an empty sea. A reload is the only way to the whole city.
+ */
+export function watchGraphics(renderer: WebGLRenderer, hold: () => void, toast: (text: string) => void): void {
+  renderer.domElement.addEventListener('webglcontextlost', () => {
+    if (document.querySelector('.failure')) return;
     hold();
-    const again = reload();
-    again.hidden = true;
-    box = message('The picture stopped', 'Your device took the graphics away for a moment. Trying to get it back.', again);
-    // Most devices give it back within a second or two. After that a reload is the better way.
-    setTimeout(() => {
-      again.hidden = false;
-      again.focus();
-    }, 5000);
-  });
-  canvas.addEventListener('webglcontextrestored', () => {
-    box?.remove();
-    box = null;
-    release();
+    message('The picture stopped', 'Your device took the graphics away. Reload the page to fly on. Your postcards and medals are safe.', reload());
   });
   addEventListener('offline', () => toast('You are offline. Streets that are not loaded yet can stay empty.'));
   addEventListener('online', () => toast('You are online again.'));

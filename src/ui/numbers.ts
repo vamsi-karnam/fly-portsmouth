@@ -12,4 +12,8 @@ export function distanceText(metres: number): string {
   return metres < 995 ? `${Math.round(metres / 10) * 10} m` : `${(metres / 1000).toFixed(1)} km`;
 }
 
+/** A phone and not a tablet or a computer with a touch screen: a finger is the main pointer, and the short side is small. */
+export const isPhone = (coarse: boolean, touchPoints: number, width: number, height: number): boolean =>
+  coarse && touchPoints > 0 && Math.min(width, height) < 500;
+
 export const clamp = (v: number, low: number, high: number): number => Math.min(high, Math.max(low, v));

@@ -1,6 +1,8 @@
 /** Finds the landmarks that the player looks at, takes the picture and shows the new postcard. */
-import { Vector3 } from 'three';
+import { PerspectiveCamera, Vector3 } from 'three';
 import { CATALOGUE, type LandmarkInfo } from '../landmarks/catalogue';
+import { lampView } from '../landmarks/material';
+import { pointScale } from '../world/render/glow';
 import { clamp, h, iconButton, pad } from './dom';
 import { postcard } from './postcard';
 import { cropAround, Look, type Sight } from './postcard-rule';
@@ -13,6 +15,8 @@ const STEP = 0.25;
 const STAY = 8;
 const REST = 5;
 const WIDTH = 540;
+/** A landmark whose picture is lower than this share of the screen gets a long lens. That happens only with the forts out at sea. */
+const SMALL = 0.2;
 
 interface Target {
   l: LandmarkInfo;
@@ -52,7 +56,7 @@ export class Postcards {
     this.flown ||= ctx.player.mode !== 'perched';
     this.rest -= dt;
     this.wait -= dt;
-    if (this.wait > 0 || this.rest > 0 || !this.flown || photo.active || challenges.active) return;
+    if (this.wait > 0 || this.rest > 0 || !this.flown || photo.active || challenges.showing) return;
     this.wait = STEP;
     const id = this.look.step(STEP, this.sights());
     if (id) this.find(this.targets.get(id)!);
@@ -119,7 +123,7 @@ export class Postcards {
   }
 
   private snap(t: Target): string | null {
-    const { camera, renderer } = this.ui.ctx;
+    const { camera, renderer, scene } = this.ui.ctx;
     const source = renderer.domElement;
     const s = this.screenOf(t);
     const cx = (s.x * 0.5 + 0.5) * source.width;
@@ -128,16 +132,42 @@ export class Postcards {
     // Ships are longer than high. The distance of sight in the catalogue tells how large a place is.
     const metres = Math.max((t.y1 - t.y0) * 1.25 + 15, t.l.radius * 0.32);
     const size = (metres / camera.position.distanceTo(this.at.set(t.l.x, t.y0, t.l.z))) * focus;
-    const c = cropAround(source.width, source.height, cx, cy, clamp(size, source.height * 0.32, source.height));
+    const small = size < source.height * SMALL;
+    const c = small
+      ? cropAround(source.width, source.height, source.width / 2, source.height / 2, source.height)
+      : cropAround(source.width, source.height, cx, cy, clamp(size, source.height * 0.32, source.height));
     const out = h('canvas', { width: WIDTH, height: (WIDTH * 2) / 3 });
     try {
+      // On an upright phone the picture is only a part of the height of the screen.
+      if (small) this.longLens(t, (metres * 0.65 * source.height) / c.h);
       const g = out.getContext('2d')!;
       g.imageSmoothingQuality = 'high';
       g.drawImage(source, c.x, c.y, c.w, c.h, 0, 0, out.width, out.height);
       return out.toDataURL('image/jpeg', 0.78);
     } catch {
       return null;
+    } finally {
+      // The browser has not shown this frame yet, so the player never sees the other picture.
+      if (small) renderer.render(scene, camera);
     }
+  }
+
+  /** Draws the landmark from here with a lens that shows so many metres from the lower to the upper edge. */
+  private longLens(t: Target, metres: number): void {
+    const { camera, renderer, scene } = this.ui.ctx;
+    const aim = this.at.set(t.l.x, t.y0 + (t.y1 - t.y0) * 0.55, t.l.z);
+    const distance = camera.position.distanceTo(aim);
+    const lens = new PerspectiveCamera((Math.atan(metres / 2 / distance) * 360) / Math.PI, camera.aspect, distance * 0.03, camera.far);
+    // The near limit of the lens leaves out the gull and the boat that it stands on. From a little higher, a wave is not in the way either.
+    lens.position.copy(camera.position).y += Math.min(4, distance * 0.004);
+    lens.lookAt(aim);
+    lens.updateMatrixWorld();
+    const before = pointScale.value;
+    const lamps = lampView.uScale.value;
+    pointScale.value = lampView.uScale.value = lens.projectionMatrix.elements[5]! * renderer.domElement.height * 0.5;
+    renderer.render(scene, lens);
+    pointScale.value = before;
+    lampView.uScale.value = lamps;
   }
 
   private show(l: LandmarkInfo, date: string, picture: string | null): void {
@@ -149,7 +179,7 @@ export class Postcards {
     this.stay = STAY;
   }
 
-  private hide(): void {
+  hide(): void {
     this.showing = false;
     this.root.classList.remove('on');
   }

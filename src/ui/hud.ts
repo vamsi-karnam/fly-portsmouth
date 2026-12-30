@@ -24,6 +24,8 @@ export class Hud {
   private readonly points = h('output', { class: 'points' });
   private readonly combo = h('span', { class: 'combo' });
   private readonly comboBar = h('span', { class: 'combo-bar' });
+  /** Room for the box of a challenge, between the score and the deeds. */
+  readonly side = h('div', { class: 'side', hidden: true });
   private readonly deeds = h('div', { class: 'deeds', 'aria-hidden': 'true' });
   private readonly wanted = h('div', { class: 'wanted' });
   private readonly scoreBox = h('div', { class: 'score', hidden: true });
@@ -75,7 +77,7 @@ export class Hud {
       this.strip.append(h('span', { class: name ? (name.length === 1 ? 'main' : '') : 'tick', style: `left:${(d + 180) * DEGREE}px` }, name));
     }
     this.root.append(
-      h('div', { class: 'top-left in-play' }, this.scoreBox, this.deeds),
+      h('div', { class: 'top-left in-play' }, this.scoreBox, this.side, this.deeds),
       h('div', { class: 'top-middle in-play' }, this.compass, this.place),
       top, this.guideBox,
       h('div', { class: 'bottom' }, this.status, this.hintBox));
@@ -83,9 +85,10 @@ export class Hud {
 
   // ------------------------------------------------------------------ messages
 
-  toast(text: string, seconds = 4.5): void {
+  /** `title` goes above the text in stronger type. */
+  toast(text: string, seconds = 4.5, title = ''): void {
     clearTimeout(this.toastTimer);
-    this.status.textContent = text;
+    this.status.replaceChildren(...(title ? [h('strong', null, title)] : []), text);
     this.status.classList.add('on');
     this.toastTimer = window.setTimeout(() => this.status.classList.remove('on'), seconds * 1000);
   }

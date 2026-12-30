@@ -35,6 +35,7 @@ export class ClockPanel {
   private timer = 0;
   /** True while the player moves the slider: then it does not follow the clock. */
   private held = false;
+  private opener: Element | null = null;
 
   constructor(private readonly ui: Ui) {
     this.slider = h('input', { type: 'range', id: 'clock-slider', min: 0, max: 24 * 60 - STEP, step: STEP, 'aria-label': 'Time of day' });
@@ -44,6 +45,15 @@ export class ClockPanel {
       // Arrow keys send many small steps. The world starts to move when they stop.
       clearTimeout(this.timer);
       this.timer = window.setTimeout(() => this.go(Number(this.slider.value) / 60), 350);
+    });
+    // After the mouse has let go, the arrow keys must turn the gull again and not the clock.
+    this.slider.addEventListener('pointerup', () => this.slider.blur());
+    // The slider needs only the arrows. The other flight keys go on to the gull, which does not listen while a field has the focus.
+    this.slider.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || !/^(Key[WASDXVQC]|Space)$/.test(e.code)) return;
+      e.preventDefault();
+      this.slider.blur();
+      dispatchEvent(new KeyboardEvent('keydown', { code: e.code, key: e.key }));
     });
     const quick = (label: string, hours: () => number) => h('button', { type: 'button', class: 'button', onclick: () => this.go(hours()) }, label);
     this.live = h('button', { type: 'button', class: 'button button-wide', onclick: () => this.goLive() }, 'Back to live');
@@ -68,19 +78,23 @@ export class ClockPanel {
     return !this.root.hidden;
   }
 
-  toggle(open = !this.open): void {
+  /** `byKey`: the T key puts the focus on the slider, so the arrows move the time at once. */
+  toggle(open = !this.open, byKey = false): void {
     const { clockButton } = this.ui.hud;
     if (open === this.open) return;
+    const inside = this.root.contains(document.activeElement);
     this.root.hidden = !open;
     this.ui.root.classList.toggle('clock-open', open);
     clockButton.setAttribute('aria-expanded', String(open));
     if (open) {
       did('clock');
+      this.opener = document.activeElement;
       this.held = false;
       this.day = -1;
       this.wait = 0;
       this.tick(0);
-    } else if (this.root.contains(document.activeElement) || document.activeElement === document.body) clockButton.focus({ preventScroll: true });
+      if (byKey) this.slider.focus({ preventScroll: true });
+    } else if (inside && this.opener instanceof HTMLElement && this.opener !== document.body) this.opener.focus({ preventScroll: true });
   }
 
   /** Runs the world to a local time. A dark time ends "always daylight", because the player asked for the dark. */

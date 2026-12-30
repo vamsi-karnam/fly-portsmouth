@@ -1,4 +1,6 @@
-"""Listen to the running game: is the sound on, does each wing beat play, does the wind follow the speed?"""
+"""Listen to the running game: is the sound on, does each wing beat play, does the wind follow the speed?
+
+Out of date: the M key opens the map now, which pauses the game. Use tools/audio/live_check.py instead."""
 import sys, time
 from playwright.sync_api import sync_playwright
 INIT = """(()=>{const P=WebGL2RenderingContext.prototype,Q=P.shaderSource;P.shaderSource=function(sh,t){if(this.getShaderParameter(sh,this.SHADER_TYPE)===this.FRAGMENT_SHADER)t="#version 300 es\\nprecision highp float;out vec4 o;void main(){o=vec4(.4);}";return Q.call(this,sh,t)};const C=AudioNode.prototype.connect;window.__tap=null;AudioNode.prototype.connect=function(d,...r){if(d instanceof AudioDestinationNode&&!window.__tap){const a=this.context.createAnalyser();a.fftSize=8192;window.__tap=a;C.call(this,a)}return C.call(this,d,...r)};
