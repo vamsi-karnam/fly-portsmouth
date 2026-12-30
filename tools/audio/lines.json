@@ -153,7 +153,8 @@
    "id": "snatched-docker-1",
    "group": "snatched",
    "voice": "docker",
-   "text": "Me chips! It's 'ad me chips!"
+   "text": "Me chips! It's 'ad me chips!",
+   "say": "Mi chips! It's 'ad mi chips!"
   },
   {
    "id": "snatched-docker-2",
