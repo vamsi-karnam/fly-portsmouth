@@ -2,6 +2,7 @@
 import { Vector3, type PerspectiveCamera } from 'three';
 import { clamp, clockText, distanceText, h, icon, iconButton, replay } from './dom';
 import { Score, wordsFor, POINTS, type Deed } from './score';
+import { isFree, moveOut, type Rect } from './screen-room';
 import type { Ui } from './ui';
 
 /** Pixels for one degree on the compass strip. The CSS uses the same number. */
@@ -14,7 +15,12 @@ export interface Guide {
   x: number;
   y: number;
   z: number;
+  /** Height of the lower end, for a ring: the arrow can stand below it when there is no room above. */
+  foot?: number;
 }
+
+/** Everything that the arrow of the guide must not lie on. */
+const IN_THE_WAY = '.new-card.on, .result-card.on, .side:not([hidden]), .score:not([hidden]), .top-right .row, .top-right .column, .compass, .clock-panel:not([hidden]), .toast.on';
 
 export class Hud {
   readonly root = h('div', { class: 'hud' });
@@ -52,6 +58,9 @@ export class Hud {
   private shownClock = '';
   private shownGuide = '';
   private clockWait = 0;
+  private guideWidth = 0;
+  private blocked: Rect[] = [];
+  private blockedWait = 0;
   private readonly at = new Vector3();
 
   constructor(private readonly ui: Ui) {
@@ -124,8 +133,8 @@ export class Hud {
     if (gain) this.ui.ctx.events.emit('score:add', { points: gain, reason: text });
   }
 
-  private line(text: string, gain: number): void {
-    const node = h('div', { class: 'deed' }, gain ? h('b', null, `+${gain}`) : null, text);
+  private line(text: string, gain: number, picture: HTMLElement | null = null): void {
+    const node = h('div', { class: 'deed' }, gain ? h('b', null, `+${gain}`) : picture, text);
     this.deeds.prepend(node);
     while (this.deeds.childElementCount > 3) this.deeds.lastElementChild!.remove();
     setTimeout(() => node.remove(), 3200);
@@ -153,7 +162,7 @@ export class Hud {
       this.strip.style.transform = `translate3d(${(-(degrees + 180) * DEGREE).toFixed(1)}px,0,0)`;
     }
     this.followMarker(real);
-    this.updateGuide(ctx.camera);
+    this.updateGuide(ctx.camera, real);
   }
 
   private updateScore(): void {
@@ -165,6 +174,8 @@ export class Hud {
       if (total) replay(this.points, 'bump');
     }
     if (level !== this.shownLevel) {
+      // The row of bills has no room for its name, so the name comes for a moment below it.
+      if (this.shownLevel >= 0) this.line(level ? `Most Wanted Gull: level ${level} of 5` : 'Most Wanted Gull: all is forgiven', 0, icon('beak', 'beak'));
       this.shownLevel = level;
       this.wanted.replaceChildren(...Array.from({ length: level }, () => icon('beak', 'beak')));
       this.wanted.setAttribute('aria-label', `Most Wanted Gull, level ${level} of 5`);
@@ -196,7 +207,7 @@ export class Hud {
     if (!paused && Math.hypot(player.position.x - m.x, player.position.z - m.z) < 45) this.marker = null;
   }
 
-  private updateGuide(camera: PerspectiveCamera): void {
+  private updateGuide(camera: PerspectiveCamera, real: number): void {
     const g = this.guide ?? this.marker;
     this.guideBox.hidden = !g;
     if (!g) return;
@@ -223,12 +234,51 @@ export class Hud {
       dx /= over;
       dy /= over;
     }
-    this.guideBox.classList.toggle('at-edge', edge);
-    this.guideBox.style.transform = `translate3d(${(innerWidth / 2 + dx).toFixed(1)}px,${(innerHeight / 2 + dy).toFixed(1)}px,0)`;
-    // On the edge the arrow points outwards, above the place it points down.
-    const turn = edge ? (Math.atan2(dx, -dy) * 180) / Math.PI : 180;
-    this.arrow.style.transform = `rotate(${turn.toFixed(0)}deg)`;
     const text = `${g.label}, ${distanceText(Math.hypot(g.x - position.x, g.z - position.z))}`;
-    if (text !== this.shownGuide) this.shownGuide = this.guideText.textContent = text;
+    if (text !== this.shownGuide) {
+      this.shownGuide = this.guideText.textContent = text;
+      this.guideWidth = this.guideText.offsetWidth;
+    }
+    this.placeGuide(g, camera, innerWidth / 2 + dx, innerHeight / 2 + dy, edge, ahead, real);
+  }
+
+  /** The arrow and its text go where nothing else lies: above the place, below it, or at the nearest free spot with the arrow towards it. */
+  private placeGuide(g: Guide, camera: PerspectiveCamera, x: number, y: number, edge: boolean, ahead: boolean, real: number): void {
+    this.blockedWait -= real;
+    if (this.blockedWait <= 0) {
+      this.blockedWait = 0.2;
+      this.blocked = [...this.ui.root.querySelectorAll(IN_THE_WAY)].map((n) => n.getBoundingClientRect()).filter((r) => r.width > 0).map((r) => ({ l: r.left - 6, t: r.top - 6, r: r.right + 6, b: r.bottom + 6 }));
+    }
+    const half = Math.max(18, this.guideWidth / 2);
+    const box = (cx: number, top: number, bottom: number): Rect => ({ l: cx - half, t: top, r: cx + half, b: bottom });
+    const { blocked } = this;
+    let mode: 'above' | 'below' | 'edge' = edge ? 'edge' : 'above';
+    // On the edge the arrow points outwards, above the place it points down.
+    let turn = edge ? Math.atan2(x - innerWidth / 2, innerHeight / 2 - y) : Math.PI;
+    if (edge || !isFree(box(x, y - 66, y), blocked)) {
+      mode = 'edge';
+      // The top of a near ring leaves the screen before the ring does.
+      if (ahead && g.foot !== undefined) {
+        const foot = this.at.set(g.x, g.foot, g.z).project(camera);
+        const fx = (foot.x * 0.5 + 0.5) * innerWidth;
+        const fy = (0.5 - foot.y * 0.5) * innerHeight;
+        if (fx > half && fx < innerWidth - half && fy > 0 && fy + 72 < innerHeight && isFree(box(fx, fy, fy + 66), blocked)) {
+          mode = 'below';
+          turn = 0;
+          x = fx;
+          y = fy;
+        }
+      }
+    }
+    if (mode === 'edge') {
+      const free = moveOut(box(x, y - 20, y + 50), blocked, { l: 6, t: 6, r: innerWidth - 6, b: innerHeight - 6 });
+      if (free && !edge && (free.dx || free.dy)) turn = Math.atan2(-free.dx, free.dy);
+      x += free?.dx ?? 0;
+      y += free?.dy ?? 0;
+    }
+    this.guideBox.classList.toggle('at-edge', mode === 'edge');
+    this.guideBox.classList.toggle('below', mode === 'below');
+    this.guideBox.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
+    this.arrow.style.transform = `rotate(${((turn * 180) / Math.PI).toFixed(0)}deg)`;
   }
 }

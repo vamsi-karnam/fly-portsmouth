@@ -51,6 +51,8 @@ export const GESTURES = {
   hold: drawing('<circle cx="22.200" cy="14" r="6" opacity=".9"/><circle cx="22.200" cy="14" r="10.500" opacity=".5"/>' + hand(20, 13)),
   drag: drawing('<path d="M22.200 2.500v5M19 5l3.200-3 3.200 3M8 14h-5M5.500 10.800 2.500 14l3 3.200M37 14h5M39.500 10.800l3 3.200-3 3.200" opacity=".85"/>' + hand(20, 13)),
   second: drawing('<circle cx="14" cy="13" r="6" opacity=".6"/><circle cx="33" cy="13" r="6" opacity=".6"/>' + hand(12, 13) + hand(31, 13)),
+  secondTap: drawing('<circle cx="14" cy="13" r="6" opacity=".4"/><path d="M26 16a8 8 0 1 1 14.300-2.500" opacity=".9"/>' + hand(12, 13) + hand(31, 13)),
+  secondDown: drawing('<circle cx="13" cy="10" r="6" opacity=".4"/><path d="M33 3v11" opacity=".6" stroke-dasharray="1 4"/><path d="M43.500 26v14M40 36.500l3.500 3.700 3.500-3.700" opacity=".9"/>' + hand(11, 10) + hand(28, 18)),
   aim: drawing('<circle cx="22" cy="17" r="11" stroke="#f2b632"/><path d="M22 2.500V7M7.500 17H12M32 17h4.500" stroke="#f2b632"/>' + hand(20, 18)),
   twice: drawing('<path d="M15 17a8 8 0 1 1 14.500-3M10.500 19A13 13 0 1 1 34 12" opacity=".75"/>' + hand(20, 12)),
 } as const;

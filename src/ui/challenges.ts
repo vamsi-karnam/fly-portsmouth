@@ -3,6 +3,7 @@ import { AdditiveBlending, CanvasTexture, Group, Mesh, MeshBasicMaterial, PlaneG
 import type { GameContext } from '../core/contracts';
 import { beats, CHALLENGES, lapText, LOW, resultText, Run, through, type Challenge, type Flown, type Spot } from './challenge-rules';
 import { button, calm, h, iconButton, replay } from './dom';
+import { FoodFinder } from './food-finder';
 import type { Medal } from './store';
 import { heading } from './travel';
 import type { Ui } from './ui';
@@ -96,6 +97,8 @@ export class Challenges {
   private readonly from = new Vector3();
   private readonly at = new Vector3();
   private snacks = 0;
+  private readonly food = new FoodFinder();
+  private foodWait = 0;
   /** The vehicle that has moved with the gull on it. A parked car also carries the gull, but that is no ride. */
   private rolling = -1;
   private rest = 2;
@@ -174,6 +177,8 @@ export class Challenges {
     this.armed = null;
     this.run = new Run(c);
     this.snacks = 0;
+    this.food.reset();
+    this.foodWait = 0;
     this.title.textContent = c.name;
     this.goal.textContent = '';
     this.box.classList.remove('waiting');
@@ -294,7 +299,24 @@ export class Challenges {
     }
     if (good) replay(this.count, 'bump');
     if (run.over) return this.finish(run);
+    if (run.c.kind === 'snatch') this.leadToFood(run.c, f.dt);
     this.show(run);
+  }
+
+  /** The arrow goes to the nearest snack, or back to the crowd when there is none. */
+  private leadToFood(c: Challenge, dt: number): void {
+    const { hud, ctx } = this.ui;
+    const { player, life, quality } = ctx;
+    this.foodWait -= dt;
+    if (this.foodWait <= 0) {
+      this.foodWait = 0.25;
+      this.food.update(0.25, player.position, life.targets(player.position.x, player.position.z, quality.lifeRadius), player.target !== null);
+    }
+    const { target, at } = this.food;
+    // The crosshair marks the snack itself.
+    if (player.target || player.mode === 'swooping' || player.mode === 'returning') hud.guide = null;
+    else if (target?.position(at)) hud.guide = { label: target.label.replace(/^./, (l) => l.toUpperCase()), x: at.x, y: at.y + 0.6, z: at.z };
+    else hud.guide = { label: 'Back to the crowd', x: c.towards[0], y: 8, z: c.towards[1] };
   }
 
   private waitForStart(f: Flown): void {
@@ -318,7 +340,7 @@ export class Challenges {
   }
 
   private arrow(spot: Spot, label: string): void {
-    this.ui.hud.guide = { label, x: spot[0], y: spot[2] + spot[3], z: spot[1] };
+    this.ui.hud.guide = { label, x: spot[0], y: spot[2] + spot[3], z: spot[1], foot: spot[2] - spot[3] };
   }
 
   private show(run: Run): void {

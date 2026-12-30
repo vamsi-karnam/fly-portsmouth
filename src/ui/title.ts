@@ -1,7 +1,7 @@
 /** The start screen over the live picture of the gull on the tower. */
 import type { EnvironmentState, GameContext, WeatherKind } from '../core/contracts';
 import { KEYBOARD, keyCap, gesture } from './controls';
-import { clockText, h, icon, link } from './dom';
+import { button, clockText, h, icon, link } from './dom';
 import type { Ui } from './ui';
 
 export const WEATHER: Record<WeatherKind, string> = {
@@ -41,12 +41,16 @@ export function titleShift(width: number, height: number): { x: number; y: numbe
   return { x: 0, y: width / height > 0.7 ? 0.05 : 0.1 };
 }
 
+/** Below this share of daylight the city is hard to see. */
+const DARK = 0.4;
+
 const caps = (id: string) => KEYBOARD.find((c) => c.id === id)!.keys[0]!.map(keyCap);
 
 export class Title {
   readonly root: HTMLElement;
   private readonly line = h('p', { class: 'conditions' });
   private readonly start: HTMLButtonElement;
+  private readonly dark: HTMLButtonElement;
   private wait = 0;
   /** 1 on the start screen, then runs to 0 while the picture moves to its normal place. */
   private share = 1;
@@ -59,12 +63,13 @@ export class Title {
       ? [item([gesture('hold')], 'Hold to fly'), item([gesture('drag')], 'Drag to steer, climb and dive'), item([gesture('aim')], 'Tap to snatch')]
       : [item(caps('forward'), 'Fly'), item(caps('turn'), 'Turn'), item(caps('snatch'), 'Snatch'), item(caps(inverted ? 'down' : 'up'), 'Down'), item(caps(inverted ? 'up' : 'down'), 'Up'), item(caps('brake'), 'Land')];
     this.start = h('button', { type: 'button', class: 'button button-start', onclick: onStart }, 'Take off');
+    this.dark = button('Too dark? Choose Noon in the clock.', () => ui.clock.toggle(true), { class: 'dark-line', hidden: true });
     this.root = h('main', { class: `title${touch ? ' title-touch' : ''}` },
       h('div', { class: 'title-top' },
         h('h1', null, icon('gull', 'gull-mark'), h('span', null, 'Fly ', h('span', null, 'Portsmouth'))),
         h('p', { class: 'tagline' }, 'Be a herring gull. Steal the chips. See the city.')),
       h('div', { class: 'title-bottom' },
-        this.start, this.line,
+        this.start, h('div', { class: 'title-now' }, this.line, this.dark),
         h('ul', { class: 'title-controls', 'aria-label': 'Controls' }, ...controls),
         h('p', { class: 'credit' }, 'Map data from ', link('OpenStreetMap', 'https://www.openstreetmap.org/copyright'), '. ', weatherCredit())));
   }
@@ -97,5 +102,6 @@ export class Title {
     const { live, text } = conditions(ctx.env);
     if (this.line.textContent !== text) this.line.textContent = text;
     this.line.classList.toggle('live', live);
+    this.dark.hidden = ctx.env.daylight > DARK;
   }
 }

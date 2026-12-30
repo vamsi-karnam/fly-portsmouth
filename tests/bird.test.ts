@@ -1,5 +1,6 @@
-import { Vector3 } from 'three';
+import { PerspectiveCamera, Vector3 } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BirdCamera } from '../src/bird/camera';
 import { CRUISE, FAST, makeControls, type Controls } from '../src/bird/flight';
 import { STAND } from '../src/bird/gull/rest';
 import { BODY_BACK, BODY_FRONT, bodyPoint, HAND, wingFeathers } from '../src/bird/gull/shape';
@@ -580,7 +581,7 @@ describe('controls', () => {
     const input = new BirdInput(canvas as unknown as HTMLElement, () => active);
     const key = (type: 'keydown' | 'keyup', code: string) => page.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { code }));
     const finger = (type: string, x: number, y: number, id = 1) =>
-      canvas.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { pointerType: 'touch', pointerId: id, clientX: x, clientY: y }));
+      canvas.dispatchEvent(Object.defineProperty(Object.assign(new Event(type, { cancelable: true }), { pointerType: 'touch', pointerId: id, clientX: x, clientY: y }), 'timeStamp', { value: performance.now() }));
     const settle = () => {
       for (let i = 0; i < 40; i++) input.update(1 / 60, false);
       return input.controls;
@@ -630,6 +631,102 @@ describe('controls', () => {
     finger('pointerdown', 250, 520, 2);
     expect(settle().brake).toBeGreaterThan(0.95);
     expect(settle().forward).toBe(0);
+  });
+
+  describe('second finger', () => {
+    /** The same page with a clock that the test moves. `wait` plays frames, as the game does. */
+    function fingers() {
+      let now = 1000;
+      vi.stubGlobal('performance', { now: () => now });
+      const page = keyboard();
+      const seen = { forward: 0, brake: 0, climb: 0, go: false, view: false, squawk: 0, drop: 0 };
+      const wait = (ms: number) => {
+        for (let t = 0; t < ms; t += 10) {
+          now += 10;
+          const c = page.input.update(0.01, true);
+          seen.forward = Math.max(seen.forward, c.forward);
+          seen.brake = Math.max(seen.brake, c.brake);
+          seen.climb = Math.min(seen.climb, c.climb);
+          seen.go ||= c.go;
+          seen.view ||= page.input.takeView();
+          if (page.input.takeSquawk()) seen.squawk++;
+          if (page.input.takeDropping()) seen.drop++;
+        }
+      };
+      return { ...page, wait, seen };
+    }
+
+    it('squawks with a short tap while the first finger flies, without a brake', () => {
+      const { finger, wait, seen } = fingers();
+      finger('pointerdown', 100, 500, 1);
+      wait(600);
+      finger('pointerdown', 280, 600, 2);
+      wait(110);
+      finger('pointerup', 284, 603, 2);
+      wait(600);
+      expect(seen).toMatchObject({ squawk: 1, drop: 0, view: false });
+      expect(seen.brake).toBeLessThan(0.05);
+      expect(seen.forward).toBeGreaterThan(0.7);
+    });
+    it('squawks when both fingers tap, and a perched bird stays', () => {
+      for (const order of [[1, 2], [2, 1]] as const) {
+        const { finger, wait, seen } = fingers();
+        finger('pointerdown', 100, 500, 1);
+        wait(20);
+        finger('pointerdown', 280, 500, 2);
+        wait(110);
+        finger('pointerup', order[0] === 1 ? 100 : 280, 500, order[0]);
+        wait(30);
+        finger('pointerup', order[1] === 1 ? 100 : 280, 500, order[1]);
+        wait(900);
+        expect(seen).toMatchObject({ squawk: 1, drop: 0, go: false, view: false });
+        expect(seen.forward).toBeLessThan(0.05);
+        vi.unstubAllGlobals();
+      }
+    });
+    it('leaves a present with a swipe down, and not with a swipe to another side', () => {
+      for (const [dx, dy, drops] of [[4, 90, 1], [-10, 60, 1], [90, 10, 0], [0, -90, 0], [70, 60, 0]] as const) {
+        const { finger, wait, seen } = fingers();
+        finger('pointerdown', 100, 500, 1);
+        wait(600);
+        finger('pointerdown', 280, 500, 2);
+        for (let i = 1; i <= 6; i++) {
+          wait(40);
+          finger('pointermove', 280 + (dx * i) / 6, 500 + (dy * i) / 6, 2);
+        }
+        finger('pointerup', 280 + dx, 500 + dy, 2);
+        wait(600);
+        expect(seen, `${dx}, ${dy}`).toMatchObject({ drop: drops, squawk: 0 });
+        vi.unstubAllGlobals();
+      }
+    });
+    it('brakes when the finger stays, and makes no sound then', () => {
+      const { finger, wait, seen } = fingers();
+      finger('pointerdown', 100, 500, 1);
+      wait(600);
+      finger('pointerdown', 280, 500, 2);
+      wait(900);
+      expect(seen.brake).toBeGreaterThan(0.95);
+      finger('pointerup', 280, 500, 2);
+      wait(400);
+      expect(seen).toMatchObject({ squawk: 0, drop: 0 });
+    });
+    it('keeps the single tap and the double tap', () => {
+      const { finger, wait, seen } = fingers();
+      const tap = () => {
+        finger('pointerdown', 200, 500, 1);
+        wait(80);
+        finger('pointerup', 200, 500, 1);
+      };
+      tap();
+      wait(600);
+      expect(seen).toMatchObject({ go: true, view: false, squawk: 0 });
+      tap();
+      wait(120);
+      tap();
+      wait(600);
+      expect(seen).toMatchObject({ view: true, squawk: 0, drop: 0 });
+    });
   });
 
   it('ignores the keys while the game is paused and forgets a held key', () => {
@@ -783,3 +880,38 @@ describe('vehicles on the road', () => {
   });
 });
 
+describe('camera beside walls', () => {
+  /** Where the sitting gull is in the picture (-1 to 1), and where the camera is. */
+  const picture = (boxes: Box[], y = GROUND): { x: number; y: number; distance: number; eye: Vector3; gull: Vector3 } => {
+    const lens = new PerspectiveCamera(62, 16 / 9, 0.1, 1000);
+    const camera = new BirdCamera(lens);
+    camera.intro = 0;
+    const position = new Vector3(0, y, 0);
+    const sim = { position, yaw: 0, pitch: 0, roll: 0, yawRate: 0, mode: 'perched', flight: { airspeed: 0, hover: 0 }, shock: 0, clearance: 0 } as unknown as BirdSim;
+    const world = new TestWorld(boxes);
+    for (let t = 0; t < 4; t += 1 / 60) camera.update(1 / 60, sim, 'third', world, { yaw: 0, pitch: 0, zoom: 1 }, true, false);
+    const gull = position.clone().setY(y + 0.15);
+    const at = gull.clone().project(lens);
+    return { x: at.x, y: at.y, distance: lens.position.distanceTo(gull), eye: lens.position.clone(), gull };
+  };
+  // The gull looks north, so the camera wants to stand to the south, where z is larger.
+  const south: Box = { x0: -20, x1: 20, z0: 0.5, z1: 20, top: 40 };
+  const west: Box = { x0: -20, x1: -0.5, z0: -20, z1: 20, top: 40 };
+  const east: Box = { x0: 0.5, x1: 20, z0: -20, z1: 20, top: 40 };
+  it.each([['in the open', []], ['a wall behind', [south]], ['a corner', [south, west]], ['a narrow lane', [south, west, east]]] as [string, Box[]][])('shows the gull: %s', (_, boxes) => {
+    const p = picture(boxes);
+    expect(Math.abs(p.x)).toBeLessThan(0.7);
+    expect(Math.abs(p.y)).toBeLessThan(0.7);
+    expect(p.distance).toBeGreaterThan(boxes.length === 3 ? 0.4 : 1);
+  });
+  // A flat roof has a wall of up to 0.8 m along its edge that is drawn only.
+  it.each([0.6, 0.9, 1.2, 1.6])('looks over the wall of a flat roof %s m behind the gull', (edge) => {
+    const roof: Box = { x0: -20, x1: 20, z0: -20, z1: edge, top: 20 };
+    const { eye, gull, distance, y } = picture([roof], 20);
+    expect(distance).toBeGreaterThan(0.4);
+    expect(Math.abs(y)).toBeLessThan(0.8);
+    if (eye.z < edge - 0.25) return;
+    const s = (edge - gull.z) / (eye.z - gull.z);
+    expect(gull.y + (eye.y - gull.y) * s).toBeGreaterThan(20.8);
+  });
+});

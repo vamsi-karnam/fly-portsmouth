@@ -18,6 +18,9 @@ const KIND_WORDS: Record<LandmarkKind, string> = {
   travel: 'A place where journeys start', seaside: 'A day by the sea', fort: 'A fort', shopping: 'Shops and cafes', civic: 'A grand city building', statue: 'Somebody made of bronze',
 };
 
+/** The short clue: "A famous ship". The map uses it for the arrow to a place that the player has not found. */
+export const kindWords = (l: LandmarkInfo): string => KIND_WORDS[l.kind];
+
 const WITH_THE = /Dockyard|Base|Centre|International Port/;
 
 /** What the album tells about a place that the player has not found: the kind and the district, from the catalogue alone. */

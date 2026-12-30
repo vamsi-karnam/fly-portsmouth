@@ -9,7 +9,8 @@ import { lampView } from '../landmarks/material';
 import { pointScale } from '../world/render/glow';
 import { areaAt } from './areas';
 import { dayColours } from './clock';
-import { button, calm, clamp, clockText, h, icon, iconButton, pad, replay } from './dom';
+import { button, calm, clamp, clockText, h, icon, iconButton, replay } from './dom';
+import { visitDate } from './numbers';
 import { ICONS } from './icons';
 import { applyLook, cssOf, LENS, lensAt, lensHalf, lensShare, LOOKS, pictureOn, sheetIn, type Box, type LookOf } from './photo-look';
 import { IDEAS, lightNow } from './photo-ideas';
@@ -236,13 +237,12 @@ export class Photo {
   }
 
   private showTime(): void {
-    const { env } = this.ui.ctx;
+    const { env, options } = this.ui.ctx;
     const text = clockText(env.hours);
     this.timeText.textContent = text;
     this.time.setAttribute('aria-valuetext', text);
     if (document.activeElement !== this.time) this.time.value = String(Math.round((env.hours * 60) / 5) * 5);
-    const date = `${env.now.getFullYear()}-${pad(env.now.getMonth() + 1)}-${pad(env.now.getDate())}`;
-    const words = dateText(date);
+    const words = dateText(visitDate(options.time));
     if (words === this.date) return;
     this.date = words;
     if (this.active && !this.root.hidden) this.paint();

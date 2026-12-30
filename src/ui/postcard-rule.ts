@@ -13,8 +13,10 @@ export interface Sight {
   sy: number;
   /** False when the place is behind the camera. */
   ahead: boolean;
-  /** Checked last, because it costs the most. */
+  /** Checked last, because it costs more. */
   clear: () => boolean;
+  /** True when a good picture is possible from here. Costs the most, so it is checked only when the time is over. */
+  picture: () => boolean;
 }
 
 export const inFrame = (s: Sight): boolean => s.ahead && s.distance <= s.radius && Math.abs(s.sx) < FRAME && Math.abs(s.sy) < FRAME;
@@ -33,7 +35,7 @@ export class Look {
       const time = (this.seconds.get(s.id) ?? 0) + dt;
       this.seconds.set(s.id, time);
       const middle = Math.hypot(s.sx, s.sy);
-      if (time >= LOOK_SECONDS && middle < least) {
+      if (time >= LOOK_SECONDS && middle < least && s.picture()) {
         best = s.id;
         least = middle;
       }
@@ -65,4 +67,58 @@ export function cropAround(width: number, height: number, cx: number, cy: number
   const h = Math.min(size, height, (width * 2) / 3);
   const w = h * 1.5;
   return { x: Math.min(width - w, Math.max(0, cx - w / 2)), y: Math.min(height - h, Math.max(0, cy - h / 2)), w, h };
+}
+
+/** Seconds that a new card stays: at least 8, and long enough to read the longest fact without haste. */
+export const staySeconds = (text: string): number => Math.max(8, text.length / 15);
+
+type Point = readonly [x: number, y: number, z: number];
+/** The highest roof or ground at a place. */
+type Surface = (x: number, z: number) => number;
+
+/** Walks from the camera to a point and looks for roofs and ground above the line. The landmark itself is not in its own way. */
+export function lineFree(from: Point, to: Point, surface: Surface): boolean {
+  const length = Math.hypot(to[0] - from[0], to[2] - from[2]) || 1;
+  const end = (length - Math.min(length * 0.4, 45)) / length;
+  const steps = Math.min(48, Math.max(4, Math.ceil((end * length) / 7)));
+  for (let i = 1; i <= steps; i++) {
+    const s = (i / steps) * end;
+    if (surface(from[0] + (to[0] - from[0]) * s, from[2] + (to[2] - from[2]) * s) > from[1] + (to[1] - from[1]) * s + 0.5) return false;
+  }
+  return true;
+}
+
+/** What a picture shows: its middle in the world, its height, and the foot of the landmark. The sides are 3 to 2. */
+export interface Picture {
+  middle: Point;
+  metres: number;
+  low: number;
+}
+
+/** Places in the picture that must be free: across (share of the width) and up (share of the height), from the middle. */
+const ACROSS = [0, -0.2, 0.2];
+const UP = [-0.1, 0.15, -0.26, 0.36];
+/** Share of these places that makes a good picture. The two in the middle always count. */
+const FREE = 0.7;
+
+/** True when most of a picture from this place shows the landmark and not a wall in front of it. */
+export function shows(p: Picture, from: Point, surface: Surface): boolean {
+  const [x, y, z] = p.middle;
+  const dx = x - from[0];
+  const dz = z - from[2];
+  const length = Math.hypot(dx, dz) || 1;
+  const all = ACROSS.length * UP.length;
+  let left = all;
+  let good = 0;
+  for (const across of ACROSS) {
+    const side = (across * p.metres * 1.5) / length;
+    for (const up of UP) {
+      left--;
+      // Below the foot there is only ground, and nobody needs a free view of that.
+      if (lineFree(from, [x - dz * side, Math.max(p.low + 1.5, y + up * p.metres), z + dx * side], surface)) good++;
+      else if (across === 0 && Math.abs(up) < 0.2) return false;
+      if (good + left < all * FREE) return false;
+    }
+  }
+  return true;
 }

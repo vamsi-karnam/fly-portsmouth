@@ -80,5 +80,13 @@ export function albumPanel(ui: Ui): Panel {
     e.stopPropagation();
   });
 
-  return { title: 'Postcards', className: 'panel-album', body, open: () => showGrid() };
+  return {
+    title: 'Postcards', className: 'panel-album', body,
+    open: () => {
+      const { card } = wish;
+      wish.card = null;
+      if (card && card.id in dates()) showOne(card);
+      else showGrid();
+    },
+  };
 }

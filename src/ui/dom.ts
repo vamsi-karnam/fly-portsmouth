@@ -1,6 +1,6 @@
 /** Small helpers to build the interface with plain DOM. */
 import { ICONS, type IconName } from './icons';
-export { clamp, clockText, distanceText, pad } from './numbers';
+export { clamp, clockText, distanceText } from './numbers';
 
 type Child = Node | string | null | undefined | false;
 type Props = Record<string, unknown>;

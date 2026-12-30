@@ -1,28 +1,36 @@
 /** The city map: the sheet, the icons of the landmarks, the search and the card of the chosen place. */
 import { CATALOGUE, type LandmarkInfo } from '../landmarks/catalogue';
-import { AREAS } from './areas';
+import { AREAS, areaAt } from './areas';
 import { button, calm, clamp, distanceText, h, icon, iconButton, link } from './dom';
 import { kindIcon } from './icons';
 import { MapCanvas } from './map-canvas';
-import { settle, toScreen, zoomAt, type View } from './map-data';
+import { settle, toScreen, toWorld, zoomAt, type View } from './map-data';
 import { Boxes, MapNames, type Label } from './map-names';
+import { bestFirst, matchRank } from './map-search';
 import type { Panel } from './panels';
+import { clue, kindWords } from './postcard';
 import { flyTo, wayText, wish } from './travel';
 import type { Ui } from './ui';
 
-/** A landmark, a district or a street. */
+/** A landmark, a district, a street, or a free spot that the player marked. */
 interface Place {
   name: string;
   x: number;
   z: number;
   landmark?: LandmarkInfo;
+  /** The district of a free spot, or a text for a spot out of reach. */
+  note?: string;
+  /** The gull cannot get there. */
+  outside?: boolean;
 }
 
 /** The painted sheet is larger than the screen by this share on each side, so a small drag needs no new painting. */
 const MARGIN = 0.12;
 
-/** Search without regard to case, accents and the form of the apostrophe. */
-const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, '').toLowerCase();
+/** Over the sea the gull can leave the boundary of the city by about this distance, metres. */
+const SEA_REACH = 170;
+/** The longest list of results. */
+const MOST = 30;
 
 export function mapPanel(ui: Ui): Panel {
   const { ctx } = ui;
@@ -31,7 +39,8 @@ export function mapPanel(ui: Ui): Panel {
   const over = h('canvas', { class: 'map-over' });
   const pins = h('div', { class: 'map-pins' });
   const gull = h('div', { class: 'map-gull', html: '<svg viewBox="-26 -26 52 52"><circle r="25"/><path d="M0-15 11 11 0 5-11 11z"/></svg>' });
-  const stage = h('div', { class: 'map-stage', tabindex: '0', role: 'group', 'aria-label': 'Map of Portsmouth. Arrow keys move the map, plus and minus change the size.' }, sheet.canvas, over, pins, gull);
+  const mark = h('div', { class: 'map-mark', hidden: true, html: '<svg viewBox="0 0 24 24"><path d="M12 22.500c-5-6-7.500-9.500-7.500-13a7.500 7.500 0 0 1 15 0c0 3.500-2.500 7-7.500 13z"/><circle cx="12" cy="9.500" r="2.800"/></svg>' });
+  const stage = h('div', { class: 'map-stage', tabindex: '0', role: 'group', 'aria-label': 'Map of Portsmouth. Arrow keys move the map, plus and minus change the size, Enter sets a marker in the middle.' }, sheet.canvas, over, pins, mark, gull);
   const o = over.getContext('2d')!;
 
   const names = new MapNames(ctx.city);
@@ -47,6 +56,11 @@ export function mapPanel(ui: Ui): Panel {
   const drift = { x: 0, y: 0 };
 
   const found = (l: LandmarkInfo) => l.id in ui.store.progress.postcards;
+  /** Landmarks that the player searched for by name: from then on the map may say the name. */
+  const asked = new Set<string>();
+  /** A place that is still to find has only its clue, as in the album. */
+  const known = (l: LandmarkInfo) => found(l) || asked.has(l.id);
+  const nameOf = (l: LandmarkInfo) => (known(l) ? l.name : clue(l));
 
   // ------------------------------------------------------------------ painting
 
@@ -67,9 +81,10 @@ export function mapPanel(ui: Ui): Panel {
     restTimer ||= window.setTimeout(paint, 140);
   };
 
+  const placeOf = (l: LandmarkInfo): Place => ({ name: nameOf(l), x: l.x, z: l.z, landmark: l });
   const pinOf = new Map<string, HTMLButtonElement>();
   for (const l of CATALOGUE) {
-    const pin = h('button', { type: 'button', class: 'pin', tabindex: '-1', html: kindIcon(l.kind), onclick: () => choose({ name: l.name, x: l.x, z: l.z, landmark: l }) });
+    const pin = h('button', { type: 'button', class: 'pin', tabindex: '-1', html: kindIcon(l.kind), onclick: () => choose(placeOf(l)) });
     pinOf.set(l.id, pin);
     pins.append(pin);
   }
@@ -98,14 +113,15 @@ export function mapPanel(ui: Ui): Panel {
       const room = boxes.claim({ x, y, w: 27, h: 27 });
       const has = found(l);
       pin.className = `pin${has ? ' found' : ''}${room ? '' : ' small'}${l === first[0] ? ' chosen' : ''}`;
-      pin.setAttribute('aria-label', `${l.name}, ${has ? 'postcard found' : 'no postcard yet'}`);
-      pin.title = l.name;
+      pin.setAttribute('aria-label', `${nameOf(l)}, ${has ? 'postcard found' : 'no postcard yet'}`);
+      pin.title = nameOf(l);
       if (room) icons.push(l);
       else boxes.add({ x, y, w: 12, h: 12 });
     }
     const labels: Label[] = [];
     if (view.k > 0.11) {
       for (const l of icons) {
+        if (!known(l)) continue;
         const label = names.landmark(o, view, boxes, l.name, l.x, l.z, l === first[0] ? 27 : 22);
         if (label) labels.push(label);
       }
@@ -149,6 +165,12 @@ export function mapPanel(ui: Ui): Panel {
       pin.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
       pin.hidden = x < -30 || y < -30 || x > view.w + 30 || y > view.h + 30;
     }
+    const spot = chosen && !chosen.landmark ? chosen : ui.hud.marker;
+    mark.hidden = !spot;
+    if (spot) {
+      const [x, y] = toScreen(view, spot.x, spot.z);
+      mark.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
+    }
     const [px, py] = toScreen(view, player.position.x, player.position.z);
     gull.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px) rotate(${player.yaw.toFixed(3)}rad)`;
   }
@@ -174,8 +196,9 @@ export function mapPanel(ui: Ui): Panel {
     glide = null;
   };
 
+  const narrow = matchMedia('(max-width: 860px), (max-height: 480px)');
   /** On wide screens the list covers the left side, so the middle of the free part is further right. */
-  const covered = () => (matchMedia('(max-width: 860px), (max-height: 480px)').matches ? 0 : list.getBoundingClientRect().right);
+  const covered = () => (narrow.matches ? 0 : list.getBoundingClientRect().right);
 
   const goTo = (east: number, z: number, k = view.k) => {
     const x = east - covered() / 2 / k;
@@ -193,7 +216,8 @@ export function mapPanel(ui: Ui): Panel {
   const fingers = new Map<number, { x: number; y: number }>();
   let dragging = false;
   let speedTime = 0;
-  let lastTap = { time: 0, x: 0, y: 0 };
+  /** The last tap, and what was chosen before it: the second tap of a double tap takes the marker of the first one back. */
+  let lastTap: { time: number; x: number; y: number; before: Place | null } = { time: 0, x: 0, y: 0, before: null };
   const at = (e: PointerEvent | WheelEvent) => {
     const r = stage.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -238,15 +262,18 @@ export function mapPanel(ui: Ui): Panel {
     // Two quick taps at one place come closer. The browser's own double click does not know fingers.
     if (e.type === 'pointerup' && e.timeStamp - lastTap.time < 350 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 24) {
       zoomBy(2, p.x, p.y);
-      lastTap = { time: 0, x: 0, y: 0 };
+      choose(lastTap.before);
+      lastTap = { time: 0, x: 0, y: 0, before: null };
       return;
     }
-    lastTap = { time: e.timeStamp, x: p.x, y: p.y };
-    if (!(e.target as HTMLElement).closest('.pin')) {
+    if (e.type !== 'pointerup') return;
+    lastTap = { time: e.timeStamp, x: p.x, y: p.y, before: chosen };
+    if (body.classList.contains('listing') && narrow.matches) body.classList.remove('listing');
+    else if (!(e.target as HTMLElement).closest('.pin')) {
       // Fingers often miss the small icons.
       const near = CATALOGUE.map((l) => ({ l, d: Math.hypot(toScreen(view, l.x, l.z)[0] - p.x, toScreen(view, l.x, l.z)[1] - p.y) })).sort((a, b) => a.d - b.d)[0]!;
       if (near.d < 24) pinOf.get(near.l.id)!.click();
-      else choose(null);
+      else choose(freePlace(...toWorld(view, p.x, p.y)));
       body.classList.remove('listing');
     }
   };
@@ -290,6 +317,20 @@ export function mapPanel(ui: Ui): Panel {
 
   const card = h('section', { class: 'glass map-card', 'aria-live': 'polite', hidden: true });
 
+  /** A marker on any spot of the map. */
+  function freePlace(x: number, z: number): Place {
+    const water = ctx.world.isWater(x, z);
+    if (ctx.world.boundaryDistance(x, z) + (water ? SEA_REACH : 0) < 0) return { name: 'This area is coming soon', x, z, outside: true };
+    return { name: 'Your marker', x, z, note: areaAt(x, z, water) };
+  }
+
+  /** The player goes there at once. A landmark must have its postcard first: finding it is the game. */
+  const jump = (place: Place) => {
+    ui.panels.close(true);
+    ui.challenges.stop();
+    flyTo(ctx, place.landmark ?? { x: place.x, z: place.z, radius: 100 });
+  };
+
   function choose(place: Place | null): void {
     chosen = place;
     card.hidden = !place;
@@ -299,24 +340,21 @@ export function mapPanel(ui: Ui): Panel {
     const { landmark } = place;
     const has = landmark !== undefined && found(landmark);
     const { marker } = ui.hud;
-    const marked = marker?.label === place.name;
+    const marked = marker !== null && marker.x === place.x && marker.z === place.z;
     const dx = place.x - player.position.x;
     const dz = place.z - player.position.z;
     card.replaceChildren(
+      iconButton('close', 'Close this place', () => (choose(null), stage.focus({ preventScroll: true })), { class: 'key-button plain map-card-close' }),
       h('h3', null, place.name),
-      h('p', { class: 'soft' }, Math.hypot(dx, dz) < 60 ? 'You are here' : wayText(dx, dz), landmark ? (has ? ', postcard found' : ', no postcard yet') : ''),
-      h('div', { class: 'button-row' },
+      h('p', { class: 'soft' }, place.outside ? 'The wind turns the gull back before it gets there.' : `${place.note ? `${place.note}, ` : ''}${Math.hypot(dx, dz) < 60 ? 'you are here' : wayText(dx, dz)}`.replace(/^./, (l) => l.toUpperCase()), landmark ? (has ? ', postcard found' : ', no postcard yet') : ''),
+      place.outside ? '' : h('div', { class: 'button-row' },
         marked
           ? button('Hide the arrow', () => (ui.hud.setMarker(null), choose(place)), { class: 'button' })
           : button('Show the way', () => {
-            ui.hud.setMarker({ label: place.name, x: place.x, y: 0, z: place.z });
+            ui.hud.setMarker({ label: landmark && !known(landmark) ? kindWords(landmark) : place.name, x: place.x, y: 0, z: place.z });
             ui.panels.close(true);
           }, { class: 'button main' }, icon('pin')),
-        landmark && has && ui.started ? button('Fly here', () => {
-          ui.panels.close(true);
-          ui.challenges.stop();
-          flyTo(ctx, landmark);
-        }, { class: 'button' }) : null,
+        ui.started && (!landmark || has) ? button('Fly here', () => jump(place), { class: 'button' }) : null,
         landmark && has ? link('Visit', landmark.link, { class: 'button' }) : null));
   }
 
@@ -328,6 +366,7 @@ export function mapPanel(ui: Ui): Panel {
   function row(place: Place, picture: string, note: string, className = ''): HTMLElement {
     return h('li', null, h('button', {
       type: 'button', class: 'map-row', onclick: () => {
+        if (place.landmark && search.value.trim()) asked.add(place.landmark.id);
         choose(place);
         goTo(place.x, place.z, Math.max(view.k, place.landmark ? 0.6 : 0.8));
         body.classList.remove('listing');
@@ -337,25 +376,30 @@ export function mapPanel(ui: Ui): Panel {
   }
 
   function fillList(): void {
-    const words = plain(search.value).split(/\s+/).filter(Boolean);
-    const fits = (name: string) => {
-      const p = plain(name);
-      return words.every((w) => p.includes(w));
-    };
-    const away = (p: { x: number; z: number }) => Math.hypot(p.x - player.position.x, p.z - player.position.z);
-    const all = CATALOGUE.filter((l) => fits(l.name)).sort((a, b) => away(a) - away(b));
+    const query = search.value.trim();
+    const { x, z } = player.position;
+    const away = (p: { x: number; z: number }) => Math.hypot(p.x - x, p.z - z);
     const group = (title: string, rows: HTMLElement[]) => (rows.length ? [h('h3', null, title), h('ul', null, ...rows)] : []);
-    const landmarks = (l: LandmarkInfo) => row({ name: l.name, x: l.x, z: l.z, landmark: l }, kindIcon(l.kind), away(l) < 60 ? 'here' : distanceText(away(l)), found(l) ? 'found' : '');
+    const far = (p: { x: number; z: number }) => (away(p) < 60 ? 'here' : distanceText(away(p)));
+    const landmarks = (place: Place) => row(place, kindIcon(place.landmark!.kind), far(place), found(place.landmark!) ? 'found' : '');
     const pin = icon('pin').innerHTML;
-    const others = words.length
-      ? [...AREAS.filter((a) => fits(a.name)).map((a) => ({ name: a.name, x: a.at[0]![0], z: a.at[0]![1] })), ...names.findStreets(fits, 12)].slice(0, 12)
-      : [];
-    const had = all.filter(found);
-    const parts = [
-      ...group(`Postcards found: ${had.length}`, had.map(landmarks)),
-      ...group('Still to find', all.filter((l) => !found(l)).map(landmarks)),
-      ...group('Districts and streets', others.map((p) => row(p, pin, distanceText(away(p))))),
-    ];
+    let parts: HTMLElement[];
+    if (query) {
+      // Who types a name knows it, so the results show names and not clues.
+      const all: Place[] = [
+        ...CATALOGUE.map((l) => ({ name: l.name, x: l.x, z: l.z, landmark: l })),
+        ...AREAS.map((a) => ({ name: a.name, x: a.at[0]![0], z: a.at[0]![1] })),
+        ...names.findStreets((name) => matchRank(query, name) !== null),
+      ];
+      const best = bestFirst(query, all, x, z).slice(0, MOST);
+      // "High Street" exists more than once.
+      const twice = (p: Place) => !p.landmark && best.some((o) => o !== p && o.name === p.name);
+      parts = group('Results', best.map((p) => (p.landmark ? landmarks(p) : row(p, pin, twice(p) ? `${areaAt(p.x, p.z, false)}, ${far(p)}` : far(p)))));
+    } else {
+      const all = [...CATALOGUE].sort((a, b) => away(a) - away(b)).map(placeOf);
+      const had = all.filter((p) => found(p.landmark!));
+      parts = [...group(`Postcards found: ${had.length}`, had.map(landmarks)), ...group('Still to find', all.filter((p) => !had.includes(p)).map(landmarks))];
+    }
     list.replaceChildren(...(parts.length ? parts : [h('p', { class: 'soft' }, 'Nothing with this name.')]));
     list.scrollTop = 0;
   }
@@ -392,7 +436,8 @@ export function mapPanel(ui: Ui): Panel {
       const i = rows.indexOf(document.activeElement as HTMLElement);
       if (i >= 0) rows[clamp(i + (e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0), 0, rows.length - 1)]?.focus();
       else held.add(e.key);
-    } else if (e.key === '+' || e.key === '=') zoomBy(1.5);
+    } else if (e.key === 'Enter' && document.activeElement === stage) choose(freePlace(...toWorld(view, (view.w + covered()) / 2, view.h / 2)));
+    else if (e.key === '+' || e.key === '=') zoomBy(1.5);
     else if (e.key === '-') zoomBy(1 / 1.5);
     else return;
     e.preventDefault();
@@ -427,7 +472,7 @@ export function mapPanel(ui: Ui): Panel {
       fillList();
       const { place } = wish;
       wish.place = null;
-      choose(place && { name: place.name, x: place.x, z: place.z, landmark: place });
+      choose(place && placeOf(place));
       if (place) {
         view.x = place.x - covered() / 2 / view.k;
         view.z = place.z;

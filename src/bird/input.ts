@@ -1,8 +1,8 @@
 /**
  * Keyboard, mouse, touch and gamepad. The result is one `Controls` object and a few one-time requests.
  *
- * Touch has no visible buttons: hold to fly, drag from the first touch point to steer and to change the height, a second
- * finger brakes, a double tap changes the view.
+ * Touch has no visible buttons: hold to fly, drag from the first touch point to steer and to change the height, a double tap
+ * changes the view. A second finger brakes while it stays, squawks with a short tap, and leaves a present with a swipe down.
  */
 import { makeControls, type Controls } from './flight';
 import { clamp, clamp01 } from './gull/shape';
@@ -11,6 +11,11 @@ const DEAD_ZONE = 10;
 const HOLD_MS = 130;
 const TAP_MS = 230;
 const DOUBLE_TAP_MS = 320;
+/** The brake waits so long, seconds, because a short tap of the second finger is a squawk. */
+const BRAKE_AFTER = 0.16;
+/** A swipe down of the second finger is over in this time, and at least so long, pixels. */
+const SWIPE_MS = 500;
+const SWIPE = 42;
 
 const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space']);
 
@@ -31,6 +36,23 @@ interface Finger {
   y: number;
   since: number;
   moved: boolean;
+  /** A second finger was there too, so this is no tap. */
+  paired: boolean;
+}
+
+interface SecondFinger {
+  id: number;
+  x0: number;
+  y0: number;
+  x: number;
+  y: number;
+  since: number;
+  /** Seconds on the glass, counted in frames. */
+  time: number;
+  /** The first finger did already fly the bird when this one came. */
+  inFlight: boolean;
+  /** The first finger has gone. This one can still end its gesture, but it does nothing else. */
+  alone: boolean;
 }
 
 export class BirdInput {
@@ -48,7 +70,7 @@ export class BirdInput {
 
   private readonly keys = new Set<string>();
   private first: Finger | null = null;
-  private second = -1;
+  private second: SecondFinger | null = null;
   private lastTap = -1e9;
   private lastTapX = 0;
   private lastTapY = 0;
@@ -87,8 +109,7 @@ export class BirdInput {
   /** Lets go of everything. Called when the page loses the focus and when the game pauses. */
   release(): void {
     this.keys.clear();
-    this.first = null;
-    this.second = -1;
+    this.first = this.second = null;
     this.mouse = -1;
     this.pendingTap = 0;
     this.wantView = this.wantSnatch = this.wantSquawk = this.wantDrop = this.wantGo = false;
@@ -129,14 +150,20 @@ export class BirdInput {
 
     const now = performance.now();
     const f = this.first;
+    const s = this.second;
+    if (s) s.time += dt;
     if (f) {
       const reach = clamp(Math.min(innerWidth, innerHeight) * 0.2, 55, 120);
-      if (f.moved || now - f.since > HOLD_MS) {
+      const paired = s !== null && !s.alone;
+      const swipes = paired && s.y - s.y0 > SWIPE / 2 && s.time < SWIPE_MS / 1000;
+      const brakes = paired && s.time > BRAKE_AFTER && !swipes;
+      // Two fingers that come together are a tap or a brake, so they never start a perched bird.
+      if (paired ? s.inFlight || brakes : f.moved || now - f.since > HOLD_MS) {
         forward = 0.78;
         turn = axis(f.x - f.ax, reach);
         climb = -axis(f.y - f.ay, reach);
       }
-      if (this.second >= 0) {
+      if (brakes) {
         forward = 0;
         brake = 1;
       }
@@ -232,11 +259,17 @@ export class BirdInput {
     }
     e.preventDefault();
     if (!this.first) {
-      this.first = { id: e.pointerId, ax: e.clientX, ay: e.clientY, x: e.clientX, y: e.clientY, since: performance.now(), moved: false };
+      this.first = { id: e.pointerId, ax: e.clientX, ay: e.clientY, x: e.clientX, y: e.clientY, since: timeOf(e), moved: false, paired: false };
       capture(e);
-    } else if (this.second < 0 && e.pointerId !== this.first.id) {
-      this.second = e.pointerId;
-      this.first.moved = true;
+    } else if ((!this.second || this.second.alone) && e.pointerId !== this.first.id) {
+      const now = timeOf(e);
+      const { first } = this;
+      this.second = {
+        id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, since: now, time: 0,
+        inFlight: first.moved || now - first.since > HOLD_MS, alone: false,
+      };
+      first.paired = true;
+      this.pendingTap = 0;
       capture(e);
     }
   };
@@ -246,6 +279,12 @@ export class BirdInput {
       this.lookYaw = clamp(this.lookYaw + e.movementX * 0.0052, -Math.PI, Math.PI);
       this.lookPitch = clamp(this.lookPitch - e.movementY * 0.004, -1.05, 1.0);
       this.lastLook = performance.now();
+      return;
+    }
+    const s = this.second;
+    if (s?.id === e.pointerId) {
+      s.x = e.clientX;
+      s.y = e.clientY;
       return;
     }
     const f = this.first;
@@ -261,14 +300,21 @@ export class BirdInput {
       this.lastLook = performance.now();
       return;
     }
-    if (e.pointerId === this.second) {
-      this.second = -1;
+    const now = timeOf(e);
+    const s = this.second;
+    if (s?.id === e.pointerId) {
+      this.second = null;
+      // The brake must not let the bird fly on as if the first finger had only just come.
+      if (this.first && !s.inFlight) this.first.since = now;
+      const down = e.clientY - s.y0;
+      const across = Math.abs(e.clientX - s.x0);
+      if (down > SWIPE && down > across * 1.2 && now - s.since < SWIPE_MS) this.wantDrop = true;
+      else if (Math.hypot(down, across) < 24 && now - s.since < TAP_MS) this.wantSquawk = true;
       return;
     }
     const f = this.first;
     if (f?.id !== e.pointerId) return;
-    const now = performance.now();
-    if (!f.moved && now - f.since < TAP_MS && this.second < 0) {
+    if (!f.moved && !f.paired && now - f.since < TAP_MS) {
       if (now - this.lastTap < DOUBLE_TAP_MS && Math.hypot(f.x - this.lastTapX, f.y - this.lastTapY) < 70) {
         this.wantView = true;
         this.pendingTap = 0;
@@ -281,19 +327,19 @@ export class BirdInput {
     }
     this.first = null;
     // The other finger stays on the glass: it must not become the steering finger with a jump.
-    this.second = -1;
+    if (s) s.alone = true;
   };
 
   /** The system took the touch away (a call, a gesture of the phone): glide on. */
   private readonly onCancel = (e: PointerEvent): void => {
     if (e.pointerId === this.mouse) this.mouse = -1;
-    if (e.pointerId === this.second) this.second = -1;
-    if (this.first?.id === e.pointerId) {
-      this.first = null;
-      this.second = -1;
-    }
+    if (e.pointerId === this.second?.id) this.second = null;
+    if (this.first?.id === e.pointerId) this.first = this.second = null;
   };
 }
+
+/** The moment of the touch itself. A slow phone calls the handler up to 0.2 s later, and a tap would look like a hold. */
+const timeOf = (e: PointerEvent): number => e.timeStamp || performance.now();
 
 /** -1 to 1 from a drag, with a dead zone and a soft start. */
 export function axis(value: number, reach: number, dead = DEAD_ZONE): number {

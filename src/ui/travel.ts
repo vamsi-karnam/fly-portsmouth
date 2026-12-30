@@ -14,8 +14,8 @@ export function wayText(dx: number, dz: number): string {
   return `${distanceText(Math.hypot(dx, dz))} to the ${way}`;
 }
 
-/** A place that another panel asks the map to show. The map takes it when it opens. */
-export const wish: { place: LandmarkInfo | null } = { place: null };
+/** What another part asks a panel to show when it opens: a place on the map, a card in the album. The panel takes it. */
+export const wish: { place: LandmarkInfo | null; card: LandmarkInfo | null } = { place: null, card: null };
 
 /** The gull can leave the city boundary by about 200 m over the sea. A part of that, so the edge is wide enough to see from. */
 const SEA_ROOM = 50;
@@ -26,8 +26,8 @@ const SEA_ROOM = 50;
  */
 export const sightRadius = (l: LandmarkInfo, boundaryDistance: number): number => l.radius + Math.max(0, -boundaryDistance - SEA_ROOM);
 
-/** Puts the gull in the air a little away from a landmark, with the landmark in front of it. */
-export function flyTo(ctx: GameContext, l: LandmarkInfo): void {
+/** Puts the gull in the air a little away from a place, with the place in front of it. */
+export function flyTo(ctx: GameContext, l: { x: number; z: number; radius: number }): void {
   const { world, player } = ctx;
   const top = world.surface(l.x, l.z).y;
   const edge = world.boundaryDistance(l.x, l.z);

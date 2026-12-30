@@ -31,7 +31,7 @@ export function menuPanel(ui: Ui): Panel {
   const changed = () => ui.applySettings();
   const refresh: (() => void)[] = [];
   type Flag = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
-  const toggle = (label: string, key: Flag, small?: () => string) => {
+  const toggle = (label: string, key: Flag, small?: () => string, className = '') => {
     const input = h('input', { type: 'checkbox', role: 'switch', class: 'switch' });
     const text = h('small');
     const show = () => {
@@ -44,7 +44,7 @@ export function menuPanel(ui: Ui): Panel {
       changed();
     });
     refresh.push(show);
-    return h('label', { class: 'setting' }, h('span', null, label, small ? text : null), input);
+    return h('label', { class: `setting ${className}` }, h('span', null, label, small ? text : null), input);
   };
   const slider = (label: string, key: 'volume' | 'distance', min: number, max: number, words: (v: number) => string) => {
     const input = h('input', { type: 'range', min, max, step: 0.05 });
@@ -104,7 +104,7 @@ export function menuPanel(ui: Ui): Panel {
       h('h3', null, 'Settings'),
       toggle('Sound', 'muted'), slider('Volume', 'volume', 0, 1, (v) => `${Math.round(v * 100)} percent`),
       toggle('Speech bubbles', 'bubbles'),
-      toggle('Inverted altitude keys', 'invert', () => (settings.invert ? 'Up arrow goes down, like an aircraft' : 'Up arrow goes up')),
+      toggle('Inverted altitude keys', 'invert', () => (settings.invert ? 'Normal setting: up arrow dives, like an aircraft stick' : 'Up arrow climbs, down arrow dives'), 'only-keys'),
       slider('Camera distance', 'distance', 0.65, 2.4, (v) => (v < 0.9 ? 'near' : v > 1.5 ? 'far' : 'normal')),
       toggle('Always daylight', 'daylight'),
       quality, reset)),

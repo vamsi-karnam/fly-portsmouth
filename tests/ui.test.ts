@@ -1,14 +1,19 @@
 import { readFileSync } from 'node:fs';
+import { Vector3 } from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { CATALOGUE } from '../src/landmarks/catalogue';
 import { areaAt } from '../src/ui/areas';
 import { beats, CHALLENGES, headings, lapText, medalFor, resultText, Run, through, type Challenge, type Flown, type Spot } from '../src/ui/challenge-rules';
+import type { SnatchTarget } from '../src/core/contracts';
+import { FoodFinder } from '../src/ui/food-finder';
 import { landRings, settle, SHEET, scaleRange, toScreen, toWorld, zoomAt, type View } from '../src/ui/map-data';
-import { clockText, distanceText, isPhone } from '../src/ui/numbers';
+import { bestFirst, matchRank } from '../src/ui/map-search';
+import { clockText, distanceText, isPhone, visitDate } from '../src/ui/numbers';
 import { IDEAS, lightNow } from '../src/ui/photo-ideas';
 import { applyLook, cssOf, LENS, lensAt, lensShare, LOOKS, pictureOn, sheetIn } from '../src/ui/photo-look';
-import { cropAround, fits, inFrame, Look, LOOK_SECONDS, type Sight } from '../src/ui/postcard-rule';
+import { cropAround, fits, inFrame, lineFree, Look, LOOK_SECONDS, shows, staySeconds, type Sight } from '../src/ui/postcard-rule';
 import { COMBO_MAX, COMBO_SECONDS, Score, wordsFor } from '../src/ui/score';
+import { isFree, moveOut, type Rect } from '../src/ui/screen-room';
 import { defaultProgress, defaultSettings, readSave, SAVE_VERSION } from '../src/ui/store';
 import { sunTimes } from '../src/ui/sun-times';
 
@@ -50,6 +55,7 @@ describe('texts for numbers', () => {
   });
   it('changes from metres to kilometres', () => {
     expect(distanceText(43)).toBe('40 m');
+    expect(distanceText(2)).toBe('10 m');
     expect(distanceText(994)).toBe('990 m');
     expect(distanceText(996)).toBe('1.0 km');
   });
@@ -61,6 +67,97 @@ describe('texts for numbers', () => {
     expect(isPhone(true, 5, 820, 1180)).toBe(false);
     expect(isPhone(false, 0, 1280, 720)).toBe(false);
     expect(isPhone(false, 10, 480, 800)).toBe(false);
+  });
+});
+
+describe('date of a visit', () => {
+  it('is the day in Portsmouth, in winter and in summer time', () => {
+    expect(visitDate(null, Date.UTC(2026, 11, 30, 23, 30))).toBe('2026-12-30');
+    expect(visitDate(null, Date.UTC(2026, 6, 1, 23, 30))).toBe('2026-07-02');
+    expect(visitDate(null, Date.UTC(2027, 0, 1, 0, 5))).toBe('2027-01-01');
+  });
+  it('takes the date of the test option', () => {
+    expect(visitDate('2026-07-01T14:00', Date.UTC(2026, 11, 30))).toBe('2026-07-01');
+  });
+});
+
+describe('room for the arrow', () => {
+  const screen: Rect = { l: 6, t: 6, r: 1274, b: 714 };
+  const card: Rect = { l: 780, t: 400, r: 1262, b: 706 };
+  const box = (x: number, y: number, half = 60): Rect => ({ l: x - half, t: y - 20, r: x + half, b: y + 50 });
+  const moved = (b: Rect, by: { dx: number; dy: number }): Rect => ({ l: b.l + by.dx, t: b.t + by.dy, r: b.r + by.dx, b: b.b + by.dy });
+
+  it('stays where it is when nothing is in the way', () => {
+    expect(moveOut(box(400, 300), [card], screen)).toEqual({ dx: 0, dy: 0 });
+  });
+  it('leaves a postcard by the shortest way and stays on the screen', () => {
+    for (const [x, y] of [[1200, 600], [1200, 420], [800, 650], [1000, 700], [1270, 710]] as const) {
+      const by = moveOut(box(x, y), [card], screen)!;
+      const now = moved(box(x, y), by);
+      expect(isFree(now, [card]), `${x}, ${y}`).toBe(true);
+      expect(now.l).toBeGreaterThanOrEqual(screen.l - 0.01);
+      expect(now.r).toBeLessThanOrEqual(screen.r + 0.01);
+      expect(now.b).toBeLessThanOrEqual(screen.b + 0.01);
+    }
+    expect(moveOut(box(1200, 420), [card], screen)!.dy).toBeLessThan(0);
+    expect(moveOut(box(800, 650), [card], screen)!.dx).toBeLessThan(0);
+  });
+  it('does not go from one box into the next, and knows when there is no room', () => {
+    const above: Rect = { l: 700, t: 300, r: 1262, b: 395 };
+    const by = moveOut(box(1000, 440), [card, above], screen)!;
+    expect(isFree(moved(box(1000, 440), by), [card, above])).toBe(true);
+    expect(moveOut(box(400, 300), [{ l: 0, t: 0, r: 2000, b: 2000 }], screen)).toBeNull();
+  });
+});
+
+describe('search of the map', () => {
+  it('knows how well a name fits', () => {
+    expect(matchRank('albert road', 'Albert Road')).toBe(0);
+    expect(matchRank('vulcan building', 'The Vulcan Building')).toBe(0);
+    expect(matchRank('alb', 'Albert Road')).toBe(1);
+    expect(matchRank('road', 'Albert Road')).toBe(2);
+    expect(matchRank('bert', 'Albert Road')).toBe(3);
+    expect(matchRank('porters', 'Victory Gate and Porter’s Lodge')).toBe(2);
+    expect(matchRank('xyz', 'Albert Road')).toBeNull();
+  });
+  it('puts the best match first, and of equally good ones the nearest', () => {
+    const list = [
+      { name: 'Victoria Road South', x: 900, z: 0 }, { name: 'Queen Victoria Statue', x: 10, z: 0 }, { name: 'Victoria Avenue', x: 100, z: 0 },
+      { name: 'High Street', x: 9000, z: 0 }, { name: 'Victoria', x: 5000, z: 0 },
+    ];
+    expect(bestFirst('victoria', list, 0, 0).map((p) => p.name)).toEqual(['Victoria', 'Victoria Avenue', 'Victoria Road South', 'Queen Victoria Statue']);
+  });
+  it('finds each landmark by its name', () => {
+    for (const l of CATALOGUE) expect(bestFirst(l.name, CATALOGUE, 0, 0)[0], l.name).toBe(l);
+  });
+});
+
+describe('arrow to the next snack', () => {
+  const snack = (id: number, x: number): SnatchTarget & { x: number } => ({ id, x, kind: 'food', label: 'chips', position(out) { out.set(this.x, 1, 0); return true; }, grab: () => true, carryMesh: () => null });
+  const gull = new Vector3(0, 20, 0);
+
+  it('takes the nearest one and does not jump for a small difference', () => {
+    const f = new FoodFinder();
+    const a = snack(1, 50), b = snack(2, 60);
+    expect(f.update(0.25, gull, [b, a], false)).toBe(a);
+    b.x = 45;
+    expect(f.update(0.25, gull, [b, a], false)).toBe(a);
+    b.x = 20;
+    expect(f.update(0.25, gull, [b, a], false)).toBe(b);
+    expect(f.update(0.25, gull, [a], false)).toBe(a);
+    expect(f.update(0.25, gull, [], false)).toBeNull();
+  });
+  it('gives up on a snack that never gets a crosshair', () => {
+    const f = new FoodFinder();
+    const inside = snack(1, 8), far = snack(2, 200);
+    let t = 0;
+    while (f.update(0.25, gull, [inside, far], false) === inside && t < 60) t += 0.25;
+    expect(t).toBeGreaterThan(4);
+    expect(t).toBeLessThan(9);
+    expect(f.target).toBe(far);
+    for (let i = 0; i < 40; i++) expect(f.update(0.25, gull, [inside, far], false)).toBe(far);
+    for (let i = 0; i < 100; i++) f.update(0.25, gull, [inside, far], true);
+    expect(f.target).toBe(inside);
   });
 });
 
@@ -116,7 +213,7 @@ describe('names of the districts', () => {
 });
 
 describe('postcards', () => {
-  const sight = (more: Partial<Sight> = {}): Sight => ({ id: 'a', distance: 100, radius: 200, sx: 0, sy: 0, ahead: true, clear: () => true, ...more });
+  const sight = (more: Partial<Sight> = {}): Sight => ({ id: 'a', distance: 100, radius: 200, sx: 0, sy: 0, ahead: true, clear: () => true, picture: () => true, ...more });
 
   it('counts only what is near, in front and in the picture', () => {
     expect(inFrame(sight())).toBe(true);
@@ -149,6 +246,37 @@ describe('postcards', () => {
     const clear = vi.fn(() => true);
     new Look().step(0.25, [sight({ sx: 1, clear })]);
     expect(clear).not.toHaveBeenCalled();
+  });
+  it('looks for a good picture only when the time is over', () => {
+    const look = new Look();
+    const picture = vi.fn(() => false);
+    const steps = Math.ceil(LOOK_SECONDS / 0.25);
+    for (let i = 1; i < steps; i++) look.step(0.25, [sight({ picture })]);
+    expect(picture).not.toHaveBeenCalled();
+    expect(look.step(0.25, [sight({ picture })])).toBeNull();
+    // A free view a moment later counts at once.
+    expect(look.step(0.25, [sight()])).toBe('a');
+  });
+  it('does not take the picture of a wall', () => {
+    // A quay wall of 8 m, 20 m in front of the gull. The building behind it is 20 m high and 120 m away.
+    const wall = (top: number) => (_x: number, z: number) => (z < -18 && z > -22 ? top : z < -110 ? 20 : 2);
+    const picture = { middle: [0, 13, -120] as const, metres: 40, low: 2 };
+    expect(lineFree([0, 7.5, 0], [0, 16, -120], wall(8))).toBe(true);
+    expect(shows(picture, [0, 7.5, 0], wall(2))).toBe(true);
+    expect(shows(picture, [0, 7.5, 0], wall(9))).toBe(false);
+    expect(shows(picture, [0, 13.5, 0], wall(9))).toBe(true);
+  });
+  it('stays long enough to read each fact, and at least 8 seconds', () => {
+    expect(staySeconds('Short.')).toBe(8);
+    for (const l of CATALOGUE) expect(l.text.length / staySeconds(l.text), l.id).toBeLessThanOrEqual(15.001);
+  });
+  it('shows each fact completely', () => {
+    for (const l of CATALOGUE) expect(l.text, l.id).toMatch(/[.!?]$/);
+    const css = readFileSync(new URL('../src/ui/ui.css', import.meta.url), 'utf8');
+    expect(css).not.toMatch(/line-clamp|text-overflow/);
+    const rules = [...css.matchAll(/([^{}]*\.(?:postcard-text|postcard-back|postcard|new-card)\b[^{}]*)\{([^{}]*)\}/g)].filter(([, names]) => !/front|img|svg/.test(names!));
+    expect(rules.length).toBeGreaterThan(8);
+    for (const [, names, body] of rules) expect(body, names).not.toMatch(/overflow|max-height/);
   });
   it('cuts a picture of 3 to 2 that stays inside', () => {
     for (const [w, h, x, y, size] of [[1920, 1080, 0, 0, 500], [390, 844, 380, 800, 900], [3440, 1440, 3400, 700, 1440]] as const) {

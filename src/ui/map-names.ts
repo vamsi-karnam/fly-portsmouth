@@ -155,17 +155,19 @@ export class MapNames {
     }
   }
 
-  /** Streets whose name fits the search, longest first. */
-  findStreets(fits: (name: string) => boolean, most: number): { name: string; x: number; z: number }[] {
-    const out = new Map<number, { name: string; x: number; z: number }>();
+  /** Streets whose name fits the search. Streets with the same name in different parts of the city come as separate places. */
+  findStreets(fits: (name: string) => boolean): { name: string; x: number; z: number }[] {
+    const out = new Map<number, { name: string; x: number; z: number }[]>();
+    // The longest piece of each street comes first, so its middle stands for the pieces near it.
     for (const s of this.streets) {
-      if (out.size >= most) break;
-      if (out.has(s.name)) continue;
       const name = this.city.places.names[s.name]!;
-      if (!fits(name)) continue;
+      const same = out.get(s.name) ?? [];
+      if (!same.length && !fits(name)) continue;
       const [x, z] = pointAt(s.line, s.length / 2);
-      out.set(s.name, { name, x, z });
+      if (same.some((o) => Math.hypot(o.x - x, o.z - z) < 900)) continue;
+      same.push({ name, x, z });
+      out.set(s.name, same);
     }
-    return [...out.values()];
+    return [...out.values()].flat();
   }
 }

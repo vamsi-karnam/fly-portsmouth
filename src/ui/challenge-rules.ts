@@ -56,7 +56,7 @@ export const CHALLENGES: readonly Challenge[] = [
     kind: 'streak', test: 'low', seconds: [10, 20, 30], limit: 75, start: [640, 1440, 10, 9], towards: [1100, 1900],
   },
   {
-    id: 'chips', name: 'Five-chip dash', text: 'Snatch five snacks from the crowd at Gunwharf Quays.',
+    id: 'chips', name: 'Five-chip dash', text: 'Snatch five snacks around Gunwharf Quays. Fish count too.',
     kind: 'snatch', need: 5, seconds: [120, 90, 60], start: [-20, 171, 16, 9], towards: [60, 135],
   },
   {

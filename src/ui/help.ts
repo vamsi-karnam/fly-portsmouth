@@ -49,10 +49,11 @@ export function helpPanel(ui: Ui): Panel {
     tip('Perch', 'Slow down over a roof, a lamp post or a wall and the gull lands. People may shoo you away.'),
     tip('Ride', 'Land on the roof of a car, a van or a bus. Drivers have opinions about that.'),
     tip('Mischief', 'A squawk makes people jump. A little present from above makes them run. Quick deeds in a row multiply the points.'),
+    tip('Most wanted', 'The bills below your score show how angry the city is with you, from 1 to 5. Behave for a while and they go away.'),
     tip('Postcards', 'Fly near a landmark and keep it in view. Every postcard has a true story and a link for a real visit.'),
     tip('Challenges', 'Rings, races and dares. Start them from the menu.'),
     tip('Views', ...with_('Look over the shoulder of the gull, or through its eyes.', 'V')),
-    tip('Map', ...with_('See where you are and set a marker. You can jump to every place that you have found.', 'M')),
+    tip('Map', ...with_(`${touch ? 'Tap' : 'Click'} any free spot to set a marker, then follow the arrow or jump there. Landmarks open for a jump when you have their postcard.`, 'M')),
     tip('Clock', ...with_('Fly at sunrise, at night, or whenever you like. The tide and the lights follow.', 'T')),
     tip('Photo mode', ...with_('Stop the city, move the camera and save the picture.', 'P')));
   return {

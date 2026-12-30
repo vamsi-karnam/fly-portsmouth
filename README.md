@@ -52,9 +52,11 @@ The controls are invisible, so the view stays clear.
 | Tap | Take off |
 | Hold | Fly forward |
 | Drag while you hold | Left and right to turn, up to go up, down to go down |
-| Second finger | Brake and land |
+| Hold a second finger | Brake and land |
 | Tap the crosshair | Swoop and snatch |
 | Double tap | Change the view |
+| Tap with a second finger | Squawk |
+| Swipe down with a second finger | Leave a little present |
 
 ### Gamepad
 

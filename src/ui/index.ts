@@ -30,6 +30,10 @@ const EDGE = 150;
 const SEA_ROOM = 320;
 
 const PANEL_KEYS: Record<string, PanelName> = { KeyM: 'map', KeyH: 'help' };
+/** Keys that fly the gull. Shift is not here: with Tab it moves the focus back. */
+const FLIGHT_KEYS = /^(Key[WASDXVQC]|Space|Arrow(Up|Down|Left|Right))$/;
+/** The least time between two messages about a snatch without a target, seconds. */
+const TELL_AGAIN = 25;
 
 export class Screens implements GameSystem {
   readonly name = 'screens';
@@ -44,6 +48,7 @@ export class Screens implements GameSystem {
   private areaWait = 0;
   private pads = false;
   private padBits = 0;
+  private toldReach = -Infinity;
   /** Seconds of a ride that already have their points. */
   private paidRide = { id: -1, seconds: 0 };
 
@@ -113,6 +118,8 @@ export class Screens implements GameSystem {
       if (reason === 'hidden' && !ui.panels.current && !ui.photo.active) void ui.panels.open('menu');
     });
     events.on('snatch:start', () => did('snatch'));
+    events.on('player:squawk', () => did('squawk'));
+    events.on('player:dropping', () => did('dropping'));
     events.on('snatch:contact', ({ target, success }) => ui.hud.deed(success ? target.kind : 'miss'));
     events.on('life:splat', ({ on }) => ui.hud.deed(on));
     events.on('life:startled', ({ count }) => count > 0 && ui.hud.deed('startled', Math.min(8, count)));
@@ -140,8 +147,27 @@ export class Screens implements GameSystem {
     watchGraphics(ctx.renderer, () => ui.hold('panel'), (text) => ui.hud.toast(text));
   }
 
+  /** The player snatched at nothing. Says once in a while what is missing. */
+  private emptyBeak(): void {
+    const { ui } = this;
+    const { player } = ui.ctx;
+    if (!ui.started || ui.ctx.paused || player.target || ui.ctx.time - this.toldReach < TELL_AGAIN) return;
+    // A press a moment before the ring appears still counts, so wait for it.
+    setTimeout(() => {
+      if (ui.ctx.paused || player.target || player.mode === 'swooping' || player.mode === 'returning' || ui.ctx.time - this.toldReach < TELL_AGAIN) return;
+      this.toldReach = ui.ctx.time;
+      ui.hud.toast(ui.challenges.run?.c.kind === 'snatch' ? 'Nothing in reach yet. Follow the arrow to the next snack.' : 'Nothing in reach. Fly low over people or fish until a ring locks on.', 4);
+    }, 600);
+  }
+
   private onKey(e: KeyboardEvent): void {
     const { ui } = this;
+    // A real key: the device has a keyboard, so the menu shows the setting for it. Keys on the glass have no code.
+    if (e.code && !(e.target instanceof HTMLInputElement)) ui.root.classList.add('has-keys');
+    // The flight goes on, so a button of the screen that still has the focus must not keep its ring.
+    const button = document.activeElement;
+    if (ui.started && FLIGHT_KEYS.test(e.code) && button instanceof HTMLElement && ui.hud.root.contains(button)) button.blur();
+    if (e.code === 'KeyX' && !e.repeat && !ui.panels.current && !ui.photo.active && !e.ctrlKey && !e.metaKey) this.emptyBeak();
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return;
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -189,6 +215,7 @@ export class Screens implements GameSystem {
       if (pressed(1)) ui.photo.close();
       return;
     }
+    if (pressed(0) && !current) this.emptyBeak();
     if (pressed(9)) current ? ui.panels.close(true) : ui.ctx.events.emit('ui:open', { panel: 'menu' });
     else if (pressed(8)) current === 'map' ? ui.panels.close(true) : ui.ctx.events.emit('ui:open', { panel: 'map' });
     else if (!current) return;
