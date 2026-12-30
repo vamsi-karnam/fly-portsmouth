@@ -1,0 +1,658 @@
+{
+ "voices": {
+  "docker": {
+   "kind": "man",
+   "describe": "A gruff man in his fifties, a dock worker from Portsmouth on the south coast of England. Strong working-class southern English accent close to Estuary and Cockney, with dropped aitches and glottal stops."
+  },
+  "nan": {
+   "kind": "woman",
+   "describe": "A lively woman in her late sixties from Portsmouth, Hampshire. Working-class southern English accent, glottal stops, raspy and warm voice."
+  },
+  "lad": {
+   "kind": "man",
+   "describe": "A cheeky young man, nineteen, from Portsmouth, England. Fast Estuary English accent with glottal stops, energetic."
+  },
+  "mum": {
+   "kind": "woman",
+   "describe": "A quick-witted woman in her thirties from Portsmouth, England. Working-class southern English accent close to Estuary, glottal stops, bright strong voice, used to calling her children."
+  },
+  "busdriver": {
+   "kind": "man",
+   "describe": "A man in his forties from Portsmouth, England, a city bus driver. Southern English accent with glottal stops, dry humour, deep tired voice."
+  },
+  "angler": {
+   "kind": "man",
+   "describe": "A man in his seventies from Portsmouth, Hampshire, who fishes from the sea wall. Old southern English accent with a slight Hampshire burr, slow, gravelly and warm."
+  },
+  "posh": {
+   "kind": "woman",
+   "describe": "A refined lady of about sixty who lives in Southsea, England. Upper-class received pronunciation, crisp, theatrical and precise."
+  },
+  "teen": {
+   "kind": "girl",
+   "describe": "A chatty teenage school girl from Portsmouth, England. Young clear voice, southern English Estuary accent with glottal stops, lively."
+  },
+  "tourist": {
+   "kind": "woman",
+   "describe": "A cheerful Italian woman in her thirties on holiday in England. She speaks good English with a light Italian accent, warm and excited."
+  },
+  "trader": {
+   "kind": "man",
+   "describe": "A jolly man of about forty-five who runs a food stall in Portsmouth, England. Loud market trader voice, southern English working-class accent, glottal stops, big friendly personality."
+  }
+ },
+ "moods": {
+  "shoo": "The person shouts at a cheeky seagull to make it go away, annoyed but funny.",
+  "snatched": "The person shouts in shock and outrage, because a seagull has just stolen their food.",
+  "startled": "The person cries out in sudden surprise, because a big seagull flew very close.",
+  "driver": "The person shouts out of the window of a vehicle at a seagull on the roof, annoyed but funny.",
+  "splat": "The person is disgusted and outraged, because a seagull has just made a mess on them.",
+  "chat": "The person talks to a friend in the street, relaxed, natural and friendly, not shouting.",
+  "fisher": "The person calls to a seagull near the fishing gear, amused and a little annoyed.",
+  "tourist": "The person is delighted and amazed.",
+  "wanted": "The person warns the people nearby in a loud voice, urgent and funny."
+ },
+ "lines": [
+  {
+   "id": "shoo-docker-1",
+   "group": "shoo",
+   "voice": "docker",
+   "text": "Oi! Shoo! Go on, get out of it!"
+  },
+  {
+   "id": "shoo-docker-2",
+   "group": "shoo",
+   "voice": "docker",
+   "text": "Oi mush! Get off me roof!"
+  },
+  {
+   "id": "shoo-docker-3",
+   "group": "shoo",
+   "voice": "docker",
+   "text": "Not today, sunshine! Hop it!"
+  },
+  {
+   "id": "shoo-nan-1",
+   "group": "shoo",
+   "voice": "nan",
+   "text": "Go on! Shoo! Shoo, you cheeky thing!"
+  },
+  {
+   "id": "shoo-nan-2",
+   "group": "shoo",
+   "voice": "nan",
+   "text": "Don't you look at me like that! Shoo!"
+  },
+  {
+   "id": "shoo-nan-3",
+   "group": "shoo",
+   "voice": "nan",
+   "text": "You're worse than my Terry! Go on, off!"
+  },
+  {
+   "id": "shoo-lad-1",
+   "group": "shoo",
+   "voice": "lad",
+   "text": "Go on, shoo! You absolute dinlo!"
+  },
+  {
+   "id": "shoo-lad-2",
+   "group": "shoo",
+   "voice": "lad",
+   "text": "Mate! Jog on, will ya!"
+  },
+  {
+   "id": "shoo-mum-1",
+   "group": "shoo",
+   "voice": "mum",
+   "text": "Oi! Off! Go and find your own lunch!"
+  },
+  {
+   "id": "shoo-mum-2",
+   "group": "shoo",
+   "voice": "mum",
+   "text": "Shoo! I've only just cleaned that!"
+  },
+  {
+   "id": "shoo-busdriver-1",
+   "group": "shoo",
+   "voice": "busdriver",
+   "text": "Move along please. No ticket, no perching."
+  },
+  {
+   "id": "shoo-angler-1",
+   "group": "shoo",
+   "voice": "angler",
+   "text": "Go on, you old rascal. Clear off!"
+  },
+  {
+   "id": "shoo-posh-1",
+   "group": "shoo",
+   "voice": "posh",
+   "text": "Shoo! Shoo, I say! Horrid creature!"
+  },
+  {
+   "id": "shoo-posh-2",
+   "group": "shoo",
+   "voice": "posh",
+   "text": "Excuse me! This is a conservation area!"
+  },
+  {
+   "id": "shoo-teen-1",
+   "group": "shoo",
+   "voice": "teen",
+   "text": "Eww, go away! Shoo!"
+  },
+  {
+   "id": "shoo-trader-1",
+   "group": "shoo",
+   "voice": "trader",
+   "text": "Oi, beaky! You're putting off me customers!"
+  },
+  {
+   "id": "snatched-docker-1",
+   "group": "snatched",
+   "voice": "docker",
+   "text": "Me chips! It's 'ad me chips!"
+  },
+  {
+   "id": "snatched-docker-2",
+   "group": "snatched",
+   "voice": "docker",
+   "text": "Oi! I paid good money for that!"
+  },
+  {
+   "id": "snatched-nan-1",
+   "group": "snatched",
+   "voice": "nan",
+   "text": "Oh my days! That gull's 'ad me chips!"
+  },
+  {
+   "id": "snatched-nan-2",
+   "group": "snatched",
+   "voice": "nan",
+   "text": "You thieving little so-and-so!"
+  },
+  {
+   "id": "snatched-lad-1",
+   "group": "snatched",
+   "voice": "lad",
+   "text": "No way! That was me last one!"
+  },
+  {
+   "id": "snatched-lad-2",
+   "group": "snatched",
+   "voice": "lad",
+   "text": "Bruv! It just mugged me!"
+  },
+  {
+   "id": "snatched-mum-1",
+   "group": "snatched",
+   "voice": "mum",
+   "text": "Oi! That was the baby's!"
+  },
+  {
+   "id": "snatched-mum-2",
+   "group": "snatched",
+   "voice": "mum",
+   "text": "Unbelievable! I'd only 'ad one bite!"
+  },
+  {
+   "id": "snatched-busdriver-1",
+   "group": "snatched",
+   "voice": "busdriver",
+   "text": "Brilliant. That was me dinner."
+  },
+  {
+   "id": "snatched-angler-1",
+   "group": "snatched",
+   "voice": "angler",
+   "text": "Well, I'll be blowed! Me pasty!"
+  },
+  {
+   "id": "snatched-posh-1",
+   "group": "snatched",
+   "voice": "posh",
+   "text": "My scone! Come back here at once!"
+  },
+  {
+   "id": "snatched-posh-2",
+   "group": "snatched",
+   "voice": "posh",
+   "text": "Well! I have never been so insulted!"
+  },
+  {
+   "id": "snatched-teen-1",
+   "group": "snatched",
+   "voice": "teen",
+   "text": "Mum! It's nicked me ice cream!"
+  },
+  {
+   "id": "snatched-teen-2",
+   "group": "snatched",
+   "voice": "teen",
+   "text": "Oh my God, it took the whole thing!"
+  },
+  {
+   "id": "snatched-tourist-1",
+   "group": "snatched",
+   "voice": "tourist",
+   "text": "Hey! My fish and chips! Come back!"
+  },
+  {
+   "id": "snatched-trader-1",
+   "group": "snatched",
+   "voice": "trader",
+   "text": "Stop that bird! He ain't paid!"
+  },
+  {
+   "id": "startled-docker-1",
+   "group": "startled",
+   "voice": "docker",
+   "text": "Blimey! Watch it!"
+  },
+  {
+   "id": "startled-nan-1",
+   "group": "startled",
+   "voice": "nan",
+   "text": "Ooh! You made me jump!"
+  },
+  {
+   "id": "startled-lad-1",
+   "group": "startled",
+   "voice": "lad",
+   "text": "Whoa! That was close!"
+  },
+  {
+   "id": "startled-mum-1",
+   "group": "startled",
+   "voice": "mum",
+   "text": "Mind out! Duck!"
+  },
+  {
+   "id": "startled-busdriver-1",
+   "group": "startled",
+   "voice": "busdriver",
+   "text": "Flipping 'eck!"
+  },
+  {
+   "id": "startled-angler-1",
+   "group": "startled",
+   "voice": "angler",
+   "text": "Steady on, old son!"
+  },
+  {
+   "id": "startled-posh-1",
+   "group": "startled",
+   "voice": "posh",
+   "text": "Good heavens!"
+  },
+  {
+   "id": "startled-teen-1",
+   "group": "startled",
+   "voice": "teen",
+   "text": "Aah! It nearly 'it me!"
+  },
+  {
+   "id": "startled-tourist-1",
+   "group": "startled",
+   "voice": "tourist",
+   "text": "Mamma mia! So big!"
+  },
+  {
+   "id": "driver-docker-1",
+   "group": "driver",
+   "voice": "docker",
+   "text": "Oi! Get off me car, mush!"
+  },
+  {
+   "id": "driver-docker-2",
+   "group": "driver",
+   "voice": "docker",
+   "text": "This ain't a taxi, mate!"
+  },
+  {
+   "id": "driver-docker-3",
+   "group": "driver",
+   "voice": "docker",
+   "text": "Oi! Mind the paintwork!"
+  },
+  {
+   "id": "driver-nan-1",
+   "group": "driver",
+   "voice": "nan",
+   "text": "Get off! I'm late for bingo!"
+  },
+  {
+   "id": "driver-nan-2",
+   "group": "driver",
+   "voice": "nan",
+   "text": "Shoo! I can't see a thing!"
+  },
+  {
+   "id": "driver-lad-1",
+   "group": "driver",
+   "voice": "lad",
+   "text": "Oi! Get off the car, ya dinlo!"
+  },
+  {
+   "id": "driver-lad-2",
+   "group": "driver",
+   "voice": "lad",
+   "text": "Bro, there's a seagull on me roof!"
+  },
+  {
+   "id": "driver-lad-3",
+   "group": "driver",
+   "voice": "lad",
+   "text": "Oi oi! No free rides, mate!"
+  },
+  {
+   "id": "driver-mum-1",
+   "group": "driver",
+   "voice": "mum",
+   "text": "Get off! We're late for school!"
+  },
+  {
+   "id": "driver-mum-2",
+   "group": "driver",
+   "voice": "mum",
+   "text": "Oi, shoo! I've just 'ad this washed!"
+  },
+  {
+   "id": "driver-busdriver-1",
+   "group": "driver",
+   "voice": "busdriver",
+   "text": "Oi! You've not tapped in!"
+  },
+  {
+   "id": "driver-busdriver-2",
+   "group": "driver",
+   "voice": "busdriver",
+   "text": "No standing on the upper deck, please!"
+  },
+  {
+   "id": "driver-posh-1",
+   "group": "driver",
+   "voice": "posh",
+   "text": "Get off my bonnet this instant!"
+  },
+  {
+   "id": "driver-trader-1",
+   "group": "driver",
+   "voice": "trader",
+   "text": "Oi! Get off me van! There's pies in 'ere!"
+  },
+  {
+   "id": "driver-trader-2",
+   "group": "driver",
+   "voice": "trader",
+   "text": "You want a lift, you pay for the petrol!"
+  },
+  {
+   "id": "splat-docker-1",
+   "group": "splat",
+   "voice": "docker",
+   "text": "Oh, you are joking! Right on me 'ead!"
+  },
+  {
+   "id": "splat-nan-1",
+   "group": "splat",
+   "voice": "nan",
+   "text": "Ooh, you dirty bird! That's me best coat!"
+  },
+  {
+   "id": "splat-lad-1",
+   "group": "splat",
+   "voice": "lad",
+   "text": "Oh mate! That's fresh, that is!"
+  },
+  {
+   "id": "splat-mum-1",
+   "group": "splat",
+   "voice": "mum",
+   "text": "Oh, lovely. Just lovely. Anyone got a tissue?"
+  },
+  {
+   "id": "splat-busdriver-1",
+   "group": "splat",
+   "voice": "busdriver",
+   "text": "Well, they say it's lucky. I don't feel lucky."
+  },
+  {
+   "id": "splat-posh-1",
+   "group": "splat",
+   "voice": "posh",
+   "text": "This is cashmere, you beast!"
+  },
+  {
+   "id": "splat-teen-1",
+   "group": "splat",
+   "voice": "teen",
+   "text": "Eww! It's in me 'air! It's in me 'air!"
+  },
+  {
+   "id": "splat-tourist-1",
+   "group": "splat",
+   "voice": "tourist",
+   "text": "Oh no! My beautiful new hat!"
+  },
+  {
+   "id": "splat-trader-1",
+   "group": "splat",
+   "voice": "trader",
+   "text": "Charming! And I only washed this in March!"
+  },
+  {
+   "id": "chat-docker-1",
+   "group": "chat",
+   "voice": "docker",
+   "text": "You going down Fratton Park Saturday? Play up, Pompey!"
+  },
+  {
+   "id": "chat-docker-2",
+   "group": "chat",
+   "voice": "docker",
+   "text": "I served on ships thirty years. Still love this 'arbour."
+  },
+  {
+   "id": "chat-docker-3",
+   "group": "chat",
+   "voice": "docker",
+   "text": "The Victory's been in that dry dock since nineteen twenty-two."
+  },
+  {
+   "id": "chat-nan-1",
+   "group": "chat",
+   "voice": "nan",
+   "text": "Stop squinnying, love. It's only a seagull."
+  },
+  {
+   "id": "chat-nan-2",
+   "group": "chat",
+   "voice": "nan",
+   "text": "I do love a walk round Canoe Lake. All them swan boats."
+  },
+  {
+   "id": "chat-nan-3",
+   "group": "chat",
+   "voice": "nan",
+   "text": "You can't beat chips on the seafront, can ya?"
+  },
+  {
+   "id": "chat-lad-1",
+   "group": "chat",
+   "voice": "lad",
+   "text": "You coming out down Albert Road later?"
+  },
+  {
+   "id": "chat-lad-2",
+   "group": "chat",
+   "voice": "lad",
+   "text": "The 'overcraft gets you to Ryde in ten minutes. It's mental."
+  },
+  {
+   "id": "chat-mum-1",
+   "group": "chat",
+   "voice": "mum",
+   "text": "We went up the Spinnaker Tower. She walked right across the glass floor!"
+  },
+  {
+   "id": "chat-mum-2",
+   "group": "chat",
+   "voice": "mum",
+   "text": "Let's get an ice cream on Clarence Pier, shall we?"
+  },
+  {
+   "id": "chat-busdriver-1",
+   "group": "chat",
+   "voice": "busdriver",
+   "text": "Traffic's murder on the M275 today.",
+   "say": "Traffic's murder on the M two seven five today."
+  },
+  {
+   "id": "chat-angler-1",
+   "group": "chat",
+   "voice": "angler",
+   "text": "Lovely light over the Solent, ain't it?"
+  },
+  {
+   "id": "chat-posh-1",
+   "group": "chat",
+   "voice": "posh",
+   "text": "Charles Dickens was born here, you know. In eighteen twelve."
+  },
+  {
+   "id": "chat-posh-2",
+   "group": "chat",
+   "voice": "posh",
+   "text": "Conan Doyle wrote the first Sherlock Holmes in Southsea."
+  },
+  {
+   "id": "chat-teen-1",
+   "group": "chat",
+   "voice": "teen",
+   "text": "We saw the Mary Rose with school. It's massive!"
+  },
+  {
+   "id": "chat-teen-2",
+   "group": "chat",
+   "voice": "teen",
+   "text": "Don't get lairy. It's just a bird."
+  },
+  {
+   "id": "chat-tourist-1",
+   "group": "chat",
+   "voice": "tourist",
+   "text": "Is this the way to the Historic Dockyard?"
+  },
+  {
+   "id": "chat-trader-1",
+   "group": "chat",
+   "voice": "trader",
+   "text": "Fresh doughnuts! Get 'em while they're 'ot!"
+  },
+  {
+   "id": "fisher-angler-1",
+   "group": "fisher",
+   "voice": "angler",
+   "text": "Oi! That's my mackerel, not yours!"
+  },
+  {
+   "id": "fisher-angler-2",
+   "group": "fisher",
+   "voice": "angler",
+   "text": "You leave me bait alone, you old pirate."
+  },
+  {
+   "id": "fisher-angler-3",
+   "group": "fisher",
+   "voice": "angler",
+   "text": "Caught more than me today, ain't ya?"
+  },
+  {
+   "id": "fisher-docker-1",
+   "group": "fisher",
+   "voice": "docker",
+   "text": "Every time I land one, 'e's there."
+  },
+  {
+   "id": "fisher-lad-1",
+   "group": "fisher",
+   "voice": "lad",
+   "text": "Oi! 'E's 'ad me fish! Did you see that?"
+  },
+  {
+   "id": "tourist-tourist-1",
+   "group": "tourist",
+   "voice": "tourist",
+   "text": "Look! A real English seagull! Take a picture!"
+  },
+  {
+   "id": "tourist-tourist-2",
+   "group": "tourist",
+   "voice": "tourist",
+   "text": "Oh, he is so handsome! Ciao, bello!"
+  },
+  {
+   "id": "tourist-tourist-3",
+   "group": "tourist",
+   "voice": "tourist",
+   "text": "He is posing for me! Wonderful!"
+  },
+  {
+   "id": "tourist-tourist-4",
+   "group": "tourist",
+   "voice": "tourist",
+   "text": "What a view! I love Portsmouth!"
+  },
+  {
+   "id": "tourist-teen-1",
+   "group": "tourist",
+   "voice": "teen",
+   "text": "Aw, look at 'im! Get a photo!"
+  },
+  {
+   "id": "tourist-nan-1",
+   "group": "tourist",
+   "voice": "nan",
+   "text": "Ooh, ain't 'e a big lad!"
+  },
+  {
+   "id": "wanted-docker-1",
+   "group": "wanted",
+   "voice": "docker",
+   "text": "That's 'im! That's the one! 'Ide your chips!"
+  },
+  {
+   "id": "wanted-nan-1",
+   "group": "wanted",
+   "voice": "nan",
+   "text": "Watch your sandwiches! 'E's back!"
+  },
+  {
+   "id": "wanted-mum-1",
+   "group": "wanted",
+   "voice": "mum",
+   "text": "Cover the food! It's that seagull again!"
+  },
+  {
+   "id": "wanted-busdriver-1",
+   "group": "wanted",
+   "voice": "busdriver",
+   "text": "Attention please. Hold on to your snacks."
+  },
+  {
+   "id": "wanted-posh-1",
+   "group": "wanted",
+   "voice": "posh",
+   "text": "Somebody call the council!"
+  },
+  {
+   "id": "wanted-trader-1",
+   "group": "wanted",
+   "voice": "trader",
+   "text": "Oi! You're barred! You 'ear me? Barred!"
+  }
+ ]
+}
