@@ -1,6 +1,6 @@
 /** Far places: the sea forts, Eastney Barracks, Fort Widley on Portsdown Hill, Port Solent, the ferry port. */
 import { BOARDS, BRICK, GLASS, Kit, METAL, PLAIN, RIBBON, SASH, STONE, TILES, mix, type Model, type P2, type P3 } from '../kit';
-import { arch, BRONZE, clocks, COOL, DARK, flagpole, lampPost, mast, shift, SLATE, unionFlag, WARM, WHITE, yacht } from '../parts';
+import { arch, BRONZE, clocks, COOL, DARK, flagpole, lampPost, mast, shift, SLATE, unionFlag, WARM, WHITE } from '../parts';
 import { hull, hullSolids, patch, shape } from '../ships';
 
 // ---------------------------------------------------------------- Sea forts
@@ -319,32 +319,6 @@ function portSolent(b: Kit): void {
     b.block([[-4.6, 5.8], [4.6, 5.8], [4.6, 4.2], [-4.6, 4.2]], 9, 10.2, label).block([[-4.5, 5.6], [-3.5, 5.6], [-3.5, -5.6], [-4.5, -5.6]], 9, 10, label).block([[3.5, 5.6], [4.5, 5.6], [4.5, -5.6], [3.5, -5.6]], 9, 10, label);
   });
 }
-/** Pontoons in the basin: south end and north end of each, from laser data. */
-const PONTOONS: [number, number, number, number][] = [
-  [406.5, -5126, 444, -5196], [442, -5117, 481.7, -5183], [479.5, -5080, 523.7, -5161], [521, -5075, 561, -5139], [559, -5056, 596.6, -5121], [589, -5046, 625, -5108], [628, -5032, 658, -5097],
-];
-const POND = { x: 545, z: -5110 };
-function solentBoats(b: Kit): void {
-  const hulls = [WHITE, WHITE, 0x22375c, WHITE, 0xe8e0cc, WHITE, 0x7a2e2e];
-  let k = 0;
-  for (const [x0, z0, x1, z1] of PONTOONS) {
-    const l = Math.hypot(x1 - x0, z1 - z0);
-    b.at((x0 + x1) / 2 - POND.x, 0, (z0 + z1) / 2 - POND.z, (Math.atan2(x1 - x0, z0 - z1) * 180) / Math.PI, () => {
-      b.solid('Pontoon').paint(0x9a8f7c, BOARDS, 1, 0.3).box(0, -0.3, 0, 2.2, 0.8, l).solid(null);
-      const n = Math.floor(l / 9);
-      for (let i = 0; i < n; i++) for (const s of [-1, 1]) {
-        k++;
-        if ((k * 7) % 11 === 0) continue;
-        const size = 8.5 + ((k * 5) % 7) * 0.7;
-        const z = -l / 2 + 4 + (i * (l - 8)) / (n - 1);
-        yacht(b, s * (1.6 + size / 2), z, s * 90 + (k % 3 ? 0 : 180), size, hulls[k % 7]!);
-        if (b.hi) b.paint(0x9a8f7c).box(s * (1.1 + size * 0.35), -0.1, z + 2.4, size * 0.7, 0.35, 0.7);
-      }
-      if (b.hi) for (let i = 0; i < 3; i++) b.paint(0x4a4a48).cyl(1.3, -4, -l / 2 + 6 + i * (l / 2 - 6), 0.22, 7, 6);
-      b.lamp(0, 1.4, -l / 3, 3, COOL).lamp(0, 1.4, l / 3, 3, COOL);
-    });
-  }
-}
 
 // ---------------------------------------------------------------- International Port
 const PORT = { x: 1300, z: -1785 };
@@ -429,7 +403,6 @@ export const models: Model[] = [
   { id: 'eastney-barracks', ...EAST, size: 230, build: eastney },
   { id: 'fort-widley', ...WID, size: 140, build: widley },
   { id: 'port-solent', ...SOL, size: 130, build: portSolent },
-  { id: 'port-solent-marina', ...POND, size: 150, floats: true, build: solentBoats },
   { id: 'international-port', ...PORT, size: 120, build: port },
   { id: 'port-ferry', ...BERTH, size: 90, floats: true, build: ferry },
 ];

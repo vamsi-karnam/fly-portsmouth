@@ -13,6 +13,7 @@ import { Lights } from './lights';
 import { overviewMaterial, solidMaterial, type SeaMask } from './materials';
 import { outerLand } from './outer';
 import { CityQuery } from './query';
+import { Berths } from './render/berths';
 import { Decks } from './render/decks';
 import { bulbs, lampGlow, lampMirror, pointLeast, pointScale } from './render/glow';
 import { maskTexture } from './render/mask';
@@ -55,6 +56,7 @@ export class World extends CityQuery implements GameSystem {
   private weather!: Weather;
   private mirror: Points | null = null;
   private platforms: Decks | null = null;
+  private readonly berths = new Berths(this.tide);
   private readonly bulbs = new Map<Chunk, Points>();
   private readonly canvas = new Vector2();
   private snow = -1;
@@ -79,7 +81,7 @@ export class World extends CityQuery implements GameSystem {
     this.weather = new Weather();
     this.root.add(
       this.sky.mesh, this.lights.group, this.water.group, outerLand(city.terrain),
-      this.trees.group, this.signals.mesh, this.flags.mesh, this.buoys.group, this.weather.mesh,
+      this.trees.group, this.signals.mesh, this.flags.mesh, this.buoys.group, this.weather.mesh, this.berths.group,
     );
 
     const cores = navigator.hardwareConcurrency || 4;
@@ -208,6 +210,7 @@ export class World extends CityQuery implements GameSystem {
     this.useLamps(p.lamps);
     this.platforms = new Decks(city.ground, this, this.streamer.solid);
     this.root.add(this.platforms.group);
+    void this.berths.fill(city.ground, { ...t, coast: p.coast, bed: p.bed }, this);
     this.streamer.start(overviewMaterial(map, this.mask, grid.x0, grid.z0, width, height, this.tide));
     this.prepared = true;
   }
@@ -263,6 +266,7 @@ export class World extends CityQuery implements GameSystem {
     this.signals.update();
     this.buoys.update(env.tide, camera.position);
     this.platforms?.update(env.tide);
+    this.berths.update(ctx);
     this.weather.update(env, real, quality.level === 'low' ? 0.4 : 1);
     if (this.mirror) this.mirror.visible = env.wetness > 0.02 && env.lamps > 0.02 && this.snow < 0.5;
 
