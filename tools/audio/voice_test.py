@@ -1,7 +1,7 @@
 """Quick listening test of the voice model. Not part of the build. Writes wav files to data/cache/voice-test."""
 import os, sys, time
-os.environ.setdefault("HF_HOME", "D:/fly-portsmouth/data/cache/hf")
 from pathlib import Path
+os.environ.setdefault("HF_HOME", str(Path(__file__).resolve().parents[2] / "data" / "cache" / "hf"))
 import soundfile as sf, torch
 from qwen_tts import Qwen3TTSModel
 

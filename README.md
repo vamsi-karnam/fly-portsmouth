@@ -1,0 +1,120 @@
+# Fly Portsmouth
+
+**Be a herring gull. Steal the chips. See the city.**
+
+Fly Portsmouth is a free browser game. You are a gull on top of the Spinnaker Tower, and below you lies the real
+Portsmouth: a full-scale 3D copy of the city on the south coast of England, with its real buildings, streets, harbour,
+tides, weather and daylight. Swoop down to the sea front, ride through Southsea on the roof of a van, annoy a few people,
+and find the places that make the city worth a visit.
+
+It runs in the browser on phones, tablets and computers. There is nothing to install and no account.
+
+> **Status:** in development. The city, the gull and the landmarks can be flown today. Traffic, people, voices and the
+> last screens are being added.
+
+This is a fun, non-commercial project, built over the Christmas break of 2026 out of affection for the city. It is not an
+official product of any organisation or place in it.
+
+## How to play
+
+Take off from the tower, fly wherever you like, and look for a crosshair on food or fish. Press the snatch key and the
+gull dives, grabs it, eats it and climbs back to the height where it started. Then you have control again.
+
+### Keyboard and mouse
+
+| Key | Action |
+|---|---|
+| `W` | Fly forward, take off |
+| `S` | Brake, hover and land |
+| `A` `D` or `Left` `Right` | Turn |
+| `Up` | Go down (like pushing the stick of an aircraft) |
+| `Down` | Go up |
+| `Shift` | Burst of speed |
+| `Space` | Take off |
+| `X` | Swoop and snatch the target in the crosshair |
+| `V` | Change between first person and third person |
+| `Q` | Squawk |
+| `C` | Leave a little present |
+| `M` | Map |
+| `T` | Clock: move the world to another time of day |
+| `P` | Photo mode |
+| `H` or `?` | Help |
+| `Esc` | Menu |
+| Mouse drag, wheel | Look around, zoom |
+
+### Touch
+
+The controls are invisible, so the view stays clear.
+
+| Touch | Action |
+|---|---|
+| Tap | Take off |
+| Hold | Fly forward |
+| Drag while you hold | Left and right to turn, up to go up, down to go down |
+| Second finger | Brake and land |
+| Tap the crosshair | Swoop and snatch |
+| Double tap | Change the view |
+
+### Gamepad
+
+Left stick to steer (forward is down), right stick to look, right trigger to fly, left trigger to brake, right bumper for a
+burst of speed. The bottom button snatches, the top button changes the view, the left button squawks, and the right button
+you will find out about.
+
+### Things to do
+
+- Perch on a roof, a lamp post or a moving vehicle, and see how long people put up with you.
+- Collect a postcard from each landmark. Each one has a true story and a link for a real visit.
+- Watch the sun go down over the harbour, then see the Spinnaker Tower turn purple.
+- Move the clock and fly at sunrise, or come back in a storm.
+
+## How real is it?
+
+| In the game | Where it comes from |
+|---|---|
+| Building outlines, streets, parks, shops, bus stops | OpenStreetMap |
+| Heights of the ground, roofs and trees | Environment Agency laser survey (LiDAR) |
+| Weather | Live from Open-Meteo, or a 10-year monthly average when it is not available |
+| Sea level | Live from the tide gauge in Portsmouth, or a tide model fitted to it |
+| Sun, moon, sunrise and sunset | Calculated for Portsmouth |
+| How many vehicles of each type | Department for Transport counts for 2025 |
+
+Some things are estimates. Thousands of terraced houses have no outline in the open maps, so their outlines come from the
+laser survey. Windows, doors, colours and the backs of buildings are a best guess from the type and age of a building. Traffic
+light times are invented. Please do not use the game for navigation.
+
+## Run it on your computer
+
+You need [Node.js](https://nodejs.org/) 22 or newer and a browser with WebGL 2.
+
+```sh
+npm install
+npm run dev        # http://127.0.0.1:5317
+```
+
+| Command | Purpose |
+|---|---|
+| `npm run build` | Type check and production build in `dist/` |
+| `npm run preview` | Serve that build at http://127.0.0.1:4317 |
+| `npm test` | Unit tests |
+
+The built city data is in `city/`, so the game runs without the raw data. To build the city again from the open sources, see
+[docs/data-format.md](docs/data-format.md) and `tools/citydata`. The structure of the code is in
+[docs/architecture.md](docs/architecture.md).
+
+The game is a static site: any web host can serve `dist/`. `netlify.toml` has the settings for Netlify, with a strict
+content security policy.
+
+## Privacy
+
+There are no accounts, cookies, adverts or trackers. The browser asks Open-Meteo and the Environment Agency for the live
+values directly, so these two services see your IP address. Scores and settings stay on your device.
+
+## Licences
+
+- **Code:** [GPL-3.0](LICENSE) or later.
+- **City data in `city/`:** [Open Database License 1.0](city/LICENSE.md). © OpenStreetMap contributors.
+- **All sources, credits and the voices:** [DATA-LICENCES.md](DATA-LICENCES.md).
+
+Made by Vamsi Karnam, 2026. Ideas, corrections and local knowledge are welcome: open an
+[issue](https://github.com/vamsi-karnam/fly-portsmouth/issues).
