@@ -217,7 +217,16 @@ export function lion(b: Kit, x: number, y: number, z: number, yaw: number, s: nu
     b.paint(hex);
     const slice = (d: number, w: number, h: number): P3[] => [[-w * s, 0, d * s], [-w * s, h * 0.7 * s, d * s], [0, h * s, d * s], [w * s, h * 0.7 * s, d * s], [w * s, 0, d * s]];
     b.loft([slice(1.4, 0.4, 0.7), slice(0.8, 0.52, 0.95), slice(0, 0.42, 0.8), slice(-0.7, 0.45, 1.15), slice(-1, 0.3, 1)], { closed: false, caps: true });
-    b.ball(0, 1.2 * s, -0.8 * s, 0.56 * s, b.hi ? 12 : 6).ball(0, 1.2 * s, -1.12 * s, 0.36 * s, b.hi ? 8 : 5).box(0, 0.98 * s, -1.42 * s, 0.3 * s, 0.28 * s, 0.24 * s);
+    b.ball(0, 1.2 * s, -0.8 * s, 0.5 * s, b.hi ? 12 : 6).ball(0, 1.22 * s, -1.1 * s, 0.34 * s, b.hi ? 9 : 5).box(0, 0.94 * s, -1.42 * s, 0.3 * s, 0.26 * s, 0.26 * s);
+    if (b.hi) {
+      // Locks of the mane round the face, brow, nose and eyes: without them the head is only a ball.
+      for (let i = 0; i < 11; i++) {
+        const a = (i / 11) * Math.PI * 2, r = (i % 2 ? 0.5 : 0.44) * s;
+        b.ball(Math.sin(a) * r, 1.17 * s + Math.cos(a) * r, (i % 2 ? -0.86 : -0.98) * s, 0.2 * s, 6);
+      }
+      for (const k of [-1, 1]) b.bar([k * 0.05 * s, 1.36 * s, -1.42 * s], [k * 0.24 * s, 1.4 * s, -1.32 * s], 0.09 * s).keep(() => b.paint(0x4a463e).box(k * 0.13 * s, 1.26 * s, -1.4 * s, 0.09 * s, 0.06 * s, 0.05 * s));
+      b.bar([0, 1.36 * s, -1.42 * s], [0, 1.14 * s, -1.54 * s], 0.13 * s).keep(() => b.paint(0x4a463e).box(0, 1.12 * s, -1.545 * s, 0.16 * s, 0.08 * s, 0.05 * s));
+    }
     for (const k of [-1, 1]) b.bar([k * 0.3 * s, 0.16 * s, -0.5 * s], [k * 0.3 * s, 0.14 * s, -1.75 * s], 0.28 * s).ball(k * 0.42 * s, 0.35 * s, 0.9 * s, 0.42 * s, 6);
   });
 }

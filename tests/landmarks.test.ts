@@ -8,6 +8,7 @@ import { parseContainer } from '../src/core/container';
 import { SPAWN } from '../src/core/geo';
 import { CATALOGUE } from '../src/landmarks/catalogue';
 import footprints from '../src/landmarks/footprints.json';
+import { CHANGE, frontColour, LAG, LEVEL, levelOf, ROUND } from '../src/landmarks/hues';
 import { GROUPS } from '../src/landmarks/index';
 import { Kit } from '../src/landmarks/kit';
 import { MAX_FAR } from '../src/landmarks/material';
@@ -214,5 +215,64 @@ describe('Spinnaker Tower', () => {
     }
     // The bird needs 0.42 m on each side.
     expect(widest).toBeGreaterThan(1.5);
+  });
+});
+
+describe('Guildhall Square after dark', () => {
+  const at = (t: number) => {
+    let rgb: [number, number, number] = [0, 0, 0];
+    frontColour(t, { set: (r, g, b) => (rgb = [r, g, b]) });
+    return rgb;
+  };
+  const purple = at(0);
+  const seconds = Array.from({ length: Math.ceil(ROUND * 2) }, (_, i) => i / 2);
+  const apart = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.abs(v - b[i]!)));
+
+  it('starts with purple, and gives purple more time than any other colour', () => {
+    expect(purple[2]).toBeGreaterThan(purple[0]);
+    expect(purple[0]).toBeGreaterThan(purple[1] * 4);
+    expect(at(39)).toEqual(purple);
+    expect(at(-LAG)).toEqual(purple);
+    // It comes back between the others, and the round closes without a jump.
+    for (const t of [120, 220, 320, ROUND, ROUND + 20]) expect(apart(at(t), purple), `second ${t}`).toBeLessThan(1e-9);
+    const still = seconds.filter((t) => apart(at(t), purple) < 1e-6).length / 2;
+    expect(still / ROUND).toBeGreaterThan(0.38);
+  });
+
+  it('changes slowly, with the same amount of light all the time', () => {
+    let fastest = 0;
+    for (const t of seconds) {
+      const now = at(t);
+      expect(levelOf(...now), `second ${t}`).toBeCloseTo(LEVEL, 6);
+      fastest = Math.max(fastest, apart(at(t + 1 / 60), now) * 60);
+    }
+    expect(CHANGE).toBeGreaterThanOrEqual(12);
+    // Part of full light per second, in the quickest moment.
+    expect(fastest).toBeLessThan(0.2);
+  });
+
+  it('is never grey, and never plain red or plain green', () => {
+    for (const t of seconds) {
+      const [r, g, b] = at(t);
+      const most = Math.max(r, g, b);
+      expect(Math.min(r, g, b) / most, `grey at second ${t}`).toBeLessThan(0.3);
+      // Linear light: five times as much red as green and blue is a coral. More than that is an alarm.
+      expect(r > 5 * g && r > 5 * b, `red at second ${t}`).toBe(false);
+      expect(g > 1.6 * r && g > 1.6 * b, `green at second ${t}`).toBe(false);
+    }
+  });
+});
+
+describe('Charles Dickens', () => {
+  const place = CATALOGUE.find((l) => l.id === 'dickens-statue')!;
+  const parts = built.find((b) => b.model.id === 'guildhall')!.lo.solids.filter((s) => s.label === 'Charles Dickens');
+
+  it('sits where the postcard says, and is as large as the real statue', () => {
+    expect(parts.length).toBeGreaterThan(2);
+    const here = parts.filter((s) => gap(s, place.x, place.z) < 0.6);
+    expect(here.length).toBe(parts.length);
+    const top = Math.max(...parts.map((s) => s.top)), foot = Math.min(...parts.map((s) => s.bottom));
+    expect(top - foot).toBeGreaterThan(2.2);
+    expect(top - foot).toBeLessThan(2.8);
   });
 });

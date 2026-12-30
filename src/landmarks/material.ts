@@ -5,7 +5,7 @@
  * surf = (u, v, pattern): u and v count pattern cells. glow.rgb = lamp light that falls on the surface at night,
  * glow.a = number of the landmark in the merged far mesh.
  */
-import { AdditiveBlending, LineBasicMaterial, MeshLambertMaterial, ShaderMaterial, Vector2 } from 'three';
+import { AdditiveBlending, LineBasicMaterial, MeshLambertMaterial, ShaderMaterial, Vector2, Vector3 } from 'three';
 
 export const MAX_FAR = 56;
 
@@ -18,9 +18,34 @@ export const shared = {
   /** Share of the windows that are lit. */
   uLit: { value: 0.5 },
   uWind: { value: 0.5 },
+  /** Linear light of the lamps on the front of the Guildhall: in the middle, and at the ends, which are a little later. */
+  uFrontMiddle: { value: new Vector3() },
+  uFrontSide: { value: new Vector3() },
   /** For each landmark in the far mesh: x = shown, y = height offset. */
   uFar: { value: Array.from({ length: MAX_FAR }, () => new Vector2(1, 0)) },
 };
+
+/**
+ * The evening light of the Guildhall, for its stone and for the square before it. hues.ts has the colours. The places of
+ * the 19 real lamps are not published, so here they stand at the foot of the columns. All of it is worked out in the
+ * frame of the building: x along the front, z into the building, zero in the middle of the hall, y = height above datum.
+ */
+export const SQUARE_GLSL = /* glsl */ `
+uniform vec3 uFrontMiddle;
+uniform vec3 uFrontSide;
+vec3 frontHue(float x) { return mix(uFrontMiddle, uFrontSide, min(1.0, abs(x) / 27.0)); }
+vec3 toHall(vec3 world) {
+  vec2 d = world.xz - vec2(1025.0, -178.0);
+  return vec3(dot(d, vec2(-0.34202, 0.93969)), world.y, dot(d, vec2(-0.93969, -0.34202)));
+}
+/** Light that spills from the front over the steps and the paving, 1 at the building. */
+float squareSpill(vec2 p) {
+  vec2 off = max(vec2(abs(p.x) - 21.0, -32.0 - p.y), 0.0);
+  float d = length(off);
+  float beam = 0.5 + 0.5 * cos(p.x / (0.484 + 0.012 * d));
+  return (0.9 / (1.0 + d * d / 480.0) + 0.1 * exp(-d / 14.0)) * smoothstep(50.0, 14.0, d) * mix(1.0, 0.62 + 0.5 * beam, exp(-d / 13.0));
+}
+`;
 
 const VERTEX_PARS = /* glsl */ `
 attribute vec3 surf;
@@ -28,8 +53,11 @@ attribute vec4 glow;
 varying vec3 vSurf;
 varying vec3 vGlow;
 varying float vSeed;
+varying vec3 vHall;
+varying vec3 vHallFace;
 uniform float uTime;
 uniform float uWind;
+${SQUARE_GLSL}
 #ifdef FAR_MESH
 uniform vec2 uFar[${MAX_FAR}];
 #endif
@@ -42,6 +70,7 @@ vSurf = surf;
 vec3 lmFace = normalize(mat3(modelMatrix) * normal);
 vGlow = glow.rgb * glow.rgb * 4.0 * (0.6 + 0.55 * dot(lmFace, vec3(0.42, -0.5, 0.757))) * (1.0 - 0.6 * max(0.0, lmFace.y));
 vSeed = glow.a * 255.0;
+vHallFace = vec3(dot(lmFace.xz, vec2(-0.34202, 0.93969)), lmFace.y, dot(lmFace.xz, vec2(-0.93969, -0.34202)));
 `;
 
 const VERTEX_MOVE = /* glsl */ `
@@ -58,6 +87,7 @@ transformed.y += farState.y;
 `;
 
 const VERTEX_END = /* glsl */ `
+vHall = toHall((modelMatrix * vec4(transformed, 1.0)).xyz);
 #ifdef FAR_MESH
 if (farState.x < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 #endif
@@ -71,7 +101,21 @@ uniform float uTime;
 uniform float uLamps;
 uniform float uHours;
 uniform float uLit;
+varying vec3 vHall;
+varying vec3 vHallFace;
 vec3 lmNight;
+${SQUARE_GLSL}
+/** Columns lit from their feet, with dark gaps between them. x along the front, y above datum. */
+float hallColumns(float x, float y) {
+  float middle = step(abs(x), 9.6);
+  float gap = mix(3.0, 3.04, middle);
+  float at = mix(abs(x) - 12.6, x + 1.52, middle) / gap;
+  float d = (fract(at + 0.5) - 0.5) * gap;
+  float h = max(0.0, y - 9.2);
+  float wide = 0.46 + 0.075 * h;
+  float beam = mix(exp(-d * d / (wide * wide)), 0.62, smoothstep(7.0, 15.0, h));
+  return (0.09 + 1.36 * beam) * (0.1 + 1.0 / (1.0 + h * h / 34.0));
+}
 
 float lmHash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -217,7 +261,50 @@ lmNight = vec3(0.0);
 `;
 
 const FRAGMENT_GLOW = /* glsl */ `
-totalEmissiveRadiance += lmNight + diffuseColor.rgb * vGlow * uLamps;
+float lmWarm = 1.0;
+if (uLamps > 0.0 && abs(vHall.x) < 95.0 && abs(vHall.z) < 125.0) {
+  vec3 n = normalize(vHallFace);
+  int kind = int(vSurf.z + 0.5);
+  float lamps = 0.0;
+  if (vHall.z > -32.3 && vHall.z < 28.0 && abs(vHall.x) < 29.0 && vHall.y > 3.0) {
+    // The building. Its lamps stand low in front, so soffits are bright and ledges are dark.
+    float front = smoothstep(-24.2, -24.9, vHall.z) * clamp(0.66 - 0.34 * n.z - 0.42 * n.y, 0.06, 1.1);
+    float low = 0.34 * exp((vHall.y - 9.3) / 6.0);
+    float beams = hallColumns(vHall.x, vHall.y);
+    // The wall behind the great columns gets the light that passes between them.
+    if (abs(vHall.x) < 9.6 && vHall.z > -26.0 && vHall.y < 21.3) beams = 0.6 * (1.55 - 0.85 * beams) * (1.0 - 0.05 * (vHall.y - 9.2));
+    lamps = front * (vHall.y < 9.3 ? low : beams);
+    lmWarm = 1.0 - 0.94 * smoothstep(-24.2, -24.9, vHall.z);
+    // The clock tower: coloured at its foot, and warm white from the clock up.
+    if (vHall.y > 25.0 && abs(vHall.x) < 7.0 && vHall.z < -12.0) {
+      float up = smoothstep(26.0, 37.0, vHall.y);
+      lamps = max(lamps, 0.95 * (1.0 - up) * clamp(0.85 - 0.5 * n.y, 0.1, 1.0));
+      lmWarm = up;
+    }
+    if (kind == 7) lamps = 0.0;
+  } else if (vHall.z < -26.0) {
+    // The steps, the statues and the walls round the square.
+    vec3 to = vec3(clamp(vHall.x, -20.0, 20.0), 13.0, -29.0) - vHall;
+    float away = length(to);
+    float facing = max(0.12, dot(n, to / away));
+    bool steps = abs(vHall.x) < 20.0 && vHall.z > -50.0;
+    if (steps) lmWarm = 0.06;
+    lamps = steps ? squareSpill(vHall.xz) * (0.42 + 0.5 * max(0.0, n.y)) : facing * 0.85 / (1.0 + away * away / 420.0);
+    if (kind == 4 && n.z > -0.2) {
+      // The dark glass of the Civic Offices shows the lit front a second time. Every pane hangs a little differently.
+      vec3 eye = toHall(cameraPosition);
+      vec2 tilt = vec2(lmHash(floor(vSurf.xy)), lmHash(floor(vSurf.xy) + 5.0)) - 0.5;
+      vec3 ray = reflect(normalize(vHall - eye), normalize(n + vec3(tilt.x, tilt.y, tilt.x) * 0.016));
+      if (ray.z > 0.02) {
+        vec3 hit = vHall + ray * ((-28.0 - vHall.z) / ray.z);
+        float seen = smoothstep(29.0, 25.0, abs(hit.x)) * smoothstep(3.0, 9.0, hit.y) * smoothstep(31.0, 24.0, hit.y + 0.36 * max(0.0, abs(hit.x) - 4.0));
+        lmNight += frontHue(hit.x) * seen * hallColumns(hit.x, hit.y) * 0.4 * uLamps;
+      }
+    }
+  }
+  lmNight += diffuseColor.rgb * frontHue(vHall.x) * lamps * 1.5 * uLamps;
+}
+totalEmissiveRadiance += lmNight + diffuseColor.rgb * vGlow * uLamps * lmWarm;
 `;
 
 function patch(material: MeshLambertMaterial, far: boolean): MeshLambertMaterial {

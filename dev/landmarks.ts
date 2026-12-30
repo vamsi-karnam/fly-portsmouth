@@ -10,6 +10,7 @@ import {
   ACESFilmicToneMapping, Color, DirectionalLight, Fog, Group, HemisphereLight, Mesh, MeshLambertMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Points, Scene,
   Vector2, Vector3, WebGLRenderer,
 } from 'three';
+import { frontColour, LAG } from '../src/landmarks/hues';
 import { buildNear, GROUPS } from '../src/landmarks/index';
 import { Kit, type Model } from '../src/landmarks/kit';
 import { farMaterial, lampMaterial, ropeMaterial, shared } from '../src/landmarks/material';
@@ -119,6 +120,8 @@ function frame(now: number): void {
   renderer.getSize(size);
   if (size.x !== w || size.y !== h) renderer.setSize(w, h, false);
   shared.uTime.value = now / 1000;
+  frontColour(now / 1000, shared.uFrontMiddle.value);
+  frontColour(now / 1000 - LAG, shared.uFrontSide.value);
   const env = { hours: shared.uHours.value, tide: 0, lamps: shared.uLamps.value } as never;
   for (const { pivot, mover } of movers) mover.move(pivot, now / 1000, env);
   renderer.info.autoReset = false;

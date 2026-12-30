@@ -1,6 +1,7 @@
 /** The city centre and Southsea inland: Guildhall, Civic Offices, St John's, the main station, the Kings Theatre, Fratton Park. */
 import { BOARDS, BRICK, CLOCK, GLASS, Kit, METAL, PLAIN, SASH, STONE, TILES, mix, type Model, type P2, type P3 } from '../kit';
 import { arch, barrel, clocks, columns, COOL, DARK, figure, flagpole, GOLD, leanTo, lion, shift, unionFlag, WARM, WHITE } from '../parts';
+import { dickens } from './dickens';
 
 /** Section of a square or rectangular tower at one height, for loft. */
 const plan = (x: number, y: number, z: number, w: number, d: number): P3[] => [[x - w / 2, y, z + d / 2], [x + w / 2, y, z + d / 2], [x + w / 2, y, z - d / 2], [x - w / 2, y, z - d / 2]];
@@ -15,7 +16,22 @@ function mansard(b: Kit, x: number, y: number, z: number, w: number, h: number, 
 
 // ---------------------------------------------------------------- Guildhall
 const HALL = { x: 1025, z: -178 };
+const DICKENS = { x: 1055.8, z: -139.2 };
 const HALL_STONE = 0xd2cab8, HALL_DARK = 0x272c30;
+
+/** Old gilded lamp post with two crowned lanterns. One stands at each end of the great steps. */
+function lantern(b: Kit, x: number, y: number, z: number): void {
+  const n = b.hi ? 10 : 5;
+  b.light(WARM, 0.3, y, y + 5, 1).paint(0x7d6238).lathe(x, z, [[0.34, y], [0.34, y + 0.25], [0.24, y + 0.35], [0.24, y + 1.15], [0.3, y + 1.25], [0.13, y + 1.7], [0.08, y + 1.9], [0.07, y + 3.9], [0.16, y + 4]], n);
+  b.paint(0x2c2a26).box(x, y + 3.95, z, 1.2, 0.09, 0.12);
+  for (const s of [-1, 1]) {
+    const at = x + s * 0.55;
+    b.dark().paint(0x2c2a26).lathe(at, z, [[0.03, y + 3.7], [0.17, y + 4]], 6).lathe(at, z, [[0.27, y + 4.62], [0.3, y + 4.68], [0.05, y + 4.95], [0.02, y + 5.5]], 6);
+    if (b.hi) for (const [px, pz] of Kit.ring(at, z, 0.27, 6)) b.bar([px, y + 4.6, pz], [px * 1.5 - at * 0.5, y + 5.15, pz * 1.5 - z * 0.5], 0.03).bar([at + (px - at) * 0.63, y + 4, z + (pz - z) * 0.63], [px, y + 4.65, pz], 0.035);
+    b.light(0xffd27a, 3.4).paint(0xf0d060).lathe(at, z, [[0.16, y + 4], [0.255, y + 4.62]], 6).lamp(at, y + 4.35, z, 2.1, 0xffc46a);
+  }
+  b.dark();
+}
 
 function guildhall(b: Kit): void {
   const { hi } = b;
@@ -40,55 +56,72 @@ function guildhall(b: Kit): void {
     }
     b.at(0, 0, 25.04, 180, () => b.quad([25, 10, 0], [-25, 10, 0], [-25, 20.6, 0], [25, 20.6, 0]));
 
-    // Front wings: half columns with dark windows between them.
+    // Small pavilions on the front corners.
+    b.solid('Guildhall').light(WARM, 0.2);
+    for (const s of [-1, 1]) stone().box(s * 23, 25, -19.6, 4.2, 3.4, 5, 0x9a968a).box(s * 23, 28.4, -19.6, 4.9, 0.35, 5.7, 0x9a968a);
+    b.solid(null);
+    // Front wings: half columns with dark windows between them. Sizes from the LiDAR and from photographs.
     for (const s of [-1, 1]) {
-      b.dark().paint(HALL_DARK).at(s * 19.6, 0, -25.06, 0, () => b.quad([5.7, 10.2, 0], [-5.7, 10.2, 0], [-5.7, 19.8, 0], [5.7, 19.8, 0]));
+      b.dark().paint(HALL_DARK).at(s * 18.4, 0, -25.06, 0, () => b.quad([6.6, 10.2, 0], [-6.6, 10.2, 0], [-6.6, 19.8, 0], [6.6, 19.8, 0]));
       b.light(WARM, 1, 8, 24, 0.45).paint(HALL_STONE);
       for (let i = 0; i < 5; i++) {
-        const x = s * (13.9 + i * 2.85);
-        b.box(x, 9.8, -25.3, 1.5, 0.8, 1).cyl(x, 10.6, -25.4, 0.66, 9.4, hi ? 10 : 5, 0.56, null).box(x, 20, -25.4, 1.6, 1, 1.2);
+        const x = s * (12.6 + i * 3);
+        b.box(x, 9.8, -25.3, 1.4, 0.8, 1).cyl(x, 10.6, -25.4, 0.54, 9.2, hi ? 10 : 5, 0.46, null).lathe(x, -25.4, [[0.46, 19.8], [0.8, 20.5]], hi ? 8 : 4).box(x, 20.5, -25.4, 1.5, 0.5, 1.2);
       }
-      // Balustrade on the attic, and doors in the base.
-      if (hi) for (let i = 0; i < 9; i++) b.box(s * (14.5 + i * 1.35), 25, -24.7, 0.28, 0.9, 0.28);
-      b.box(s * 20, 25.9, -24.7, 12.4, 0.25, 0.5);
-      for (const x of [22, 25]) arch(b, s * x, 3.6, -25.26, 0, 1.6, 3.6, HALL_DARK);
+      // Balustrade on the attic. In the base, doors and tall windows take turns.
+      if (hi) for (let i = 0; i < 12; i++) b.box(s * (10.6 + i * 1.35), 25, -24.7, 0.28, 0.9, 0.28);
+      b.box(s * 18, 25.9, -24.7, 16.4, 0.25, 0.5);
+      for (let i = 0; i < 4; i++) {
+        const x = s * (14.1 + i * 3);
+        b.paint(HALL_STONE).box(x, 4.2, -25.3, 1.9, 4.4, 0.3).paint(i % 2 ? HALL_DARK : 0x5c2226).at(x, 0, -25.48, 0, () => b.quad([0.68, 4.3, 0], [-0.68, 4.3, 0], [-0.68, 8.2, 0], [0.68, 8.2, 0]));
+        b.paint(HALL_DARK).at(x, 0, -25.5, 0, () => b.quad([0.6, i % 2 ? 4.9 : 7.1, 0], [-0.6, i % 2 ? 4.9 : 7.1, 0], [-0.6, 8.1, 0], [0.6, 8.1, 0]));
+      }
     }
 
     // Portico: six great columns, pediment with carved figures.
-    b.light(WARM, 1.15, 8, 27, 0.6).paint(0xc6bda9).quad([12.6, 9.5, -25.1], [-12.6, 9.5, -25.1], [-12.6, 21, -25.1], [12.6, 21, -25.1]);
-    for (const x of [-8.8, -4.4, 0, 4.4, 8.8]) b.paint(x === 0 ? HALL_DARK : 0x5d574c).at(x, 9.6, -25.16, 0, () => b.quad([1, 0, 0], [-1, 0, 0], [-1, x === 0 ? 6.4 : 4.8, 0], [1, x === 0 ? 6.4 : 4.8, 0]));
+    b.solid('Guildhall').light(WARM, 1.15, 8, 27, 0.6);
+    stone(2.4, 1).box(0, 3, -28.6, 18.6, 5.4, 7.2, 0xb9b4a7).solid(null);
+    b.paint(0xc6bda9).quad([9.2, 8.4, -25.1], [-9.2, 8.4, -25.1], [-9.2, 21.2, -25.1], [9.2, 21.2, -25.1]);
+    for (const x of [-6.1, -3.05, 0, 3.05, 6.1]) {
+      const h = x === 0 ? 6.4 : 4.6;
+      b.paint(HALL_STONE).box(x, 8.4, -25.2, 2, h + 0.35, 0.25).paint(x === 0 ? HALL_DARK : 0x5d574c).at(x, 8.4, -25.34, 0, () => b.quad([0.8, 0, 0], [-0.8, 0, 0], [-0.8, h, 0], [0.8, h, 0]));
+    }
     b.paint(HALL_STONE);
     b.solid('Guildhall');
     for (let i = 0; i < 6; i++) {
-      const x = -11 + i * 4.4;
-      b.box(x, 8.4, -28.8, 2.4, 1.4, 2.4).cyl(x, 9.8, -28.8, 0.95, 9.8, hi ? 16 : 6, 0.8, null);
-      b.keep(() => b.solid(null).lathe(x, -28.8, [[0.8, 19.6], [0.95, 20], [1.25, 21]], hi ? 12 : 5)).solid('Guildhall').box(x, 20.9, -28.8, 2.5, 0.3, 2.5);
+      const x = -7.6 + i * 3.04;
+      b.box(x, 8.4, -30.4, 1.7, 1.1, 1.7).cyl(x, 9.5, -30.4, 0.64, 10.2, hi ? 16 : 6, 0.54, null);
+      b.keep(() => b.solid(null).lathe(x, -30.4, [[0.7, 9.5], [0.7, 9.7], [0.64, 9.8]], hi ? 12 : 5).lathe(x, -30.4, [[0.54, 19.7], [0.68, 20], [0.66, 20.3], [0.98, 20.95]], hi ? 12 : 5)).solid('Guildhall').box(x, 20.9, -30.4, 1.9, 0.3, 1.9);
     }
-    b.box(0, 21.2, -27.6, 25.6, 2, 5.4).box(0, 23.2, -27.8, 27.4, 0.5, 6.2);
-    b.gable(0, 23.7, -27.6, 26.4, 4.7, 5.6, 0x9a968a, 0.5, PLAIN);
+    b.box(0, 21.2, -28.2, 17.8, 2, 6.4).box(0, 23.2, -28.4, 19, 0.5, 7.2);
+    b.gable(0, 23.7, -28.2, 18.2, 4.3, 6.4, 0x9a968a, 0.5, PLAIN);
     b.solid(null).paint(0xe0d9c8);
-    for (const s of [-1, 1]) b.bar([s * 13.6, 23.8, -30.6], [0, 28.6, -30.6], 0.7, 0.55);
-    if (hi) for (let i = 0; i < 17; i++) {
-      const x = (i - 8) * 1.2;
-      const h = (1 - Math.abs(x) / 12.4) * 3.9;
-      if (h > 0.5) b.paint(i % 2 ? 0xbdb5a3 : 0xd8d0be).lathe(x, -30.5, [[0.36, 23.8], [0.46, 23.8 + h * 0.5], [0.3, 23.8 + h * 0.72], [0.24, 23.8 + h * 0.9], [0.02, 23.8 + h]], 6);
+    for (const s of [-1, 1]) b.bar([s * 9.5, 23.8, -31.6], [0, 28.3, -31.6], 0.7, 0.5);
+    if (hi) {
+      // Small blocks under the cornice.
+      for (let i = 0; i < 24; i++) b.box((i - 11.5) * 0.78, 22.95, -31.55, 0.34, 0.25, 0.4);
+      for (let i = 0; i < 15; i++) {
+        const x = (i - 7) * 1.02;
+        const h = (1 - Math.abs(x) / 8.6) * 3.6;
+        if (h > 0.5) b.paint(i % 2 ? 0xbdb5a3 : 0xd8d0be).lathe(x, -31.5, [[0.32, 23.8], [0.41, 23.8 + h * 0.5], [0.27, 23.8 + h * 0.72], [0.22, 23.8 + h * 0.9], [0.02, 23.8 + h]], 6);
+      }
     }
 
-    // The great steps, with a round platform in the middle, and two lions.
-    const n = hi ? 14 : 5;
+    // The great steps fall to the front and to both sides, with a small round platform in the middle. They reach 3 m
+    // further than the real ones, because the ground of the city has the slope of the steps in it and must stay below.
+    const n = hi ? 16 : 6;
     b.light(WARM, 0.36, 3, 10, 0.7).solid('Guildhall steps');
     for (let i = 0; i < n; i++) {
-      const t = (i + 1) / n;
-      const z0 = mix(-46, -31.5, i / n);
-      b.paint(i % 2 ? 0xb9b4a7 : 0xc7c2b5).box(0, 3, (z0 - 26) / 2, mix(38, 31, t), mix(0.4, 5.6, t), -26 - z0);
+      const z0 = mix(-48.2, -34.4, i / n), top = mix(4.82, 8.4, (i + 1) / n);
+      b.paint(i % 2 ? 0xb9b4a7 : 0xc7c2b5).box(0, 3, (z0 - 32.2) / 2, 41.6 - 5.4 * (top - 4.6), top - 3, -32.2 - z0);
     }
-    const m = hi ? 8 : 3;
-    for (let i = 0; i < m; i++) b.paint(i % 2 ? 0xc7c2b5 : 0xb9b4a7).cyl(0, 3, -40.4, mix(9.4, 5.4, i / (m - 1)), mix(0.4, 2.9, (i + 1) / m), hi ? 28 : 12);
+    const m = hi ? 7 : 3;
+    for (let i = 0; i < m; i++) b.paint(i % 2 ? 0xc7c2b5 : 0xb9b4a7).cyl(0, 3, -43.6, mix(6, 2.8, i / (m - 1)), mix(1.72, 3.1, i / (m - 1)), hi ? 24 : 12);
     for (const s of [-1, 1]) {
-      stone().box(s * 17.6, 3, -30.4, 4.4, 6, 9.6);
+      stone().box(s * 10.6, 3, -33.4, 2.7, 6, 5.4);
       b.solid(null);
-      lion(b, s * 17.6, 9, -30.8, 0, 1.75, 0xd8d1c1);
-      b.solid('Guildhall steps').block([[s * 17.6 - 1, -27.8], [s * 17.6 + 1, -27.8], [s * 17.6 + 1, -33], [s * 17.6 - 1, -33]], 9, 11);
+      lion(b, s * 10.6, 9, -33.4, 0, 1.12, 0xd8d1c1);
+      b.solid('Guildhall steps').block([[s * 10.6 - 0.7, -31.6], [s * 10.6 + 0.7, -31.6], [s * 10.6 + 0.7, -35], [s * 10.6 - 0.7, -35]], 9, 10.6);
     }
 
     // Clock tower, 1948 to 1959: square stages that step back to a small cap, with urns on every corner.
@@ -119,19 +152,12 @@ function guildhall(b: Kit): void {
     }
     b.solid('Guildhall').paint(HALL_STONE).cyl(0, 52.5, z, 1.75, 1.7, 8, 1.6).solid(null).paint(0xb9b29f).dome(0, 54.2, z, 1.7, 1.5, hi ? 14 : 8, 4);
     b.paint(GOLD).cyl(0, 55.6, z, 0.07, 1.9, 5).ball(0, 56.2, z, 0.28, 6);
-    b.lamp(0, 53.4, z, 7, WARM).lamp(-8, 12, -31, 9, WARM).lamp(8, 12, -31, 9, WARM).dark();
+    b.lamp(0, 53.4, z, 7, WARM).dark();
+    for (const s of [-1, 1]) lantern(b, s * 22.3, 4.38, -39.6);
   });
 
-  // Charles Dickens on his chair with a pile of books, unveiled in 2014.
-  b.at(53, 4.2, 41, 330, () => {
-    b.light(WARM, 0.7).solid('Dickens').paint(0xb7b2a6, STONE, 1, 0.3).box(0, 0, 0.2, 2.6, 0.5, 3.4).solid(null);
-    figure(b, 0, 0.5, 0.2, 0, 2.3, 0x5c5248, true);
-    if (hi) for (let i = 0; i < 6; i++) b.paint([0x6a5c4c, 0x5c5248, 0x766450][i % 3]!).box(0.95 + (i % 2) * 0.05, 0.5 + i * 0.13, -0.5, 0.62, 0.12, 0.44);
-    b.paint(0x5c5248).box(0.62, 1, 0.5, 0.35, 0.75, 0.9);
-    // His cloak runs from the shoulder over the chair and across the stone.
-    b.loft([[[-0.2, 1.9, 0.3], [-0.55, 1.75, 0.3], [-0.55, 1.6, 0.5], [-0.2, 1.7, 0.5]], [[-0.3, 1.1, -0.3], [-0.95, 0.9, -0.1], [-0.95, 0.5, 0.5], [-0.3, 0.5, 0.5]], [[-0.5, 0.62, -1.3], [-1.05, 0.62, -1.1], [-1.05, 0.5, -1], [-0.5, 0.5, -1.2]]], { caps: true });
-    b.block([[-0.4, 0.6], [0.4, 0.6], [0.4, -0.3], [-0.4, -0.3]], 0.5, 2.6, 'Dickens').dark();
-  });
+  // The LiDAR shows the pale stone beside the foot of the steps, square to the front. He looks across to Queen Victoria.
+  dickens(b, DICKENS.x - HALL.x, 4.38, DICKENS.z - HALL.z, 110, 58);
   // Queen Victoria looks across the square to the Guildhall.
   b.at(74.7, 3.8, 27, 290, () => {
     b.light(WARM, 0.7).solid('Queen Victoria').paint(0xb7b2a6, STONE, 1, 0.4).box(0, 0, 0, 3.4, 0.5, 3.4).box(0, 0.5, 0, 2.5, 2.9, 2.5).solid(null).paint(0xcac5b8).box(0, 3.4, 0, 2.9, 0.3, 2.9);

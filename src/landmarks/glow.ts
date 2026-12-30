@@ -1,12 +1,15 @@
 /**
- * The purple night of the Spinnaker Tower: light that hangs in the air round the shape, and the long broken image of
- * it on the harbour. World lights cannot do this, because the scene has only the sun and the sky as light sources.
+ * The coloured light of the night. World lights cannot do this, because the scene has only the sun and the sky as light
+ * sources. The parts add display colours, like the lamps, so tone mapping does not grey them.
  *
- * Both parts are one quad each. They add display colours, like the lamps, so tone mapping does not grey them.
+ * TowerGlow: light that hangs in the air round the Spinnaker Tower, and the long broken image of it on the harbour.
+ * SquareGlow: light from the front of the Guildhall on the paving of the square, and in the air before the columns.
+ * Two draw calls each. The lit stone itself is the work of material.ts.
  */
-import { AdditiveBlending, BufferAttribute, BufferGeometry, Mesh, ShaderMaterial, Vector3, type Object3D } from 'three';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, Mesh, PlaneGeometry, ShaderMaterial, Vector3, type Object3D } from 'three';
 import type { GameContext } from '../core/contracts';
-import { shared } from './material';
+import { frontColour, LAG } from './hues';
+import { shared, SQUARE_GLSL } from './material';
 
 /** The light stands on this line. */
 const AXIS = new Vector3(-69.35, 0, 64.43);
@@ -157,8 +160,9 @@ export class TowerGlow {
     this.cloud.renderOrder = 25;
   }
 
-  update({ env, camera }: GameContext): void {
-    const on = env.lamps > 0.02;
+  /** warm: draw also without light, so that the first evening does not wait for the graphics driver. */
+  update({ env, camera }: GameContext, _dt: number, warm: boolean): void {
+    const on = env.lamps > 0.02 || warm;
     this.cloud.visible = this.mirror.visible = on;
     if (!on) return;
     const p = camera.position;
@@ -174,5 +178,156 @@ export class TowerGlow {
     uniforms.uCore.value = 0.16 + 0.5 * Math.min(1, away / 1600);
     uniforms.uWater.value = env.tide;
     uniforms.uWaves.value = shared.uWind.value;
+  }
+}
+
+// ---------------------------------------------------------------- Guildhall Square
+
+/** Middle of the lit front, 15 m above the paving. */
+const FRONT = new Vector3(1053, 19, -167.5);
+/** Paving that takes light: along the front, and out from it, metres. */
+const REACH = 66, FROM = 25, TO = 82;
+
+const squareUniforms = {
+  uFrontMiddle: shared.uFrontMiddle,
+  uFrontSide: shared.uFrontSide,
+  uPower: { value: 0 },
+  uAir: { value: 0 },
+  uMist: { value: 0 },
+  uHaze: { value: 0 },
+  /** From this distance the city draws its coarser ground. Must match the second number of "ground" in limits(), src/world/stream.ts. */
+  uCoarse: { value: 650 },
+};
+const COARSE_GROUND = { low: 130, medium: 480, high: 650 } as const;
+
+const pavingMaterial = new ShaderMaterial({
+  ...look, uniforms: squareUniforms,
+  vertexShader: /* glsl */ `
+    ${SQUARE_GLSL}
+    uniform float uCoarse;
+    varying vec3 vHall;
+    varying float vAway;
+    void main() {
+      vec3 world = (modelMatrix * vec4(position, 1.0)).xyz;
+      vHall = toHall(world);
+      vAway = distance(world, cameraPosition);
+      // The depth buffer is coarse far away, so the light floats a little higher there.
+      world.y += 0.06 + 0.0014 * vAway;
+      vec4 seen = viewMatrix * vec4(world, 1.0);
+      gl_Position = projectionMatrix * seen;
+      // Far away the city draws a coarser ground, which can lie above this net. So the net tests its depth nearer to the
+      // eye there, and its place in the picture stays the same.
+      float pull = min(12.0, 0.45 * vAway / max(1.0, cameraPosition.y - world.y)) * smoothstep(0.85, 1.0, vAway / uCoarse);
+      vec4 front = projectionMatrix * vec4(seen.xyz * (1.0 - pull / vAway), 1.0);
+      gl_Position.z = front.z / front.w * gl_Position.w;
+    }`,
+  fragmentShader: /* glsl */ `
+    ${SQUARE_GLSL}
+    ${NOISE}
+    uniform float uPower;
+    uniform float uHaze;
+    varying vec3 vHall;
+    varying float vAway;
+    void main() {
+      vec2 p = vHall.xz;
+      float light = squareSpill(p) * smoothstep(66.0, 40.0, abs(p.x));
+      // Worn paving: patches, and close to the eye the single stones.
+      float close = smoothstep(60.0, 12.0, vAway);
+      light *= 0.86 + 0.28 * (gNoise(p * 0.32) - 0.5) + close * 0.1 * (gHash(floor(p * vec2(2.6, 5.2) + vec2(0.5 * mod(floor(p.y * 5.2), 2.0), 0.0))) - 0.5);
+      // The square root brings the linear light near to display colours.
+      vec3 hue = sqrt(frontHue(p.x));
+      vec3 colour = mix(hue, vec3(0.8), 0.18 * light * light) * light * 0.66;
+      gl_FragColor = vec4(max(vec3(0.0), colour * uPower * exp(-vAway * uHaze) + (gHash(gl_FragCoord.xy) - 0.5) / 200.0 * step(0.01, light)), 1.0);
+    }`,
+});
+
+/** Lit air. The front is a long flat lamp, so distances along it count less. */
+const airMaterial = new ShaderMaterial({
+  ...look, uniforms: squareUniforms,
+  vertexShader: /* glsl */ `
+    ${SQUARE_GLSL}
+    uniform float uMist;
+    varying vec3 vFrom;
+    varying vec3 vRay;
+    void main() {
+      vec3 middle = vec3(${FRONT.x.toFixed(1)}, ${FRONT.y.toFixed(1)}, ${FRONT.z.toFixed(1)});
+      // A few metres before the columns, so the light does not lie on houses that stand in front.
+      vec3 centre = mix(middle, cameraPosition, min(0.5, 14.0 / distance(middle, cameraPosition)));
+      vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+      vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+      vec3 world = centre + (right * position.x + up * position.y) * mix(62.0, 120.0, uMist);
+      vFrom = toHall(cameraPosition) - vec3(0.0, ${FRONT.y.toFixed(1)}, -30.0);
+      vRay = toHall(world) - toHall(cameraPosition);
+      gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+    }`,
+  fragmentShader: /* glsl */ `
+    ${SQUARE_GLSL}
+    ${NOISE}
+    uniform float uAir;
+    uniform float uMist;
+    varying vec3 vFrom;
+    varying vec3 vRay;
+    void main() {
+      vec3 flat_ = vec3(0.4, 1.0, 1.0);
+      vec3 from = vFrom * flat_, ray = normalize(vRay * flat_);
+      float t = max(0.0, -dot(from, ray));
+      float d = length(from + ray * t);
+      float wide = mix(9.0, 22.0, uMist);
+      float glow = mix(0.17, 0.5, uMist) * exp(-d / wide) * smoothstep(1.0, 0.4, d / mix(56.0, 110.0, uMist));
+      // The paving is 14.5 m below the middle.
+      float ground = ray.y < -1e-3 ? (from.y + 14.5) / -ray.y : 1e6;
+      glow *= smoothstep(-18.0, 4.0, ground - t);
+      glow = max(0.0, glow * uAir + (gHash(gl_FragCoord.xy) - 0.5) / 180.0 * step(0.004, glow));
+      gl_FragColor = vec4(sqrt(uFrontMiddle) * glow, 1.0);
+    }`,
+});
+
+export class SquareGlow {
+  private readonly paving: Mesh;
+  private readonly air = new Mesh(quad([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), airMaterial);
+  /** The net lies on the ground of the city, which is ready some seconds after the start. */
+  private laid = false;
+  /** Seconds of play since the lamps came on. A fast day does not hurry the colours, and a pause holds them. */
+  private clock = 0;
+
+  constructor(root: Object3D) {
+    const net = new PlaneGeometry(REACH * 2, TO - FROM, 44, 19);
+    // Turn the plane into the frame of the building: its front looks along 110 degrees.
+    net.rotateX(-Math.PI / 2).translate(0, 0, -(FROM + TO) / 2).rotateY((-110 * Math.PI) / 180).translate(1025, 0, -178);
+    this.paving = new Mesh(net, pavingMaterial);
+    for (const mesh of [this.paving, this.air]) {
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      root.add(mesh);
+    }
+    // After the water and the houses, before the lamps of the streets.
+    this.paving.renderOrder = 2;
+    this.air.renderOrder = 25;
+  }
+
+  private lay(world: GameContext['world']): void {
+    const at = this.paving.geometry.getAttribute('position');
+    for (let i = 0; i < at.count; i++) at.setY(i, world.groundHeight(at.getX(i), at.getZ(i)));
+    at.needsUpdate = true;
+    this.laid = true;
+  }
+
+  update({ env, camera, world, quality }: GameContext, dt: number, warm: boolean): void {
+    this.clock = env.lamps > 0.02 ? this.clock + dt : 0;
+    frontColour(this.clock, shared.uFrontMiddle.value);
+    frontColour(this.clock - LAG, shared.uFrontSide.value);
+    const away = camera.position.distanceTo(FRONT);
+    const on = (env.lamps > 0.02 && away < 5000) || warm;
+    if (on && !this.laid && world.ready) this.lay(world);
+    this.air.visible = on;
+    this.paving.visible = (on && this.laid && away < 1800) || warm;
+    if (!on) return;
+    const mist = Math.min(1, Math.max(0, (6000 - env.visibilityM) / 5500));
+    squareUniforms.uHaze.value = 1.5 / Math.max(300, env.visibilityM);
+    squareUniforms.uPower.value = env.lamps;
+    squareUniforms.uCoarse.value = COARSE_GROUND[quality.level];
+    // Between the columns the stone does the work. Too much light in the air would hide it.
+    squareUniforms.uAir.value = env.lamps * Math.exp(-away * squareUniforms.uHaze.value) * (0.25 + 0.75 * Math.min(1, Math.max(0, (away - 15) / 120)));
+    squareUniforms.uMist.value = mist;
   }
 }

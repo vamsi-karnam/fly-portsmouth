@@ -232,14 +232,16 @@ export const CATALOGUE: readonly LandmarkInfo[] = [
   // ------------------------------------------------------------------ City
   {
     // Opened 9 August 1890, bombed 10 January 1941, reopened 8 June 1959; Pompey Chimes: https://en.wikipedia.org/wiki/Portsmouth_Guildhall
+    // Lights of the front, many colours: https://lightsnled.com/new-lighting-system-to-dazzle-iconic-portsmouth-guildhall/
     id: 'guildhall', name: 'Portsmouth Guildhall', model: 'guildhall', kind: 'stage', x: 1028, z: -178, radius: 230,
-    text: 'Opened in 1890, burned out in the Blitz, and open again since 1959. Its bells are called the Pompey Chimes, and football fans have borrowed the tune.',
+    text: 'Opened in 1890, burned out in the Blitz, open again since 1959. Football fans borrowed the tune of its bells, the Pompey Chimes. After dark its front glows in slowly changing colours.',
     link: 'https://www.portsmouthguildhall.org.uk/',
   },
   {
     // Martin Jennings, 2014, first statue of Dickens in the UK:
     // https://en.wikipedia.org/wiki/List_of_public_art_in_Hampshire and https://memorialsinportsmouth.co.uk/city-centre/charles-dickens-statue.htm
-    id: 'dickens-statue', name: 'Charles Dickens', model: 'guildhall', kind: 'statue', x: 1078, z: -137, radius: 70,
+    // The place is the pale stone in the LiDAR beside the steps. It agrees with the photograph on the page of the sculptor.
+    id: 'dickens-statue', name: 'Charles Dickens', model: 'guildhall', kind: 'statue', x: 1055.8, z: -139.2, radius: 50,
     text: 'The great writer was born in Portsmouth in 1812. He had asked for no monuments. The city waited until 2014, then gave him a chair and a pile of books.',
     link: 'https://www.visitportsmouth.co.uk/blog/post/charles-dickens-and-portsmouth/',
   },

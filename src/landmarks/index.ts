@@ -7,7 +7,7 @@
 import { BufferGeometry, Float32BufferAttribute, Group, LineSegments, Mesh, Points } from 'three';
 import type { GameContext, GameSystem, WorldQuery } from '../core/contracts';
 import type { Solid } from '../world/query';
-import { TowerGlow } from './glow';
+import { SquareGlow, TowerGlow } from './glow';
 import { Kit, type Model, type Mover } from './kit';
 import { farLampMaterial, farMaterial, lampMaterial, lampView, MAX_FAR, nearMaterial, ropeMaterial, shared } from './material';
 
@@ -29,6 +29,8 @@ export const GROUPS: GroupSource[] = [
 interface Entry {
   model: Model;
   id: number;
+  /** Shapes that wait for the next frame, which makes the meshes from them. */
+  kit: Kit | null;
   near: Group | null;
   shown: boolean;
   /** Water level of its lake, known when the world is ready. */
@@ -64,10 +66,15 @@ function lampPoints(kits: readonly { kit: Kit; x: number; z: number; id?: number
   return points;
 }
 
-/** Detailed version of one landmark. Also used by dev/landmarks.html. */
-export function buildNear(model: Model): { group: Group; kit: Kit; movers: { pivot: Group; mover: Mover }[] } {
+/** Shapes of the detailed version of one landmark. */
+function nearKit(model: Model): Kit {
   const kit = new Kit(true, model.x, model.z);
   model.build(kit);
+  return kit;
+}
+
+/** Detailed version of one landmark. Also used by dev/landmarks.html. */
+export function buildNear(model: Model, kit = nearKit(model)): { group: Group; kit: Kit; movers: { pivot: Group; mover: Mover }[] } {
   const group = new Group();
   group.position.set(model.x, 0, model.z);
   const add = (k: Kit, parent: Group) => {
@@ -96,16 +103,34 @@ export function buildNear(model: Model): { group: Group; kit: Kit; movers: { piv
   return { group, kit, movers };
 }
 
+/** Frames at the start in which every material is drawn once, out of sight. */
+export const WARM_FRAMES = 12;
+
+/**
+ * One small part with each material of the detailed models. The start of the game compiles it, and the first frames draw
+ * it below the ground. Without it the game stops for a moment when the first landmark comes near.
+ */
+function warmUp(): Group {
+  const { group } = buildNear({ id: 'warm', x: 0, z: 0, size: 0, build: (b) => void b.box(0, 0, 0, 0.1, 0.1, 0.1).line([0, 0, 0], [0, 0.1, 0]).lamp(0, 0, 0, 0.01, 0) });
+  group.position.y = -300;
+  // Below the ground is also out of the picture, and a part that is culled is not drawn.
+  group.traverse((part) => (part.frustumCulled = false));
+  return group;
+}
+
 export class Landmarks implements GameSystem {
   readonly name = 'landmarks';
   private readonly root = new Group();
   private readonly entries: Entry[] = [];
   private readonly waiting: GroupSource[] = [...GROUPS];
   private loading = false;
-  private readonly glow = new TowerGlow(this.root);
+  private readonly warm = warmUp();
+  private frames = 0;
+  private readonly glow = [new TowerGlow(this.root), new SquareGlow(this.root)];
 
   async init(ctx: GameContext): Promise<void> {
     ctx.scene.add(this.root);
+    this.root.add(this.warm);
     const at = ctx.options.at;
     this.sort(at ? at[0] : ctx.player.position.x, at ? at[2] : ctx.player.position.z);
     // The bird starts on a landmark, so the nearest group must be there before the first frame.
@@ -129,7 +154,7 @@ export class Landmarks implements GameSystem {
       kits.push({ kit, id, x: model.x, z: model.z });
       if (canAddSolid(ctx.world)) for (const solid of kit.solids) ctx.world.addSolid(solid);
       this.entries.push({
-        model, id, near: null, shown: false, level: null, movers: [],
+        model, id, kit: null, near: null, shown: false, level: null, movers: [],
         solids: model.floats ? kit.solids.map((solid) => ({ solid, bottom: solid.bottom, top: solid.top })) : [],
       });
       // One model for each step keeps the main thread free while the player flies.
@@ -156,7 +181,10 @@ export class Landmarks implements GameSystem {
     lampView.uScale.value = ctx.renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
     lampView.uHaze.value = 2.2 / Math.max(300, env.visibilityM);
 
-    this.glow.update(ctx);
+    const warm = this.frames < WARM_FRAMES;
+    if (warm) this.frames++;
+    this.warm.visible = warm;
+    for (const glow of this.glow) glow.update(ctx, dt, warm);
     const p = camera.position;
 
     if (!this.loading && this.waiting.length && !ctx.paused) {
@@ -176,10 +204,15 @@ export class Landmarks implements GameSystem {
       const lift = model.floats === 'lake' ? (e.level ?? 1.2) : model.floats ? env.tide : 0;
       if (close && !e.near && !built) {
         built = true;
-        const near = buildNear(model);
-        e.near = near.group;
-        e.movers = near.movers;
-        this.root.add(near.group);
+        // Two steps in two frames: the largest models would make one frame too long.
+        if (!e.kit) e.kit = nearKit(model);
+        else {
+          const near = buildNear(model, e.kit);
+          e.kit = null;
+          e.near = near.group;
+          e.movers = near.movers;
+          this.root.add(near.group);
+        }
       }
       const shown = close && e.near !== null;
       e.shown = shown;
