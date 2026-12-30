@@ -64,6 +64,8 @@ export class SignalSystem {
   private readonly phaseOf = new Map<number, [Controller, number]>();
   /** Called when a control changes. */
   onChange: ((control: number, light: Light, figure: Figure | undefined) => void) | null = null;
+  /** People may cross from now: the signal beeps. */
+  onWalk: ((x: Crossing) => void) | null = null;
 
   constructor(private readonly net: Network) {
     this.light = new Array<Light>(net.roads.controls.edge.length).fill('green');
@@ -167,7 +169,9 @@ export class SignalSystem {
 
   private cross(x: Crossing, light: Light, figure: Figure, always = false): void {
     x.light = light;
+    const starts = figure === 'go' && x.people !== 'go';
     x.people = figure;
+    if (starts) this.onWalk?.(x);
     for (const control of x.controls) this.set(control, light, figure, always);
   }
 

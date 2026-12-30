@@ -136,7 +136,7 @@ export function fish(kind: FishKind): Shape {
 export const THINGS = [
   'chips', 'fish and chips', 'ice cream', 'pasty', 'burger', 'doughnut', 'sandwich', 'kebab',
   'phone', 'cup', 'pint', 'umbrella', 'suitcase', 'pushchair', 'rod', 'table', 'chair', 'deckchair', 'towel', 'wheelchair', 'mobility', 'ball', 'net', 'bags', 'chipOnGround',
-  'dog', 'gullStand', 'gullFly', 'pigeonStand', 'pigeonFly', 'starling', 'cormorant', 'goose', 'swan', 'hawk',
+  'dog', 'gullStand', 'gullFly', 'pigeonStand', 'pigeonFly', 'starling', 'cormorant', 'goose', 'gooseFly', 'swan', 'hawk', 'post',
   'mackerel', 'bass', 'mullet', 'sand eel', 'dropping', 'splashDrop',
 ] as const;
 export type Thing = (typeof THINGS)[number];
@@ -235,11 +235,22 @@ export function thingShape(kind: Thing): Shape {
     case 'pigeonFly': return bird(s, 0x767f8a, 0x8f98a3, 0x3a4048, 0x55524e, 0.32, true, 0);
     case 'starling': return bird(s, 0x1d1b22, 0x25222b, 0x15131a, 0x4a4036, 0.21, true, 0);
     case 'hawk': return bird(s, 0xc7a37c, 0x7a5236, 0x5a3a26, 0x3a3a34, 0.55, true, 0);
+    case 'gooseFly': return bird(s, 0x3c3a38, 0x4a4744, 0x151517, 0x141416, 0.6, true, 0);
+    case 'post': return s.ink(0x4a3f33).bar([0, -5, 0], [0, -0.03, 0], 0.17, 0.15, 8).ink(0x6b5d4a).loft([ring(0, 0.15, 0.15, 8), ring(-0.04, 0.155, 0.155, 8)]).ink(0x2d3a2c).bar([0, -5, 0], [0, -1.6, 0], 0.18, 0.165, 8);
     case 'cormorant':
       s.ink(0x16191a).loft([slice(-0.1, 0.05, 0.06, 0.42), slice(0, 0.095, 0.12, 0.32), slice(0.14, 0.09, 0.12, 0.22), slice(0.3, 0.02, 0.03, 0.08)]);
       s.bar([0, 0.42, -0.08], [0, 0.62, -0.1], 0.05, 0.032, 6).ball(0, 0.66, -0.12, 0.035, 0.035, 0.05, 6, 4).ink(0x6b6146).bar([0, 0.66, -0.16], [0, 0.65, -0.27], 0.012, 0.006, 4).ink(0xe9e4cf).box(0, 0.63, -0.135, 0.05, 0.03, 0.03);
       // It dries its wings.
-      return s.both((t) => void t.ink(0x1d2221).quad([0.06, 0.5, 0.02], [0.06, 0.22, 0.08], [0.48, 0.18, 0.1], [0.58, 0.5, 0.0]).quad([0.06, 0.22, 0.085], [0.06, 0.5, 0.025], [0.58, 0.5, 0.005], [0.48, 0.18, 0.105]));
+      return s.both((t) => {
+        // Arm, hand and the ragged edge of the feathers, seen from the front and from behind.
+        const q = (a: V, b: V, c: V, d: V) => t.quad(a, b, c, d).quad(d, c, b, a);
+        t.ink(0x23292a);
+        q([0.05, 0.44, 0.02], [0.05, 0.2, 0.07], [0.27, 0.2, 0.1], [0.27, 0.55, 0.0]);
+        t.ink(0x161a1b);
+        q([0.27, 0.55, 0.0], [0.27, 0.2, 0.1], [0.42, 0.23, 0.1], [0.45, 0.47, 0.03]);
+        q([0.45, 0.47, 0.03], [0.42, 0.23, 0.1], [0.5, 0.2, 0.11], [0.55, 0.33, 0.07]);
+        q([0.06, 0.2, 0.07], [0.12, 0.14, 0.09], [0.2, 0.15, 0.1], [0.24, 0.2, 0.1]);
+      });
     case 'goose': {
       s.ink(0x3c3a38).loft([slice(-0.22, 0.05, 0.06, 0.36), slice(-0.08, 0.12, 0.12, 0.33), slice(0.12, 0.12, 0.11, 0.33), slice(0.28, 0.05, 0.05, 0.36)]);
       s.ink(0xf0efea).ball(0, 0.31, 0.2, 0.09, 0.07, 0.1, 7, 4).ink(0x141416).bar([0, 0.38, -0.2], [0, 0.6, -0.26], 0.05, 0.03, 6).ball(0, 0.63, -0.285, 0.035, 0.038, 0.05, 6, 4).bar([0, 0.62, -0.32], [0, 0.61, -0.37], 0.014, 0.008, 4);

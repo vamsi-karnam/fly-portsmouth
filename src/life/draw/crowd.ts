@@ -13,7 +13,7 @@ import { BODY_KINDS, bodyShape } from './people-shapes';
 import { Figure } from './pose';
 import { carried, plainGeometry, plainMaterial, THINGS, thingShape, type Thing } from './thing-shapes';
 
-const MOST = 520;
+const MOST = 900;
 const NEAR = 26;
 const point = { x: 0, y: 0, z: 0 };
 

@@ -17,7 +17,7 @@ import { BONE, ROLE } from './shape';
 
 export const TEXELS = 6;
 /** Bits of texel 0, z. */
-export const LAMP = { on: 1, brake: 2, left: 4, right: 8, beacon: 16, parked: 32 } as const;
+export const LAMP = { on: 1, brake: 2, left: 4, right: 8, beacon: 16, parked: 32, sea: 64 } as const;
 /** Joints of a person of standard size, metres. people-shapes.ts builds the bodies around them. */
 export const JOINT = { hip: 0.93, hipX: 0.095, knee: 0.5, shoulder: 1.43, shoulderX: 0.19, elbow: 1.15, neck: 1.5, waist: 1.0 } as const;
 
@@ -129,8 +129,8 @@ void lifeColour( int instance ) {
   else if ( role == ${ROLE.beacon} ) glow = ( bits & ${LAMP.beacon} ) != 0 && fract( uTime * 2.6 + step( 0.0, position.x ) * 0.5 ) < 0.4 ? vec3( 0.3, 0.8, 6.0 ) : vec3( 0.0 );
   else if ( role == ${ROLE.sign} ) glow = ( bits & ${LAMP.parked} ) != 0 ? vec3( 0.0 ) : c * 1.7;
   vPaint = vec4( c, gloss );
-  // Street lamps light things a little from all sides.
-  vGlow = vec4( glow + c * LAMP_LIGHT * ( 1.0 - uDaylight ) * uLamps * 0.3, first.w );
+  // Street lamps light things a little from all sides. Boats have only their own lamps.
+  vGlow = vec4( glow + c * LAMP_LIGHT * ( 1.0 - uDaylight ) * uLamps * ( ( bits & ${LAMP.sea} ) != 0 ? 0.07 : 0.3 ), first.w );
 }
 `;
 

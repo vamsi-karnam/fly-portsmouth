@@ -1,13 +1,14 @@
 /**
  * Viewer for the models of the city life, without the city.
  *
- * ?set=cars|big|two|people|poses|things|birds|boats &t=day|dusk|night &detail=0|1|2
+ * ?set=cars|big|two|people|poses|things|birds|boats &t=day|dusk|night &detail=0|1|2   boats: &only=trawler,yacht
  * &view=az,el,dist,height,x,z   az = compass bearing of the camera seen from the point it looks at.
  */
 import {
   ACESFilmicToneMapping, Color, DirectionalLight, Fog, HemisphereLight, Mesh, MeshLambertMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Scene, Vector3, WebGLRenderer,
 } from 'three';
 import { Batch } from '../src/life/draw/batch';
+import { boatShape } from '../src/life/draw/boat-shapes';
 import { Crowd } from '../src/life/draw/crowd';
 import { CLOTHES } from '../src/life/draw/fleet';
 import { BODY_KINDS } from '../src/life/draw/people-shapes';
@@ -17,6 +18,7 @@ import type { Arms, Stance } from '../src/life/sim/person';
 import { LAMP } from '../src/life/draw/material';
 import type { Shape } from '../src/life/draw/shape';
 import { vehicleModel, type Detail, type ModelKind } from '../src/life/draw/vehicle-shapes';
+import { BOATS, type BoatModel } from '../src/life/sim/boats';
 import { KINDS, PAINTS } from '../src/life/sim/kinds';
 import { shared } from '../src/world/atmosphere';
 import { noiseTexture } from '../src/world/render/noise';
@@ -139,6 +141,29 @@ if (set === 'people' || set === 'poses' || set === 'things' || set === 'birds') 
       if (k.endsWith('Fly') || k === 'starling' || k === 'hawk') b.put(id, 3, 0.25, 0.3, 0, 0);
     });
   }
+}
+if (set === 'boats') {
+  const only = q.get('only')?.split(',') as BoatModel[] | undefined;
+  const models = only ?? (Object.keys(BOATS) as BoatModel[]);
+  const b = new Batch('boats', 32, models.map((m) => count(boatShape(m, detail > 0))));
+  batches.push(b);
+  let x = -models.reduce((sum, m) => sum + BOATS[m].width * 1.25 + 1, 0) / 2;
+  const hulls: Partial<Record<BoatModel, [number, number]>> = {
+    harbourferry: [0x1f6b4c, 0xf1f2ee], carferry: [0xf1f2ee, 0x27466f], fastcat: [0xf1f2ee, 0x1e3557], hovercraft: [0xf1f2ee, 0x23509c], ship: [0x1e3557, 0xf1f2ee],
+    trawler: [0x2b5f9e, 0xe8862a], patrol: [0x2a3440, 0xf1f2ee], launch: [0xf1f2ee, 0x2c6d8a], moored: [0x7a2230, 0x2f4d77], yacht: [0xf1f2ee, 0xc8442e],
+  };
+  models.forEach((m, i) => {
+    const wide = BOATS[m].width * 1.25 + 1, id = b.add(i);
+    b.place(id, x + wide / 2, 0, 0, 0);
+    x += wide;
+    b.put(id, 0, 0, m === 'yacht' ? 0.4 : 0.6, (T.lamps ? LAMP.on : 0) | LAMP.beacon, i * 0.17);
+    b.put(id, 3, 0.4, 0, 0, 0);
+    b.colour(id, 1, hulls[m]![0], 1);
+    b.colour(id, 2, hulls[m]![1], 0);
+  });
+  ground.material.color.set(0x35545c);
+  Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, far: 400 });
+  sun.position.multiplyScalar(3);
 }
 for (const b of batches) {
   b.flush();

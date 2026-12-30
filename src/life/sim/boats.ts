@@ -8,7 +8,7 @@
 import { Rng } from '../../core/rng';
 
 export type BoatKind = 'ferry' | 'bigferry' | 'hovercraft' | 'fishing' | 'patrol' | 'yacht' | 'ship';
-export type BoatModel = 'harbourferry' | 'carferry' | 'fastcat' | 'hovercraft' | 'ship' | 'trawler' | 'patrol' | 'yacht' | 'launch' | 'moored' | 'dinghy';
+export type BoatModel = 'harbourferry' | 'carferry' | 'fastcat' | 'hovercraft' | 'ship' | 'trawler' | 'patrol' | 'yacht' | 'launch' | 'moored';
 
 export interface BoatInfo {
   kind: BoatKind;
@@ -35,7 +35,22 @@ export const BOATS: Record<BoatModel, BoatInfo> = {
   yacht: { kind: 'yacht', length: 11, width: 3.5, speed: 2.9, pull: 0.12, deck: [1.62, 0.8, 1.7, 0.2], lively: 0.9, reach: 2600 },
   launch: { kind: 'ferry', length: 9, width: 3.1, speed: 3.6, pull: 0.3, deck: [2.62, 1.15, 2, 0.7], lively: 1, reach: 1500 },
   moored: { kind: 'yacht', length: 9.4, width: 3.1, speed: 0, pull: 1, deck: [1.42, 0.7, 1.4, 0.2], lively: 0.9, reach: 1300 },
-  dinghy: { kind: 'yacht', length: 3.6, width: 1.5, speed: 0, pull: 1, deck: [0.4, 0.45, 0.6, 0.2], lively: 1.2, reach: 500 },
+};
+
+/** Solid part of a boat: half width, from and to behind the middle, bottom and top above the water line. */
+export type Block = readonly [half: number, from: number, to: number, bottom: number, top: number];
+/** The first block is the hull. Its bow narrows over the first part of its length; the car ferry has two bows. */
+export const BLOCKS: Record<BoatModel, readonly Block[]> = {
+  harbourferry: [[4.7, -16, 16, -2, 2], [4.15, -10, 12.4, 2, 4.5], [2.35, -9.3, -5.8, 4.5, 6.5], [3.8, -7, 12, 6.28, 6.55]],
+  carferry: [[8.5, -38.5, 38.5, -2, 4.2], [8.2, -29.2, 29.2, 4.2, 8.1], [7.6, -27.4, 27.4, 8.1, 11], [6.75, -24.1, 24.1, 11, 15.6], [7.9, -17.7, -12.3, 15.6, 18.4], [7.9, 12.3, 17.7, 15.6, 18.4], [5.6, -2.5, 2.5, 15.6, 20]],
+  fastcat: [[5.75, -20, 20, -2, 2.5], [5.4, -14.6, 17.4, 2.5, 5.45], [4.5, -9, 13, 5.45, 7.3]],
+  hovercraft: [[6.1, -11.9, 11.9, -2, 2.7], [4.4, -8.2, 6.8, 2.7, 5.02], [1.85, -6.2, -2.6, 5.02, 6.8], [4.65, 7, 9.7, 2.7, 7.4]],
+  ship: [[11.5, -73, 73, -2, 11], [10.7, -47, 64, 11, 13.9], [10.5, -46, 62, 13.9, 16.8], [10, -43, 56, 16.8, 19.7], [9.3, -38, 42, 19.7, 23.2], [12.7, -36.2, -29.8, 22.6, 25.4], [4.2, 22, 34, 23.2, 33.6]],
+  trawler: [[2, -5.7, 5.7, -1, 1.25], [1.05, -3.1, -0.7, 1.25, 3.35]],
+  patrol: [[2.2, -7.7, 7.7, -1, 1.6], [1.5, -3.3, 1.9, 1.6, 3.7]],
+  yacht: [[1.75, -5.5, 5.5, -1, 1.05], [1.05, -2.7, 1.3, 1.05, 1.62]],
+  launch: [[1.5, -4.5, 4.5, -1, 0.95], [1.3, -1.5, 2.9, 2.5, 2.62]],
+  moored: [[1.5, -4.7, 4.7, -1, 0.9], [0.9, -2.3, 1.1, 0.9, 1.4]],
 };
 
 /** One part of a line: from stop to stop, ahead or astern. */
@@ -308,7 +323,8 @@ export class Boats {
   /** "sea" says if a place is always covered with water. */
   constructor(sea: (x: number, z: number) => boolean, seed: number, seconds: number) {
     const rng = new Rng(seed * 977 + 41);
-    let id = 1;
+    // Far from the numbers of the vehicles: the sound keeps both in one list.
+    let id = 900001;
     for (const s of SERVICES) {
       const line = new Line(s.legs, BOATS[s.model]);
       for (let i = 0; i < s.boats; i++) {

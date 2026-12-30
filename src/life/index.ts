@@ -14,15 +14,18 @@
  *   life.bustle     0 to 1, from the people and the vehicles near the gull.
  */
 import { Frustum, Group, Matrix4, Vector3 } from 'three';
-import type { GameContext, GameSystem, LifeApi, SnatchTarget, SoundSource, SurfaceHit } from '../core/contracts';
+import type { EnvironmentState, GameContext, GameSystem, LifeApi, SnatchTarget, SoundId, SoundSource, SurfaceHit } from '../core/contracts';
 import type { World } from '../world';
 import { roadTopology } from '../world/build/markings';
+import { Flotilla, type BoatView } from './draw/boats';
 import { Crowd } from './draw/crowd';
 import { splatDecals } from './draw/decals';
 import { Fleet, type View } from './draw/fleet';
+import { Nature } from './draw/nature';
+import { Boats } from './sim/boats';
 import type { Conditions } from './sim/demand';
 import { CityFooting } from './sim/footing';
-import { Network } from './sim/network';
+import { Network, type Crossing } from './sim/network';
 import { Parking } from './sim/parking';
 import { People } from './sim/people';
 import { Spots } from './sim/spots';
@@ -32,15 +35,21 @@ import { Street } from './street';
 
 /** Seconds of one step of the simulation. */
 const STEP = 1 / 30;
-/** Milliseconds of each frame for work at the start. */
-const SLICE = 5;
+/** Milliseconds of each frame for work at the start. A slow computer has longer frames, so it gets longer slices. */
+const SLICE = 5, LONGEST_SLICE = 25;
 const NO_SOURCES: readonly SoundSource[] = [];
 
 export class Life implements GameSystem, LifeApi {
   readonly name = 'life';
   readonly group = new Group();
   readonly stats = { people: 0, vehicles: 0, boats: 0 };
-  readonly surfaces = { surfaceAt: (x: number, z: number, maxY: number) => this.surfaceAt(x, z, maxY) };
+  readonly surfaces = {
+    surfaceAt: (x: number, z: number, maxY: number) => this.surfaceAt(x, z, maxY),
+    collide: (at: Vector3, radius: number, normal: Vector3): boolean => {
+      const a = this.flotilla?.collide(at, radius, normal) ?? false;
+      return (this.fleet?.collide(at, radius, normal) ?? false) || a;
+    },
+  };
   bustle = 0;
   get wanted(): number {
     return this.street?.level ?? 0;
@@ -53,12 +62,18 @@ export class Life implements GameSystem, LifeApi {
   people: People | null = null;
   crowd: Crowd | null = null;
   street: Street | null = null;
+  boatsNow: Boats | null = null;
+  flotilla: Flotilla | null = null;
+  nature: Nature | null = null;
   private footing: CityFooting | null = null;
   private work: Generator<void> | null = null;
   private started = false;
+  private last = 0;
   /** The shaders are ready, so the first picture does not stop the game. */
   private drawable = false;
   private filled = false;
+  private game: GameContext | null = null;
+  private beep: Crossing | null = null;
   private rest = 0;
   private readonly centre = new Vector3(Infinity, 0, 0);
   private radius = 0;
@@ -91,6 +106,7 @@ export class Life implements GameSystem, LifeApi {
 
   init(ctx: GameContext): void {
     ctx.scene.add(this.group);
+    this.game = ctx;
     if (ctx.options.empty) return;
     this.ground = (x, z) => ctx.world.groundHeight(x, z);
     this.work = this.prepare(ctx);
@@ -126,7 +142,17 @@ export class Life implements GameSystem, LifeApi {
     yield* spots.prepare(ground);
     const people = new People(ways, spots, traffic, footing, ctx.options.seed);
     traffic.walkers = people.onRoad;
-    traffic.onBus = (v, place, open) => open && people.bus(v, place);
+    traffic.onBus = (v, place, open) => {
+      if (!open) return;
+      people.bus(v, place);
+      this.sound('bus-doors', v.pose.x, v.pose.y + 1.2, v.pose.z, 70);
+    };
+    // All crossings of a junction change together: only the nearest one beeps.
+    traffic.signals.onWalk = (x) => {
+      const { x: px, z: pz } = ctx.player.position;
+      const b = this.beep;
+      if (!b || Math.hypot(x.x - px, x.z - pz) < Math.hypot(b.x - px, b.z - pz)) this.beep = x;
+    };
     this.people = people;
     yield;
     const crowd = new Crowd();
@@ -140,8 +166,18 @@ export class Life implements GameSystem, LifeApi {
       const at = new Vector3(v.pose.x, v.pose.y + 1, v.pose.z);
       ctx.events.emit('life:horn', { at, kind: v.info.carrier ?? 'car' });
     };
+    yield;
+    const boats = new Boats((x, z) => world.groundHeight(x, z) < -2.6 && world.isWater(x, z), ctx.options.seed, ctx.env.hours * 3600);
+    yield;
+    const flotilla = new Flotilla(boats, world, ctx.quality.level === 'low' ? 5 : 10);
+    flotilla.onHorn = (v) => this.departs(v);
+    this.boatsNow = boats;
+    this.flotilla = flotilla;
+    yield;
+    const nature = new Nature(ctx, world, people, crowd, boats, (x, z) => footing.free(x, z));
+    this.nature = nature;
     const splats = splatDecals(40);
-    this.group.add(fleet.group, crowd.batch.mesh, splats.mesh);
+    this.group.add(fleet.group, crowd.batch.mesh, flotilla.group, nature.group, splats.mesh);
     this.street = new Street(ctx, people, crowd, fleet, splats);
     this.traffic = traffic;
     yield;
@@ -152,7 +188,9 @@ export class Life implements GameSystem, LifeApi {
 
   update(dt: number, ctx: GameContext): void {
     if (this.work) {
-      const until = performance.now() + SLICE;
+      const now = performance.now();
+      const until = now + Math.min(LONGEST_SLICE, Math.max(SLICE, (now - this.last) * 0.25));
+      this.last = now;
       while (performance.now() < until) {
         if (!this.work.next().done) {
           if (!(ctx.world as World).ready) break;
@@ -163,8 +201,8 @@ export class Life implements GameSystem, LifeApi {
       }
       return;
     }
-    const { traffic, fleet, parking, people, crowd, street } = this;
-    if (!traffic || !fleet || !parking || !people || !crowd || !street) return;
+    const { traffic, fleet, parking, people, crowd, street, flotilla, boatsNow, nature } = this;
+    if (!traffic || !fleet || !parking || !people || !crowd || !street || !flotilla || !boatsNow || !nature) return;
     this.look(ctx);
     const c = this.weather(ctx);
     const { quality, env, player } = ctx;
@@ -174,6 +212,7 @@ export class Life implements GameSystem, LifeApi {
     if (Math.hypot(this.viewer.x - this.centre.x, this.viewer.z - this.centre.z) > 260) {
       traffic.clear();
       people.clear();
+      nature.clear();
       this.filled = false;
     }
     this.centre.set(this.viewer.x, 0, this.viewer.z);
@@ -198,6 +237,8 @@ export class Life implements GameSystem, LifeApi {
       people.chat(STEP);
     }
     traffic.prebuild(this.viewer.x, this.viewer.z);
+    if (this.beep) this.sound('crossing-beep', this.beep.x, this.ground(this.beep.x, this.beep.z) + 1.2, this.beep.z, 60);
+    this.beep = null;
 
     const lit = env.lamps > 0.25 || env.rain > 0.3 || env.visibilityM < 1500;
     const beam = Math.max(env.lamps, lit ? 0.35 : 0) * (1 - 0.75 * env.daylight);
@@ -206,14 +247,18 @@ export class Life implements GameSystem, LifeApi {
     fleet.park(parking, player.position.x, player.position.z, quality.level === 'low' ? 200 : quality.level === 'medium' ? 280 : 400, 0.74 + 0.2 * night, 0.2 + 0.5 * env.daylight);
     const k = Math.min(1, this.rest / STEP);
     fleet.update(traffic.vehicles, k, dt, ctx.camera, lit, beam, near);
+    boatsNow.update(dt, env.hours, Math.atan2(-env.wind.x, env.wind.z), this.sailing(env));
+    flotilla.update(dt, ctx.camera, env, lit, fleet.glow, quality.level === 'low' ? 0.5 : quality.level === 'medium' ? 0.8 : 1);
     crowd.begin(dt);
     crowd.people(people, k, dt, ctx.camera, fleet.shadows);
     street.after(dt);
+    nature.update(dt, quality.level === 'low' ? 0.4 : quality.level === 'medium' ? 0.7 : 1);
     crowd.end();
     fleet.finish();
 
     this.stats.vehicles = traffic.vehicles.length;
     this.stats.people = people.people.length;
+    this.stats.boats = boatsNow.moving.length;
     if (!this.started && this.drawable) {
       this.started = true;
       this.group.visible = true;
@@ -223,6 +268,28 @@ export class Life implements GameSystem, LifeApi {
     let voices = 0;
     for (const p of people.people) voices += Math.max(0, 1 - Math.hypot(p.x - player.position.x, p.z - player.position.z) / 45);
     this.bustle += (Math.min(1, close / 9 + voices / 12) - this.bustle) * Math.min(1, dt * 0.8);
+  }
+
+  /** A sound of the street, only when the gull can hear it. */
+  private sound(id: SoundId, x: number, y: number, z: number, reach: number): void {
+    const { player, audio } = this.game!;
+    if (this.started && Math.hypot(player.position.x - x, player.position.y - y, player.position.z - z) < reach) audio.play(id, new Vector3(x, y, z));
+  }
+
+  /** How many of the yachts go out, 0 to 1: nobody sails at night, in heavy rain, in fog or in a gale. */
+  private sailing(env: EnvironmentState): number {
+    const wind = Math.hypot(env.wind.x, env.wind.z);
+    if (env.daylight < 0.45 || env.visibilityM < 1500 || env.rain > 2 || wind > 15) return 0;
+    return (env.temperatureC > 12 ? 1 : 0.5) * (env.weekday === 0 || env.weekday === 6 ? 1 : 0.7) * (env.rain > 0.3 ? 0.5 : 1);
+  }
+
+  /** The horn of a ferry or a ship that leaves. It is heard far away. */
+  private departs(v: BoatView): void {
+    const { player, audio, events } = this.game!;
+    if (!this.started || Math.hypot(player.position.x - v.x, player.position.z - v.z) > 900) return;
+    const at = new Vector3(v.x, v.y + 12, v.z);
+    if (v.boat.kind === 'ship') audio.play('horn-ship', at);
+    else if (v.boat.kind !== 'hovercraft') events.emit('life:horn', { at, kind: 'ferry' });
   }
 
   /** Where life happens: around the bird, and further ahead when it flies high. */
@@ -257,20 +324,35 @@ export class Life implements GameSystem, LifeApi {
     return this.traffic?.vehicles ?? NO_SOURCES;
   }
 
+  /** Moving boats, with their wash and engines. */
+  get boats(): readonly SoundSource[] {
+    return this.boatsNow?.moving ?? NO_SOURCES;
+  }
+
   targets(x: number, z: number, radius: number): readonly SnatchTarget[] {
     const { found } = this;
     found.length = 0;
-    if (!this.crowd) return found;
+    if (!this.crowd || !this.nature) return found;
     for (const t of this.crowd.targets) if ((t.x - x) ** 2 + (t.z - z) ** 2 < radius * radius) found.push(t);
+    for (const t of this.nature.targets) if ((t.x - x) ** 2 + (t.z - z) ** 2 < radius * radius) found.push(t);
     return found;
   }
 
   private surfaceAt(x: number, z: number, maxY: number): SurfaceHit | null {
-    const view: View | null = this.fleet?.roofAt(x, z, maxY) ?? null;
-    if (!view) return null;
-    this.hit.y = this.fleet!.roofY;
-    this.hit.kind = 'vehicle';
-    this.hit.carrier = view;
-    return this.hit;
+    const { fleet, flotilla, hit } = this;
+    if (!fleet || !flotilla) return null;
+    const view: View | null = fleet.roofAt(x, z, maxY);
+    if (view) {
+      hit.y = fleet.roofY;
+      hit.kind = 'vehicle';
+      hit.carrier = view;
+      return hit;
+    }
+    const boat = flotilla.deckAt(x, z, maxY);
+    if (!boat) return null;
+    hit.y = flotilla.deckY;
+    hit.kind = 'boat';
+    hit.carrier = boat;
+    return hit;
   }
 }

@@ -10,6 +10,7 @@ import { Batch } from './batch';
 import { beamDecals, shadowDecals, type Decals } from './decals';
 import { LampGlow } from './glow';
 import { LAMP } from './material';
+import { apply, box, pushOut } from './solid';
 import { lampPlaces, parkedScooter, vehicleModel, type Detail, type ModelKind } from './vehicle-shapes';
 
 const MOST_PARKED = 620;
@@ -68,7 +69,8 @@ export class View implements Drawn, Carrier {
 }
 const answer = { yaw: 0, speed: 0 };
 
-function roofPoint(v: Drawn, up: number, back: number, out: Vector3): void {
+/** World position of a point on the middle line of a body: "up" above and "back" behind its origin. */
+export function roofPoint(v: Drawn, up: number, back: number, out: Vector3): void {
   // Local (0, up, back) turned by lean, pitch and yaw.
   const x = Math.sin(v.roll) * up, y = Math.cos(v.roll) * up;
   const cp = Math.cos(v.pitch), sp = Math.sin(v.pitch);
@@ -115,7 +117,7 @@ export class Fleet {
     this.stillOf.set('escooter', PARKED.length * 3);
     this.shadows = shadowDecals(700);
     this.beams = beamDecals(most + 4);
-    this.glow = new LampGlow(most * 6 + 40);
+    this.glow = new LampGlow(most * 6 + 160);
     this.group.add(this.solid.mesh, this.still.mesh, this.glass.mesh, this.shadows.mesh, this.beams.mesh, this.glow.points);
   }
 
@@ -209,12 +211,12 @@ export class Fleet {
     glass.flush();
     this.still.flush();
     beams.end();
-    glow.end();
   }
 
-  /** The caller adds the shadows of people between update() and this. */
+  /** The caller adds the shadows of people and the lamps of boats between update() and this. */
   finish(): void {
     this.shadows.end();
+    this.glow.end();
   }
 
   private window(view: View, kind: VehicleKind, seed: number, shown: number): void {
@@ -369,6 +371,23 @@ export class Fleet {
     return best;
   }
   roofY = 0;
+
+  /** Walls of buses, lorries and vans. A car is so low that the bird always passes above it. */
+  collide(at: Vector3, radius: number, normal: Vector3): boolean {
+    let contact = false;
+    for (const v of this.views.values()) {
+      const { height, width, length } = KINDS[v.model];
+      if (height < 2 || width < 1 || v.vehicle!.shown < 0.4) continue;
+      const dx = at.x - v.x, dz = at.z - v.z, reach = length / 2 + 1 + radius;
+      if (dx * dx + dz * dz > reach * reach) continue;
+      const s = Math.sin(v.yaw), c = Math.cos(v.yaw);
+      box.side = dx * c + dz * s;
+      box.along = -dx * s + dz * c;
+      box.up = at.y - v.y + Math.sin(v.pitch) * box.along;
+      if (pushOut(box, radius, width / 2, -length / 2, length / 2, -0.5, height)) contact = apply(at, normal, box, s, c);
+    }
+    return contact;
+  }
 }
 
 const level = (now: Detail, far: number, near: number): Detail => {

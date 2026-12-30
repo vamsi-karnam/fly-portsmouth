@@ -5,13 +5,15 @@
  */
 import { Vector3 } from 'three';
 import { PLACE } from '../core/city';
-import type { GameContext, LineGroup } from '../core/contracts';
+import type { Carrier, GameContext, LineGroup } from '../core/contracts';
 import { hash2 } from '../core/rng';
+import type { BoatView } from './draw/boats';
 import type { Crowd, FoodTarget } from './draw/crowd';
 import type { Decals } from './draw/decals';
 import type { Fleet, View } from './draw/fleet';
 import type { People } from './sim/people';
 import { isChild, VOICE, type Person } from './sim/person';
+import type { Vehicle } from './sim/traffic';
 
 /** Heat at which each level of "Most Wanted Gull" starts. */
 const LEVELS = [7, 20, 38, 58, 80] as const;
@@ -73,6 +75,7 @@ export class Street {
       events.on('player:dropping', ({ from, velocity }) => {
         if (this.drops.length < 12) this.drops.push({ x: from.x, y: from.y, z: from.z, vx: velocity.x, vy: velocity.y, vz: velocity.z });
       }),
+      events.on('player:dodge', ({ source }) => this.fright(source as Vehicle)),
     );
   }
 
@@ -303,6 +306,7 @@ export class Street {
     const carrier = player.mode === 'riding' ? (player.carrier as View | null) : null;
     const r = this.ride;
     if (r && r.view !== carrier) this.endRide();
+    this.cruising(dt);
     if (!carrier || !('vehicle' in carrier) || !carrier.vehicle) return;
     const v = carrier.vehicle;
     if (!this.ride) {
@@ -342,6 +346,44 @@ export class Street {
       this.endRide();
     }
   }
+
+  /** Nobody on a boat minds a gull. The trip counts when it ends. */
+  private cruising(dt: number): void {
+    const { player, events } = this.ctx;
+    const boat = player.mode === 'riding' && player.carrier && (player.carrier.kind === 'boat' || player.carrier.kind === 'ferry') ? player.carrier : null;
+    const c = this.cruise;
+    if (c && c.carrier !== boat) {
+      if (c.seconds > 3) events.emit('life:ride', { carrier: c.carrier, seconds: c.seconds });
+      this.cruise = null;
+    }
+    if (!boat) return;
+    if (!this.cruise) this.cruise = { carrier: boat, seconds: 0 };
+    // A moored boat goes nowhere.
+    if ((boat as BoatView).speed > 0.3) this.cruise.seconds += dt;
+  }
+  private cruise: { carrier: Carrier; seconds: number } | null = null;
+
+  /** The gull jumped away in front of a vehicle: the driver stands on the brake for a moment and then says something. */
+  private fright(source: Vehicle): void {
+    // A boat is not in this list: it does nothing.
+    const view = this.fleet.views.get(source), v = view?.vehicle;
+    if (!v || v.held) return;
+    if (this.braking) this.braking.v.force = 0;
+    this.braking = { v, view, left: 0.8 };
+    // A cyclist with a bell needs no words every time.
+    if (this.people.random() < (v.info.slim ? 0.35 : 0.7)) this.shout(view);
+  }
+
+  private brake(dt: number): void {
+    const b = this.braking;
+    if (!b) return;
+    b.left -= dt;
+    const over = b.left <= 0 || b.view.gone;
+    if (over) this.braking = null;
+    // A ride on this roof has its own use of the pedals.
+    if (!b.v.held) b.v.force = over ? 0 : -6;
+  }
+  private braking: { v: Vehicle; view: View; left: number } | null = null;
 
   private endRide(): void {
     const r = this.ride;
@@ -531,6 +573,7 @@ export class Street {
     g.sits = player.mode === 'perched';
     if (dt <= 0) return;
     this.riding(dt);
+    this.brake(dt);
     this.shooing(dt);
     this.notoriety(dt);
     this.talk(dt);
