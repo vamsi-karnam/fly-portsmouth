@@ -9,8 +9,9 @@ and find the places that make the city worth a visit.
 
 It runs in the browser on phones, tablets and computers. There is nothing to install and no account.
 
-> **Status:** in development. The city, the gull and the landmarks can be flown today. Traffic, people, voices and the
-> last screens are being added.
+![The gull at HMS Warrior, with the postcard that it has just collected](docs/pictures/postcard.jpg)
+
+> **Status:** playable from start to finish. It is still being tested on phones and tuned for speed.
 
 This is a fun, non-commercial project, built over the Christmas break of 2026 out of affection for the city. It is not an
 official product of any organisation or place in it.
@@ -63,10 +64,15 @@ you will find out about. Start opens the menu and Select opens the map.
 
 ### Things to do
 
-- Perch on a roof, a lamp post or a moving vehicle, and see how long people put up with you.
+- Perch on a roof, a lamp post or a moving vehicle, and see how long people put up with you. Stand in the road and the gull
+  jumps out of the way of the traffic by itself.
 - Collect a postcard from each landmark. Each one has a true story and a link for a real visit.
-- Watch the sun go down over the harbour, then see the Spinnaker Tower turn purple.
+- Fly the challenges: between the legs of the tower, around the warships, from pier to pier, low over the Solent, and more.
+- Watch the sun go down over the harbour, then see the Spinnaker Tower turn purple and the Guildhall change its colours.
+- Take a picture with the photo mode, with a postcard frame if you like, and send it to a friend.
 - Move the clock and fly at sunrise, or come back in a storm.
+
+![A ride on the roof of a car](docs/pictures/ride.jpg)
 
 ## How real is it?
 
