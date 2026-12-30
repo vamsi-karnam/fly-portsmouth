@@ -30,7 +30,7 @@ export interface Chunk {
   cx: number;
   cz: number;
   distance: number;
-  /** Shapes of this chunk in the far mesh: 0 all, 1 coarse, 2 plain blocks. */
+  /** Shapes of this chunk in the far mesh: 0 all, 1 coarse, 2 plain blocks, 3 the larger half of the blocks. */
   far: number;
   layers: Record<LayerName, Layer>;
   /** Ground classes on a 2 m raster, when the ground is loaded. */
@@ -68,17 +68,21 @@ interface Step {
 
 /** Distance limits in metres for level 1, 2, 3 of each layer. */
 function limits(q: Quality): Record<LayerName, readonly number[]> {
-  if (q.level === 'low') return { ground: [750, 130, 0], buildings: [q.detailDistance * 0.75, 110], detail: [240] };
-  if (q.level === 'medium') return { ground: [1250, 480, 130], buildings: [q.detailDistance * 0.75, 200], detail: [400] };
+  if (q.level === 'low') return { ground: [750, 130, 0], buildings: [q.detailDistance * 0.6, 90], detail: [160] };
+  if (q.level === 'medium') return { ground: [1250, 480, 130], buildings: [q.detailDistance * 0.5, 150], detail: [280] };
   return { ground: [1700, 650, 180], buildings: [q.detailDistance * 0.75, 270], detail: [520] };
 }
 const BIAS: Record<LayerName, number> = { ground: 0, buildings: 30, detail: 110 };
 /** Beyond this distance the far city uses its coarse shapes, metres. */
-const COARSE = { low: 450, medium: 1100, high: 1300 } as const;
+const COARSE = { low: 320, medium: 600, high: 1300 } as const;
 /** Beyond this distance the houses of the far city are plain blocks, metres. */
-const HORIZON = { low: 1050, medium: 2300, high: 2700 } as const;
+const HORIZON = { low: 800, medium: 1300, high: 2700 } as const;
+/** Beyond this distance only the larger half of these blocks is drawn, metres. The others are lower than two pixels there. */
+const SPARSE = { low: 2000, medium: 2800, high: 6500 } as const;
 /** The smallest shapes on the buildings are drawn up to this distance, metres. */
 const FINE = 110;
+/** Lamp posts, benches and bins throw shadows up to this distance, metres. Further away the shadows are too thin to see. */
+const THIN_SHADOW = { low: 0, medium: 40, high: 90 } as const;
 /** Bytes that may go to the graphics card in one frame. */
 const FRAME_BYTES = 2.6e6;
 /** Bytes of index lists that may be written in one frame. */
@@ -222,7 +226,7 @@ export class Streamer {
     for (const c of this.chunks) {
       c.distance = boxDistance(c.cx * CHUNK_SIZE, c.cz * CHUNK_SIZE, CHUNK_SIZE);
       const region = this.regionOf(c);
-      const shapes = c.distance > HORIZON[quality.level] * (c.far > 1 ? 0.95 : 1.03) ? 2 : c.distance > COARSE[quality.level] * (c.far > 0 ? 0.94 : 1.04) ? 1 : 0;
+      const shapes = c.distance > SPARSE[quality.level] * (c.far > 2 ? 0.97 : 1.02) ? 3 : c.distance > HORIZON[quality.level] * (c.far > 1 ? 0.95 : 1.03) ? 2 : c.distance > COARSE[quality.level] * (c.far > 0 ? 0.94 : 1.04) ? 1 : 0;
       if (shapes !== c.far) {
         c.far = shapes;
         this.mark(c, 'buildings');
@@ -246,6 +250,7 @@ export class Streamer {
         else if (want !== layer.have) this.ask(c, name, want);
       }
       for (const o of c.layers.buildings.objects) o.renderOrder = 1 + Math.min(60, Math.floor(c.distance / 100));
+      for (const o of c.layers.detail.objects) if (o.name.startsWith('props')) o.castShadow = c.distance < THIN_SHADOW[quality.level];
       for (const o of c.layers.ground.objects) o.renderOrder = 1.5 + Math.min(60, Math.floor(c.distance / 100));
     }
   }
@@ -364,8 +369,10 @@ export class Streamer {
     for (let k = 0; k < far.blocks.length; k += BLOCK) {
       const chunk = this.byKey.get(key(far.blocks[k]!, far.blocks[k + 1]!));
       if (chunk && chunk.layers[far.layer].have > 0) continue;
-      const level = 2 + (chunk?.far ?? 2) * 2;
-      const first = far.blocks[k + level]!, count = far.blocks[k + level + 1]!;
+      const shapes = chunk?.far ?? 2;
+      const level = 2 + Math.min(2, shapes) * 2;
+      const first = far.blocks[k + level]!, all = far.blocks[k + level + 1]!;
+      const count = shapes === 3 && far.layer === 'buildings' ? Math.ceil(all / 6) * 3 : all;
       out.set(far.full.subarray(first, first + count), used);
       used += count;
     }

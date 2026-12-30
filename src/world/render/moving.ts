@@ -123,17 +123,18 @@ export class Buoys {
   update(tide: number, eye: Vector3): void {
     const t = waterTime();
     for (const { mesh, at } of this.meshes) {
-      let near = false;
+      let shown = 0;
       for (let i = 0; i < at.length; i++) {
         const [x, z] = at[i]!;
-        const far = Math.hypot(x - eye.x, z - eye.z);
-        if (far < 2500) near = true;
+        // Further away a buoy is smaller than a pixel.
+        if (Math.hypot(x - eye.x, z - eye.z) > 1500) continue;
         const y = waveHeight(x, z, t);
         this.slope.set(waveHeight(x - 1, z, t) - waveHeight(x + 1, z, t), 1.6, waveHeight(x, z - 1, t) - waveHeight(x, z + 1, t)).normalize();
         this.turn.setFromUnitVectors(this.up, this.slope);
-        mesh.setMatrixAt(i, this.matrix.compose(this.position.set(x, tide + y - 0.1, z), this.turn, this.size));
+        mesh.setMatrixAt(shown++, this.matrix.compose(this.position.set(x, tide + y - 0.1, z), this.turn, this.size));
       }
-      mesh.visible = near;
+      mesh.count = shown;
+      mesh.visible = shown > 0;
       mesh.instanceMatrix.needsUpdate = true;
     }
   }

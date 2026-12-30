@@ -110,9 +110,10 @@ export function stampSegment(field: Float32Array, g: Grid, ax: number, az: numbe
 
 /**
  * Same as stampSegment, but signed by the side of the line: positive on the left of a to b when seen from above.
- * Each cell keeps the value of the nearest segment.
+ * Each cell keeps the value of the nearest segment. "facing" belongs to the field and has the same size: it holds how far
+ * each cell is from the endless line through its segment, which settles the side beyond a corner.
  */
-export function stampSigned(field: Float32Array, g: Grid, ax: number, az: number, bx: number, bz: number, reach: number): void {
+export function stampSigned(field: Float32Array, facing: Float32Array, g: Grid, ax: number, az: number, bx: number, bz: number, reach: number): void {
   const xa = Math.max(0, Math.floor((Math.min(ax, bx) - reach - g.x0) / g.mpp));
   const xb = Math.min(g.w - 1, Math.floor((Math.max(ax, bx) + reach - g.x0) / g.mpp));
   const ya = Math.max(0, Math.floor((Math.min(az, bz) - reach - g.z0) / g.mpp));
@@ -121,21 +122,24 @@ export function stampSigned(field: Float32Array, g: Grid, ax: number, az: number
   const ex = bx - ax;
   const ez = bz - az;
   const length2 = ex * ex + ez * ez || 1;
+  const inverse = 1 / Math.sqrt(length2);
   for (let y = ya; y <= yb; y++) {
     const pz = g.z0 + (y + 0.5) * g.mpp - az;
     const k = y * g.w;
     for (let x = xa; x <= xb; x++) {
       const px = g.x0 + (x + 0.5) * g.mpp - ax;
       let t = (px * ex + pz * ez) / length2;
-      const beyond = t < 0 || t > 1;
       t = t < 0 ? 0 : t > 1 ? 1 : t;
       const d = Math.hypot(px - ex * t, pz - ez * t);
       const old = Math.abs(field[k + x]!);
-      // At a shared corner two segments are equally near. The one that the point lies beside has the correct side.
-      if (d > reach || d > old + 1e-4 || (beyond && d > old - 1e-3)) continue;
+      if (d > reach || d > old + 1e-3) continue;
       // z points south, so the left side seen from above has a negative cross product here.
-      const side = ex * pz - ez * px < 0 ? 1 : -1;
-      field[k + x] = side * Math.max(d, 1e-3);
+      const cross = (ex * pz - ez * px) * inverse;
+      const face = Math.abs(cross);
+      // Beyond a shared corner two segments are equally near. The one that faces the point more squarely knows its side.
+      if (d > old - 1e-3 && face <= facing[k + x]!) continue;
+      field[k + x] = (cross < 0 ? 1 : -1) * Math.max(d, 1e-3);
+      facing[k + x] = face;
     }
   }
 }

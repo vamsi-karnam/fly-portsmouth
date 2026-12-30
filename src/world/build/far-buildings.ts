@@ -120,7 +120,8 @@ export function farBuildings(index: RegionIndex, originX: number, originZ: numbe
     const rows = coarse(shown);
     for (const b of rows) draw(b);
     const third = triangles.length;
-    for (const b of plain(rows)) draw(b);
+    // Largest first: far away the streamer draws only the first part of this list.
+    for (const b of plain(rows).sort((p, q) => q.area * q.eaves - p.area * p.eaves)) draw(b);
     blocks.push(Math.floor(chunk / 8192) - 4096, (chunk % 8192) - 4096, first, second - first, second, third - second, third, triangles.length - third);
   }
   return {

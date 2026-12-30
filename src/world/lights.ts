@@ -16,6 +16,8 @@ export class Lights {
   readonly sun = new DirectionalLight(0xffffff, 3);
   readonly sky = new HemisphereLight(0xffffff, 0x888888, 1);
   private radius = 0;
+  /** Row of RADII in use. */
+  private step = 0;
   private frame = 0;
   /** False until the shadow map is drawn with the present settings. */
   private shown = false;
@@ -52,8 +54,10 @@ export class Lights {
     }
     const height = Math.max(0, player.position.y - ground);
     let k = 0;
-    while (height > RADII[k]![0] * (this.radius > RADII[k]![1] ? 0.85 : 1)) k++;
-    const radius = RADII[k]![1];
+    while (height > RADII[k]![0] * (this.step > k ? 0.85 : 1)) k++;
+    this.step = k;
+    // A small shadow map covers a smaller area: its shadows stay sharp, and fewer houses are drawn into it.
+    const radius = RADII[k]![1] * (quality.shadowMapSize < 2048 ? 0.75 : 1);
     if (radius !== this.radius) {
       this.radius = radius;
       const c = this.sun.shadow.camera;

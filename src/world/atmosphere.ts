@@ -242,6 +242,10 @@ export function updateAtmosphere(env: EnvironmentState, realTime: number, viewDi
   // A town is never black: the haze above it sends lamp light back, and the eye gets used to the dark. Without this
   // floor the ground between two lamps cannot be seen from the air.
   scratch.setRGB(0.0135, 0.0155, 0.0215).multiplyScalar(night);
+  // Low cloud over a town throws its light back down, and wet streets need it: they are half as bright as dry ones.
+  scratch.r += 0.017 * murk * night;
+  scratch.g += 0.0145 * murk * night;
+  scratch.b += 0.0125 * murk * night;
   a.skyLight.add(scratch);
   a.groundLight.r += (0.0035 + 0.008 * town) * night;
   a.groundLight.g += (0.004 + 0.0056 * town) * night;

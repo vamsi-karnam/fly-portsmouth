@@ -1,5 +1,5 @@
 /// <reference types="node" />
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { ShaderChunk, Vector3 } from 'three';
@@ -169,6 +169,13 @@ describe('far buildings', () => {
     }
   });
 
+  it('lists the largest blocks first, because far away only the first half is drawn', () => {
+    const small: Ring = [0, 40, 8, 40, 8, 32, 0, 32], large: Ring = [20, 60, 60, 60, 60, 30, 20, 30];
+    const m = farBuildings(new RegionIndex(regionWith([small, large], ROOF.flat)), 0, 0);
+    const corner = m.index[m.blocks[6]!]!;
+    expect(m.position[corner * 4]! * FAR_XZ).toBeGreaterThan(15);
+  });
+
   it('lists the triangles of each chunk in three detail levels', () => {
     const index = new RegionIndex(regionWith(row, ROOF.gabled, { ridge: Math.PI / 2 }));
     const m = farBuildings(index, 0, 0);
@@ -278,10 +285,23 @@ describe('polygons and pictures', () => {
   it('knows the two sides of a line', () => {
     const g: Grid = { x0: 0, z0: 0, mpp: 1, w: 20, h: 20 };
     const f = new Float32Array(400).fill(Infinity);
-    stampSigned(f, g, 0, 10, 20, 10, 8);
+    stampSigned(f, new Float32Array(400), g, 0, 10, 20, 10, 8);
     // Walking east, the left side is the north, where z is smaller.
     expect(f[6 * 20 + 10]).toBeCloseTo(3.5);
     expect(f[13 * 20 + 10]).toBeCloseTo(-3.5);
+  });
+
+  it('knows the side beyond sharp corners', () => {
+    const g: Grid = { x0: -10, z0: -10, mpp: 0.5, w: 80, h: 80 };
+    // Two very sharp corners and one that points inwards.
+    const ring: Ring = [0, 0, 1, 12, 14, 20, 6, 10, 16, 1];
+    const f = new Float32Array(6400).fill(Infinity), facing = new Float32Array(6400);
+    for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) stampSigned(f, facing, g, ring[j]!, ring[j + 1]!, ring[i]!, ring[i + 1]!, 30);
+    const left = signedArea(ring) < 0 ? 1 : -1;
+    for (let k = 0; k < f.length; k++) {
+      const x = -10 + ((k % 80) + 0.5) * 0.5, z = -10 + (Math.floor(k / 80) + 0.5) * 0.5;
+      if (Math.abs(f[k]!) > 0.01) expect(f[k]! > 0, `${x},${z}`).toBe(insideRing(ring, x, z) === left > 0);
+    }
   });
 
   it('gives the same row as single lookups', () => {
@@ -369,24 +389,27 @@ describe.skipIf(!hasCity)('the real city', () => {
   const ground = (hasCity ? decodeGround(read('ground.fpb')) : null) as GroundData;
   const regions = files.filter((f) => f.startsWith('region_'));
 
-  it('gives finite meshes for the regions with the most buildings', () => {
+  // The two largest files hold the regions with the most buildings.
+  const largest = regions.map((f) => ({ f, size: statSync(resolve(CITY, f)).size })).sort((a, b) => b.size - a.size).slice(0, 2).map(({ f }) => f);
+  const streets = new StreetIndex(roads);
+  it.each(largest)('gives finite meshes for all buildings of %s', (file) => {
     expect(manifest).toBeTruthy();
-    const largest = regions.map((f) => decodeRegion(read(f))).sort((a, b) => b.count - a.count).slice(0, 2);
-    const streets = new StreetIndex(roads);
-    for (const region of largest) {
-      const index = new RegionIndex(region);
-      const far = farBuildings(index, region.i * 2000, region.j * 2000);
-      expect(far.yMin).toBeGreaterThan(-12);
-      expect(far.yMax).toBeLessThan(260);
-      let checked = 0;
-      for (const list of index.byChunk.values()) {
-        const m = nearBuildings(list, index, streets, 0);
-        expect(m.position.every(Number.isFinite)).toBe(true);
-        for (const i of m.index) if (i >= m.position.length / 3) throw new Error('index past the end');
-        checked += list.length;
-      }
-      expect(checked).toBe(index.buildings.length);
+    const region = decodeRegion(read(file));
+    const index = new RegionIndex(region);
+    const far = farBuildings(index, region.i * 2000, region.j * 2000);
+    expect(far.yMin).toBeGreaterThan(-12);
+    expect(far.yMax).toBeLessThan(260);
+    let checked = 0, broken = 0;
+    for (const list of index.byChunk.values()) {
+      const { position, index: corners } = nearBuildings(list, index, streets, 0);
+      const count = position.length / 3;
+      // Millions of values: plain loops, one check at the end.
+      for (let i = 0; i < position.length; i++) if (!Number.isFinite(position[i])) broken++;
+      for (let i = 0; i < corners.length; i++) if (corners[i]! >= count) broken++;
+      checked += list.length;
     }
+    expect(broken).toBe(0);
+    expect(checked).toBe(index.buildings.length);
   });
 
   it('cuts no hole into the beaches, and keeps the sea deep at quay walls', () => {
@@ -395,6 +418,11 @@ describe.skipIf(!hasCity)('the real city', () => {
     const at = (values: Float32Array, x: number, z: number) => bilinear(values, terrain.nx, terrain.nz, (x - terrain.x0) / terrain.step, (z - terrain.z0) / terrain.step);
     // The beach at South Parade Pier, once a pit of 3 m.
     for (const [x, z] of [[2230, 1840], [2260, 1850]] as const) expect(at(p.land, x, z)).toBeCloseTo(at(terrain.h, x, z), 3);
+    // The quays between the docks at HMS Victory, once a part of the sea with sand on it.
+    for (const [x, z] of [[-200, -640], [-240, -645], [-140, -670]] as const) expect(at(p.coast, x, z)).toBeGreaterThan(0);
+    let dry = 0;
+    for (let k = 0; k < terrain.h.length; k++) if (p.coast[k]! <= -60 && terrain.h[k]! > 2.2) dry++;
+    expect(dry, 'dry land that counts as open sea').toBe(0);
     // Land keeps its measured height everywhere, apart from the strip right behind the walls.
     let lower = 0;
     for (let k = 0; k < terrain.h.length; k++) if (p.coast[k]! > 0 && p.land[k]! < terrain.h[k]! - 0.01) lower++;

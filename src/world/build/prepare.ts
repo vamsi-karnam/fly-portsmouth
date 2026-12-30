@@ -96,6 +96,12 @@ export function wallLines(ground: GroundData, areas: readonly Area[]): Float32Ar
     }
     out.push(flat);
   }
+  return out.concat(dockLines(areas));
+}
+
+/** Edges of the docks as closed lines, with the land on the left. */
+function dockLines(areas: readonly Area[]): Float32Array[] {
+  const out: Float32Array[] = [];
   for (const a of areas) {
     if (a.type !== GROUND.dock) continue;
     for (const [n, ring] of a.rings.entries()) {
@@ -151,11 +157,13 @@ function shapeCoast(base: BaseData, areas: Area[], walls: Float32Array[], open: 
   // Samples sit on the grid points, so the raster is moved by half a cell.
   const g: Grid = { x0: terrain.x0 - terrain.step / 2, z0: terrain.z0 - terrain.step / 2, mpp: terrain.step, w: nx, h: nz };
   const coast = new Float32Array(nx * nz).fill(Infinity);
+  const facing = new Float32Array(nx * nz);
   const { start, xs, zs } = ground.coast;
   for (let c = 0; c + 1 < start.length; c++) {
-    for (let k = start[c]!; k < start[c + 1]! - 1; k++) stampSigned(coast, g, xs[k]!, zs[k]!, xs[k + 1]!, zs[k + 1]!, 60);
+    for (let k = start[c]!; k < start[c + 1]! - 1; k++) stampSigned(coast, facing, g, xs[k]!, zs[k]!, xs[k + 1]!, zs[k + 1]!, 60);
   }
-  // Spread the side of the coast to all cells, breadth first. Clear heights win over the lines.
+  // Spread the side of the coast to all cells, breadth first. Clear heights win over the lines, and each side stops at
+  // heights that speak against it: the deep basin of a dock must not turn the quays around it into sea.
   const queue = new Int32Array(coast.length);
   let end = 0;
   for (let k = 0; k < coast.length; k++) {
@@ -165,7 +173,7 @@ function shapeCoast(base: BaseData, areas: Area[], walls: Float32Array[], open: 
     queue[end++] = k;
   }
   const visit = (k: number, side: number) => {
-    if (coast[k] !== Infinity) return;
+    if (coast[k] !== Infinity || (side < 0 ? h[k]! > 2.2 : h[k]! < -2.5)) return;
     coast[k] = side;
     queue[end++] = k;
   };
@@ -182,11 +190,16 @@ function shapeCoast(base: BaseData, areas: Area[], walls: Float32Array[], open: 
     if (coast[k] === Infinity) coast[k] = h[k]! > 0.5 ? 64 : -64;
     else if (Math.abs(coast[k]!) >= 60) coast[k] = h[k]! < -2.5 ? -64 : h[k]! > 5 ? 64 : coast[k]!;
   }
-  for (const a of areas) {
-    if (a.type !== GROUND.dock) continue;
-    fillPolygon(g, a.rings, 2, (y, xa, xb, cover) => {
-      for (let x = xa; x <= xb; x++) if (cover[x]! > 0.5) coast[y * nx + x] = Math.min(coast[y * nx + x]!, -5);
-    });
+  // Docks lie inside the coast line. Their own edges give the distance on both sides, so the water ends at the wall and
+  // not between two grid points. Where the edge of a dock is a gate to the sea, the outside stays sea.
+  const dock = new Float32Array(nx * nz).fill(Infinity);
+  facing.fill(0);
+  for (const line of dockLines(areas)) for (let i = 0; i + 3 < line.length; i += 2) stampSigned(dock, facing, g, line[i]!, line[i + 1]!, line[i + 2]!, line[i + 3]!, 60);
+  for (let k = 0; k < coast.length; k++) {
+    const d = dock[k]!;
+    if (d === Infinity) continue;
+    if (d < 0) coast[k] = coast[k]! > 0 ? d : Math.max(coast[k]!, d);
+    else if (coast[k]! > 0) coast[k] = Math.min(coast[k]!, d);
   }
 
   const wall = new Float32Array(nx * nz).fill(Infinity);

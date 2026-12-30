@@ -68,14 +68,41 @@ function paint(g: Grid, s: ChunkSources): { paint: Uint8Array; field: Uint8Array
   const t = s.height;
   const sea = groundColour(GROUND.sea);
   const town = groundColour(GROUND.urban);
+  const wall = new Float32Array(n).fill(Infinity);
+  const facing = new Float32Array(n);
+  let hasWall = false;
+  for (const line of s.walls) {
+    for (let i = 0; i + 3 < line.length; i += 2) {
+      const ax = line[i]!, az = line[i + 1]!, bx = line[i + 2]!, bz = line[i + 3]!;
+      if (Math.max(ax, bx) < g.x0 - CUT || Math.min(ax, bx) > x1 + CUT || Math.max(az, bz) < g.z0 - CUT || Math.min(az, bz) > z1 + CUT) continue;
+      hasWall = true;
+      stampSigned(wall, facing, g, ax, az, bx, bz, CUT);
+    }
+  }
+
+  if (hasWall) {
+    const beach = new Float32Array(n).fill(Infinity);
+    for (const line of s.open) {
+      for (let i = 0; i + 3 < line.length; i += 2) {
+        const ax = line[i]!, az = line[i + 1]!, bx = line[i + 2]!, bz = line[i + 3]!;
+        if (Math.max(ax, bx) < g.x0 - CUT || Math.min(ax, bx) > x1 + CUT || Math.max(az, bz) < g.z0 - CUT || Math.min(az, bz) > z1 + CUT) continue;
+        stampSegment(beach, g, ax, az, bx, bz, 0, CUT);
+      }
+    }
+    for (let p = 0; p < n; p++) if (beach[p]! < Infinity && wall[p]! < Infinity) wall[p] = Math.max(wall[p]!, Math.abs(wall[p]!) - beach[p]! + 0.5 * mpp);
+  }
+
   const row = new Float32Array(w);
   for (let y = 0; y < h; y++) {
     bilinearRow(s.coast, t.nx, t.nz, (g.x0 + 0.5 * mpp - t.x0) / t.step, mpp / t.step, (g.z0 + (y + 0.5) * mpp - t.z0) / t.step, row, w);
     for (let x = 0; x < w; x++) {
       const c = row[x]!;
-      const k = Math.min(1, Math.max(0, 0.5 + c / 4));
       const p = y * w + x;
-      kinds[p] = c < 0 ? GROUND.sea : GROUND.urban;
+      // The coast distance has a point every 10 m only. On top of a quay the exact line of the wall knows better, so no
+      // sand of the sea bed shows at its corners.
+      const quay = wall[p]! > 0 && wall[p]! < Infinity;
+      const k = quay ? 1 : Math.min(1, Math.max(0, 0.5 + c / 4));
+      kinds[p] = c < 0 && !quay ? GROUND.sea : GROUND.urban;
       const q = p * 4;
       pixels[q] = sea[0] + (town[0] - sea[0]) * k;
       pixels[q + 1] = sea[1] + (town[1] - sea[1]) * k;
@@ -174,29 +201,6 @@ function paint(g: Grid, s: ChunkSources): { paint: Uint8Array; field: Uint8Array
     const reach = kind === 1 ? 1.6 : kind === 0 ? 0.9 : 0;
     const yaw = s.lamps.data[q + 4]!;
     stampLight(light, g, s.lamps.data[q]! + Math.sin(yaw) * reach, s.lamps.data[q + 2]! - Math.cos(yaw) * reach, kind === 1 ? 26 : kind === 0 ? 17 : 13, kind === 1 ? 0.85 : 0.72);
-  }
-
-  const wall = new Float32Array(n).fill(Infinity);
-  let hasWall = false;
-  for (const line of s.walls) {
-    for (let i = 0; i + 3 < line.length; i += 2) {
-      const ax = line[i]!, az = line[i + 1]!, bx = line[i + 2]!, bz = line[i + 3]!;
-      if (Math.max(ax, bx) < g.x0 - CUT || Math.min(ax, bx) > x1 + CUT || Math.max(az, bz) < g.z0 - CUT || Math.min(az, bz) > z1 + CUT) continue;
-      hasWall = true;
-      stampSigned(wall, g, ax, az, bx, bz, CUT);
-    }
-  }
-
-  if (hasWall) {
-    const beach = new Float32Array(n).fill(Infinity);
-    for (const line of s.open) {
-      for (let i = 0; i + 3 < line.length; i += 2) {
-        const ax = line[i]!, az = line[i + 1]!, bx = line[i + 2]!, bz = line[i + 3]!;
-        if (Math.max(ax, bx) < g.x0 - CUT || Math.min(ax, bx) > x1 + CUT || Math.max(az, bz) < g.z0 - CUT || Math.min(az, bz) > z1 + CUT) continue;
-        stampSegment(beach, g, ax, az, bx, bz, 0, CUT);
-      }
-    }
-    for (let p = 0; p < n; p++) if (beach[p]! < Infinity && wall[p]! < Infinity) wall[p] = Math.max(wall[p]!, Math.abs(wall[p]!) - beach[p]! + 0.5 * mpp);
   }
 
   const field = new Uint8Array(n * 4);
