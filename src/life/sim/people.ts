@@ -1,0 +1,1127 @@
+/**
+ * People around the player: walkers on the pavements and people who stay at a place (spots.ts). They cross roads with
+ * care: at a signal they wait for the green figure, at a zebra and in quiet streets they look first. The traffic sees
+ * everybody who is on the road.
+ *
+ * Deterministic: fixed steps, seeded, no rendering, no clock of its own.
+ */
+import { Rng } from '../../core/rng';
+import { footLevel, ramp, type Conditions } from './demand';
+import { clamp, wrapAngle } from './path';
+import { dress, isChild, Person, taste, type Arms, type Food, type Look, type Taste } from './person';
+import type { Slot, Spot, Spots, Thing } from './spots';
+import type { Traffic, Vehicle, Viewer } from './traffic';
+import { CATEGORIES, SAMPLE, type Walkways } from './walkways';
+
+/** The gull, as people see it. */
+export interface Gull {
+  x: number;
+  y: number;
+  z: number;
+  /** On something that does not move: ground, wall, roof, parked car. */
+  sits: boolean;
+}
+
+export interface Footing {
+  /**
+   * Height of the walking surface. "at" is the distance along the edge, or -1 away from the ways. "y" is the last height,
+   * to find the right level on piers and bridges.
+   */
+  height(edge: number, at: number, x: number, z: number, y: number): number;
+  /** False where the map has a way that nobody can walk on, for example over open water. */
+  firm(edge: number): boolean;
+  free(x: number, z: number): boolean;
+}
+
+/** Food that lies on the ground. */
+export interface Scrap {
+  id: number;
+  food: Food;
+  x: number;
+  y: number;
+  z: number;
+  left: number;
+  eaten: boolean;
+}
+
+/** People for each sample of the ways at the busiest time. */
+const DENSITY = 0.24;
+const STEP_AHEAD = 0.9;
+const LOOKS_AT_GULL = 11;
+
+const out = { x: 0, z: 0, leave: 0, join: 0 };
+
+export class People {
+  readonly people: Person[] = [];
+  /** Everybody who is on the road now: the list for the traffic. */
+  readonly onRoad: Person[] = [];
+  readonly scraps: Scrap[] = [];
+  wantedCount = 0;
+  /** How careful people are because of the gull, 0 to 5. */
+  alarm = 0;
+  onGone: ((p: Person) => void) | null = null;
+  /** Somebody says something. */
+  onSay: ((p: Person, group: 'shoo' | 'snatched' | 'startled' | 'splat' | 'chat' | 'tourist' | 'fisher' | 'wanted') => void) | null = null;
+  readonly levels = new Float32Array(CATEGORIES.length);
+  private readonly rng: Rng;
+  private ids = 1;
+  private foods = 1;
+  private readonly near: number[] = [];
+  private readonly sums: number[] = [];
+  private nearX = Infinity;
+  private nearZ = Infinity;
+  private nearR = 0;
+  private again = 0;
+  private spawnIn = 0;
+  private turn = 0;
+  private c: Conditions | null = null;
+  readonly gull: Gull = { x: 0, y: 1e4, z: 0, sits: false };
+
+  constructor(private readonly ways: Walkways, readonly spots: Spots, private readonly traffic: Traffic | null, private readonly footing: Footing, seed: number) {
+    this.rng = new Rng(seed * 6151 + 5);
+    spots.onClose = (s) => {
+      for (const slot of s.slots) if (slot.person) slot.person.leaving = true;
+    };
+  }
+
+  // ---------------------------------------------------------------- coming and going
+
+  /** Keeps the right number of people. "fresh" fills the streets at once, also in view. */
+  populate(viewer: Viewer, radius: number, limit: number, c: Conditions, dt: number, fresh = false): void {
+    this.c = c;
+    this.again -= dt;
+    if (fresh || this.again <= 0 || Math.hypot(viewer.x - this.nearX, viewer.z - this.nearZ) > 14 || radius !== this.nearR) this.gather(viewer.x, viewer.z, radius, c);
+    const total = this.sums[this.sums.length - 1] ?? 0;
+    const walkers = Math.min(limit * 0.68, total * DENSITY + (total > 0.5 ? 1 : 0));
+    let stay = 0;
+    for (const s of this.spots.open.values()) stay += s.want;
+    const staying = Math.min(limit * 0.45, 4 + walkers * 0.75, stay);
+    this.wantedCount = Math.round(walkers + staying);
+
+    let moving = 0, still = 0;
+    for (const p of this.people) {
+      const d = Math.hypot(p.x - viewer.x, p.z - viewer.z);
+      if (!p.leaving && (d > radius * 1.15 + 12 || (p.idle > 40 && !viewer.sees(p.x, p.z)))) this.leave(p);
+      if (p.leaving) continue;
+      if (p.spot) still++;
+      else moving++;
+    }
+    if (moving > walkers * 1.2 + 2 || still > staying * 1.25 + 2) {
+      // Nightfall or rain: people whom nobody sees go home first.
+      const p = this.people[this.rng.int(this.people.length)]!;
+      if (!viewer.sees(p.x, p.z) && !p.busy && (moving > walkers * 1.2 + 2 ? !p.spot : p.spot !== null)) this.leave(p.leader ?? p);
+    }
+    if (fresh) {
+      for (let i = 0; i < 400 && still < staying; i++) {
+        const n = this.fillSpot(viewer, true);
+        if (!n) break;
+        still += n;
+      }
+      for (let i = 0; i < walkers * 5 && moving < walkers; i++) moving += this.spawnWalkers(viewer, radius, true);
+      return;
+    }
+    this.spawnIn -= dt;
+    if (this.spawnIn > 0) return;
+    this.spawnIn = 0.2;
+    if (moving < walkers) moving += this.spawnWalkers(viewer, radius, false);
+    if (still < staying) this.fillSpot(viewer, false);
+  }
+
+  private gather(x: number, z: number, radius: number, c: Conditions): void {
+    this.nearX = x;
+    this.nearZ = z;
+    this.nearR = radius;
+    this.again = 5;
+    for (const [k, name] of CATEGORIES.entries()) this.levels[k] = footLevel(name, c);
+    this.near.length = this.sums.length = 0;
+    let sum = 0;
+    const { ways } = this;
+    ways.around(x, z, radius, (i) => {
+      if (!this.footing.firm(ways.sampleEdge[i]!)) return;
+      let w = 0;
+      for (let k = 0; k < this.levels.length; k++) w += ways.samplePull[i * this.levels.length + k]! * this.levels[k]!;
+      if (w < 0.004) return;
+      this.near.push(i);
+      this.sums.push((sum += w));
+    });
+    this.spots.gather(x, z, radius, c);
+  }
+
+  /** Food that fits the place and the time. */
+  private snack(sample: number, t: Taste): Food | null {
+    const { rng } = this;
+    const around = this.ways.sampleFood[sample]!;
+    const day = this.c!.daylight;
+    const chance = (t.shore ? 0.24 : 0.05) * (0.3 + 0.7 * day) + around * (0.22 + 0.2 * day);
+    if (!rng.chance(chance) || (t.wet && rng.chance(0.6))) return null;
+    if (t.night) return rng.pick(['kebab', 'chips', 'burger', 'kebab', 'chips'] as const);
+    return t.shore ? rng.pick(['chips', 'ice cream', 'fish and chips', 'doughnut', 'chips', 'ice cream'] as const) : rng.pick(['pasty', 'chips', 'sandwich', 'burger', 'doughnut', 'ice cream'] as const);
+  }
+
+  giveFood(p: Person, food: Food): void {
+    p.food = food;
+    p.foodId = this.foods++;
+    p.foodLeft = 70 + this.rng.next() * 120;
+    p.held = null;
+    p.habit = food === 'chips' || food === 'fish and chips' ? 'tray' : 'eat';
+  }
+
+  private create(look: Look, pace: number): Person {
+    const p = new Person(this.ids++, look, pace, this.rng.next());
+    this.people.push(p);
+    return p;
+  }
+
+  /** One person, a pair, a family, a runner ... at a random place on the ways. Returns how many. */
+  private spawnWalkers(viewer: Viewer, radius: number, anywhere: boolean): number {
+    const { rng, ways } = this;
+    const total = this.sums[this.sums.length - 1];
+    if (!total) return 0;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const r = rng.next() * total;
+      let lo = 0, hi = this.sums.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (this.sums[mid]! < r) lo = mid + 1;
+        else hi = mid;
+      }
+      const i = this.near[lo]!;
+      const x = ways.sampleX[i]!, z = ways.sampleZ[i]!;
+      if (!anywhere && (viewer.sees(x, z) || Math.hypot(x - viewer.x, z - viewer.z) < radius * 0.22)) continue;
+      const e = ways.sampleEdge[i]!;
+      const side = rng.chance(0.5) ? 1 : -1;
+      if (!ways.hasSide(e, side)) continue;
+      const at = clamp(ways.sampleAt[i]! + rng.range(-SAMPLE / 2, SAMPLE / 2), 0.2, ways.lengthOf(e) - 0.2);
+      return this.spawnAt(e, side, at, i);
+    }
+    return 0;
+  }
+
+  /** Puts a new person or group on a way. Used by the tests too. */
+  spawnAt(e: number, side: 1 | -1, at: number, sample = -1): number {
+    const { rng, ways } = this;
+    const c = this.c!;
+    const x = sample >= 0 ? ways.sampleX[sample]! : this.nearX, z = sample >= 0 ? ways.sampleZ[sample]! : this.nearZ;
+    const t = taste(c, x, z);
+    const wide = ways.isFoot(e) ? ways.roads.width[e]! > 1.9 : true;
+    const kind = rng.next();
+    const promenade = t.shore && ways.isFoot(e);
+    let look = dress(rng, t);
+    let pace = look.body === 'oldMan' || look.body === 'nan' || look.body === 'lady' ? rng.range(0.85, 1.1) : rng.range(1.2, 1.55);
+    const morning = c.hours > 6 && c.hours < 10 ? 1 : 0.5;
+    const p = this.create(look, 0);
+    const set = (o: Person) => {
+      o.edge = e;
+      o.side = side;
+      o.at = at;
+      o.dir = 1;
+    };
+    set(p);
+    p.dir = rng.chance(0.5) ? 1 : -1;
+    const line: number[] = [];
+    ways.trace(e, ways.offset(e, side, p.lane), at, at, line);
+    p.x = p.lastX = line[0]!;
+    p.z = p.lastZ = line[1]!;
+    p.y = p.lastY = this.footing.height(e, at, p.x, p.z, 1e3);
+    let n = 1;
+    if (kind < (t.shore ? 0.07 : 0.035) * morning * (t.night ? 0.3 : 1)) {
+      // A runner.
+      look = { ...look, body: 'runner', upper: rng.pick([0xe2715f, 0x2f4d77, 0xf2f04e, 0x4fa59a, 0xf0ede2]), lower: 0x202328, voice: look.voice };
+      p.look = look;
+      pace = rng.range(2.7, 3.5);
+    } else if (promenade && kind < 0.105 && !t.night) {
+      p.cart = 'mobility';
+      p.stance = 'wheel';
+      p.seat = 0.68;
+      p.habit = 'handlebar';
+      p.cartColour = rng.pick([0xa32f2f, 0x2f4d86, 0x3a3f44]);
+      pace = 1.9;
+      p.look = { ...dress(rng, t, 'old'), scale: 1 };
+    } else if (kind < 0.125 && !t.night) {
+      p.cart = 'wheelchair';
+      p.stance = 'wheel';
+      p.seat = 0.5;
+      p.habit = 'free';
+      pace = 1.1;
+    } else if (kind < 0.24 && !t.night) {
+      // A parent with a pushchair or a child.
+      p.look = dress(rng, t, 'parent');
+      if (rng.chance(0.55)) {
+        p.cart = 'pushchair';
+        p.habit = 'push';
+        p.cartColour = rng.pick([0x2f3f55, 0x7a2f3a, 0x3d5a48, 0x505459]);
+      }
+      if (!p.cart || rng.chance(0.4)) n += this.friend(p, dress(rng, t, 'child'), 0.62, 0.1);
+      pace = rng.range(1.05, 1.25);
+    } else if (kind < 0.34) {
+      p.dog = true;
+      p.habit = 'lead';
+    } else if (kind < (wide ? 0.62 : 0.4)) {
+      n += this.friend(p, dress(rng, t, look.body === 'nan' || look.body === 'oldMan' ? 'old' : 'any'), 0.68, 0);
+      p.habit = rng.chance(0.6) ? 'talk' : 'free';
+      pace *= 0.9;
+      if (wide && rng.chance(0.2)) n += this.friend(p, dress(rng, t), 0.05, 1.05);
+    }
+    p.pace = pace;
+    for (const f of p.friends) f.pace = pace;
+    if (!p.cart && look.body !== 'runner' && !p.dog) {
+      const food = sample >= 0 ? this.snack(sample, t) : null;
+      const near = sample >= 0 ? ways.samplePull[sample * CATEGORIES.length + 3]! : 0;
+      if (food) this.giveFood(p, food);
+      else if (t.wet && c.wind < 13 && rng.chance(0.7)) {
+        p.umbrella = true;
+        p.held = 'umbrella';
+        p.habit = 'umbrella';
+      } else if (near > 0.5 && rng.chance(0.35)) {
+        p.cart = 'suitcase';
+        p.habit = 'pull';
+        p.cartColour = rng.pick([0x2f6f8f, 0x8a2f3f, 0x33373b, 0xe2b64a]);
+      } else if (!p.friends.length && rng.chance(0.22)) {
+        p.held = 'phone';
+        p.habit = rng.chance(0.75) ? 'phone' : 'call';
+      } else if (rng.chance(t.shore ? 0.06 : 0.24)) p.held = 'bags';
+      else if (rng.chance(0.1)) {
+        p.held = 'cup';
+        p.habit = 'drink';
+      }
+      for (const f of p.friends) if (!isChild(f.look.body)) {
+        const own = food && rng.chance(0.6) ? this.snack(sample, t) ?? food : null;
+        if (own) this.giveFood(f, own);
+        else if (t.wet && rng.chance(0.6)) {
+          f.umbrella = true;
+          f.held = 'umbrella';
+          f.habit = 'umbrella';
+        } else f.habit = rng.chance(0.5) ? 'talk' : 'free';
+      } else if (food === 'ice cream' || (food && rng.chance(0.4))) this.giveFood(f, 'ice cream');
+    }
+    this.plan(p);
+    const [nx, nz] = [p.path[3] ?? p.x, p.path[4] ?? p.z];
+    p.yaw = p.lastYaw = Math.atan2(nx - p.x, -(nz - p.z));
+    for (const f of p.friends) {
+      set(f);
+      this.beside(f, p);
+      f.x = f.lastX = f.besideX;
+      f.z = f.lastZ = f.besideZ;
+      f.y = f.lastY = p.y;
+      f.yaw = f.lastYaw = p.yaw;
+    }
+    return n;
+  }
+
+  private friend(p: Person, look: Look, side: number, back: number): number {
+    const f = this.create(look, p.pace);
+    f.leader = p;
+    f.mode = 'follow';
+    f.gapSide = side;
+    f.gapBack = back;
+    p.friends.push(f);
+    return 1;
+  }
+
+  /** Where a friend wants to be: beside the leader, away from the kerb. */
+  private beside(f: Person, p: Person): void {
+    const { gapSide, gapBack } = f;
+    // The houses are on the outer side of the pavement.
+    const s = this.ways.isFoot(p.edge) ? (p.lane > 0.5 ? -p.side : p.side) * p.dir : p.side * p.dir * (p.lane > 0.5 ? -1 : 1);
+    const cos = Math.cos(p.yaw), sin = Math.sin(p.yaw);
+    f.besideX = p.x + cos * gapSide * s - sin * gapBack;
+    f.besideZ = p.z + sin * gapSide * s + cos * gapBack;
+  }
+
+  private fillSpot(viewer: Viewer, anywhere: boolean): number {
+    const open: Spot[] = [];
+    for (const s of this.spots.open.values()) if (s.have < s.want && (anywhere || !viewer.sees(s.x, s.z))) open.push(s);
+    if (!open.length) return 0;
+    const s = this.rng.pick(open);
+    const slot = s.slots.find((o) => !o.person && o.role === 'parent') ?? s.slots.find((o) => !o.person);
+    if (!slot) {
+      s.have = s.want;
+      return 0;
+    }
+    const { rng } = this;
+    const t = taste(this.c!, s.x, s.z);
+    const look = dress(rng, t, slot.role === 'tourist' ? 'any' : slot.role);
+    if (slot.role === 'tourist' && look.voice === 3) look.voice = 8;
+    if (slot.role === 'angler') look.voice = 5;
+    const p = this.create(look, look.body === 'nan' || look.body === 'oldMan' ? 0.95 : 1.3);
+    this.settle(p, s, slot);
+    p.x = p.lastX = slot.x;
+    p.z = p.lastZ = slot.z;
+    p.y = p.lastY = slot.y;
+    p.yaw = p.lastYaw = slot.yaw;
+    return 1;
+  }
+
+  /** A person takes a place at a spot. */
+  private settle(p: Person, s: Spot, slot: Slot): void {
+    const { rng } = this;
+    p.spot = s;
+    p.slot = slot;
+    slot.person = p;
+    s.have++;
+    p.mode = slot.roam ? 'play' : 'stay';
+    p.stance = slot.stance;
+    p.seat = slot.seat;
+    p.stay = 60 + rng.next() * 220;
+    p.held = slot.held;
+    p.habit = rng.pick(slot.arms);
+    p.v = 0;
+    if (slot.held === null && rng.chance(slot.food)) this.giveFood(p, rng.pick(slot.foods));
+    else if (slot.held === 'cup' && rng.chance(slot.food)) this.giveFood(p, rng.pick(slot.foods));
+    this.holdFor(p);
+    if (this.c && this.c.rain > 0.25 && slot.stance === 'stand' && !p.food && slot.held !== 'rod' && !slot.roam && rng.chance(0.65)) {
+      p.umbrella = true;
+      p.held = 'umbrella';
+      p.habit = 'umbrella';
+    }
+    if (slot.roam) {
+      p.path.length = 0;
+      p.corner = 0;
+    }
+  }
+
+  /** The thing that fits what the arms do. */
+  private holdFor(p: Person): void {
+    if (p.food) return;
+    if (p.habit === 'phone' || p.habit === 'photo' || p.habit === 'call') p.held = 'phone';
+    else if (p.held === 'phone') p.held = null;
+    if (p.habit === 'drink' && p.held === null) p.held = 'cup';
+  }
+
+  /** Fades out. Friends go together. */
+  private leave(p: Person): void {
+    p.leaving = true;
+    for (const f of p.friends) f.leaving = true;
+  }
+
+  private remove(i: number): void {
+    const p = this.people[i]!;
+    this.free(p);
+    if (p.crossing) this.release(p);
+    if (p.leader) p.leader.friends.splice(p.leader.friends.indexOf(p), 1);
+    for (const f of p.friends) {
+      f.leader = null;
+      f.leaving = true;
+    }
+    this.people[i] = this.people[this.people.length - 1]!;
+    this.people.pop();
+    this.onGone?.(p);
+  }
+
+  private free(p: Person): void {
+    if (!p.slot) return;
+    p.slot.person = null;
+    p.spot!.have--;
+    p.slot = null;
+    p.spot = null;
+  }
+
+  private release(p: Person): void {
+    if (p.mode === 'wait') p.crossing!.waiting--;
+    else p.crossing!.walking--;
+    p.crossing = null;
+  }
+
+  clear(): void {
+    while (this.people.length) this.remove(this.people.length - 1);
+    this.onRoad.length = 0;
+    this.scraps.length = 0;
+    this.nearX = Infinity;
+  }
+
+  // ---------------------------------------------------------------- the way
+
+  /** Makes the way points to the next junction or to the next crossing. */
+  private plan(p: Person): void {
+    const { ways, rng } = this;
+    const e = p.edge;
+    const length = ways.lengthOf(e);
+    const offset = ways.offset(e, p.side, p.lane);
+    p.path.length = 0;
+    p.path.push(p.x, p.z, p.at);
+    p.corner = p.part = 0;
+    p.next = null;
+    p.kerb = null;
+    const node = p.dir > 0 ? length : 0;
+    // A crossing on the way?
+    if (!ways.isFoot(e)) {
+      const origin = p.dir > 0 ? e * 2 : e * 2 + 1;
+      let kerb: Person['kerb'] = null;
+      if (p.crossSoon) {
+        const c = ways.crossingNear(origin, 22);
+        if (c) kerb = { crossing: c.crossing, at: c.at };
+        else if (ways.isQuiet(e)) kerb = { crossing: null, at: clamp(p.at + p.dir * 0.4, Math.min(1.5, length / 2), Math.max(length - 1.5, length / 2)) };
+      } else {
+        for (const c of ways.crossingsOn(e)) if ((c.at - p.at) * p.dir > 1.5 && rng.chance(0.4)) kerb = { crossing: c.crossing, at: c.at };
+        if (!kerb && ways.isQuiet(e) && Math.abs(node - p.at) > 25 && rng.chance(0.1)) kerb = { crossing: null, at: p.at + (node - p.at) * rng.range(0.25, 0.75) };
+      }
+      if (kerb && ways.hasSide(e, -p.side as 1 | -1)) {
+        p.kerb = kerb;
+        const spread = clamp(kerb.at + (p.lane - 0.5) * 1.7, 0, length);
+        ways.trace(e, offset, p.at, spread, p.path);
+        this.kerbPoint(e, p.side, spread, p.path);
+        return;
+      }
+    }
+    p.crossSoon = false;
+    const from = p.dir > 0 ? e * 2 + 1 : e * 2;
+    const exits = ways.waysOn(from, p.side, this.levels);
+    let sum = 0;
+    for (const x of exits) {
+      if (!this.footing.firm(x.end >> 1)) x.weight = 0;
+      else if (p.goal) {
+        // The end of the way that is nearest to the goal wins nearly always.
+        const { roads } = ways, far = x.end & 1 ? roads.a[x.end >> 1]! : roads.b[x.end >> 1]!;
+        x.weight = Math.exp(-Math.hypot(roads.nodeX[far]! - p.goal.x, roads.nodeZ[far]! - p.goal.z) / 7) + 1e-9;
+      }
+      sum += x.weight;
+    }
+    if (sum <= 0) {
+      // The end of the way: turn round.
+      ways.trace(e, offset, p.at, node, p.path);
+      return;
+    }
+    let r = rng.next() * sum;
+    let pick = exits[0]!;
+    for (const x of exits) {
+      r -= x.weight;
+      if (x.weight > 0) pick = x;
+      if (r <= 0) break;
+    }
+    p.next = { ...pick };
+    const to = pick.end >> 1;
+    ways.corner(from, p.dir > 0 ? -offset : offset, pick.end, (pick.end & 1 ? -1 : 1) * ways.offset(to, pick.side, p.lane), out);
+    const leave = p.dir > 0 ? length - out.leave : out.leave;
+    // Already past the corner: go straight to it.
+    if ((leave - p.at) * p.dir > 0.3) ways.trace(e, offset, p.at, leave, p.path);
+    p.path.push(out.x, out.z, leave);
+    p.next.weight = out.join;
+  }
+
+  /** The edge of the pavement at a crossing. */
+  private kerbPoint(e: number, side: 1 | -1, at: number, path: number[]): void {
+    const { ways } = this;
+    const half = ways.roads.width[e]! / 2 + (ways.offset(e, side, 0) * side > ways.roads.width[e]! / 2 ? 0.32 : -0.45);
+    const line: number[] = [];
+    ways.trace(e, side * half, at, at, line);
+    path.push(line[0]!, line[1]!, at);
+  }
+
+  /** The way points are done: what now? */
+  private arrive(p: Person): void {
+    const { ways } = this;
+    if (p.mode === 'go') {
+      if (p.boards) this.leave(p);
+      else this.sitDown(p);
+      return;
+    }
+    if (p.mode === 'cross') {
+      if (p.crossing) this.release(p);
+      p.mode = 'walk';
+      p.side = -p.side as 1 | -1;
+      p.kerb = null;
+      p.dir = p.crossSoon ? (-p.dir as 1 | -1) : p.dir;
+      p.crossSoon = false;
+      this.plan(p);
+      return;
+    }
+    if (p.kerb) {
+      p.mode = 'wait';
+      p.waited = 0;
+      p.v = 0;
+      p.crossing = p.kerb.crossing;
+      if (p.crossing) p.crossing.waiting++;
+      return;
+    }
+    if (!p.next) {
+      p.dir = -p.dir as 1 | -1;
+      p.at = p.dir > 0 ? 0 : ways.lengthOf(p.edge);
+      if (ways.isFoot(p.edge)) p.side = -p.side as 1 | -1;
+      this.plan(p);
+      return;
+    }
+    const { end, side, cross, weight: join } = p.next;
+    p.edge = end >> 1;
+    p.side = side;
+    p.dir = end & 1 ? -1 : 1;
+    p.at = end & 1 ? ways.lengthOf(p.edge) - join : join;
+    p.crossSoon = cross;
+    if (!cross && this.dropIn(p)) return;
+    this.plan(p);
+  }
+
+  /** Sometimes a walker has a rest: a free bench, a queue, a view. */
+  private dropIn(p: Person): boolean {
+    if (p.friends.length || p.leader || p.cart || p.dog || p.look.body === 'runner' || !this.rng.chance(0.4)) return false;
+    for (const s of this.spots.open.values()) {
+      if (s.have >= s.want || Math.hypot(s.x - p.x, s.z - p.z) > 16) continue;
+      const slot = s.slots.find((o) => !o.person && o.role !== 'child' && o.role !== 'angler' && !o.roam);
+      if (!slot || Math.hypot(slot.x - p.x, slot.z - p.z) > 16 || this.crosses(p.x, p.z, slot.x, slot.z)) continue;
+      p.spot = s;
+      p.slot = slot;
+      slot.person = p;
+      s.have++;
+      p.mode = 'go';
+      p.path.length = 0;
+      p.path.push(p.x, p.z, -1, slot.x, slot.z, -1);
+      p.corner = p.part = 0;
+      return true;
+    }
+    return false;
+  }
+
+  /** True when the straight line between two points goes over a road. */
+  private crosses(ax: number, az: number, bx: number, bz: number): boolean {
+    const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 1.5);
+    for (let i = 1; i < n; i++) if (this.ways.roadAt(ax + ((bx - ax) * i) / n, az + ((bz - az) * i) / n, -0.3) >= 0) return true;
+    return false;
+  }
+
+  private sitDown(p: Person): void {
+    const { spot, slot } = p;
+    if (!spot || !slot) {
+      p.mode = 'walk';
+      this.plan(p);
+      return;
+    }
+    const food = p.food, id = p.foodId, left = p.foodLeft, habit = p.habit;
+    spot.have--;
+    this.settle(p, spot, slot);
+    if (food) Object.assign(p, { food, foodId: id, foodLeft: left, habit, held: null });
+  }
+
+  /** Stands up and walks on. */
+  private getUp(p: Person): boolean {
+    const n = this.ways.nearest(p.x, p.z, 14);
+    if (!n || !this.footing.firm(n.edge)) return false;
+    if (p.slot?.roam || p.held === 'rod' || p.stance === 'lie' || p.stance === 'floor') return false;
+    this.free(p);
+    p.stance = 'stand';
+    p.mode = 'walk';
+    p.edge = n.edge;
+    p.side = n.side;
+    p.at = n.at;
+    p.dir = this.rng.chance(0.5) ? 1 : -1;
+    if (p.held === 'pint' || p.held === 'phone') p.held = null;
+    if (!p.food && !p.umbrella) p.habit = 'free';
+    this.plan(p);
+    return true;
+  }
+
+  // ---------------------------------------------------------------- one step
+
+  step(dt: number): void {
+    const { people } = this;
+    this.onRoad.length = 0;
+    this.turn = (this.turn + 1) % 6;
+    for (const p of people) {
+      this.move(p, dt);
+      if (p.mode === 'stay' || p.mode === 'play') continue;
+      if (p.id % 6 === this.turn) p.road = p.v > 0.05 && this.ways.roadAt(p.x, p.z, -0.1) >= 0;
+      if (p.road || p.mode === 'cross') this.onRoad.push(p);
+    }
+    this.keepApart(dt);
+    for (let i = people.length - 1; i >= 0; i--) {
+      const p = people[i]!;
+      p.shown = clamp(p.shown + (p.leaving ? -dt : dt) / 0.8, 0, 1);
+      if (p.leaving && p.shown <= 0) this.remove(i);
+    }
+    for (let i = this.scraps.length - 1; i >= 0; i--) {
+      const s = this.scraps[i]!;
+      s.left -= dt;
+      if (s.left <= 0 || s.eaten) this.scraps.splice(i, 1);
+    }
+  }
+
+  private move(p: Person, dt: number): void {
+    p.lastX = p.x;
+    p.lastY = p.y;
+    p.lastZ = p.z;
+    p.lastYaw = p.yaw;
+    this.mood(p, dt);
+    // Somebody who throws the arms up does not walk on.
+    const stopped = p.act !== null && p.act !== 'laugh' && p.act !== 'up' && p.mode !== 'chase' && p.mode !== 'cross';
+    let wish = stopped ? 0 : p.pace;
+    switch (p.mode) {
+      case 'stay':
+        p.stay -= dt;
+        p.v = 0;
+        this.turnTo(p, p.slot ? p.slot.yaw : p.yaw, dt, 3);
+        if (p.stay < 0 && !p.busy) p.stay = this.getUp(p) ? 0 : 90;
+        this.finish(p, dt);
+        return;
+      case 'wait': {
+        p.waited += dt;
+        p.v = Math.max(0, p.v - 3 * dt);
+        this.faceRoad(p, dt);
+        if (p.waited > 0.9 + p.seed * 0.8 && !stopped && this.mayCross(p)) this.start(p);
+        else if (p.waited > 55 && !(p.crossing && p.crossing.kind === 'signal')) this.giveUp(p);
+        this.finish(p, dt);
+        return;
+      }
+      case 'follow': {
+        const l = p.leader;
+        if (!l) {
+          p.mode = 'walk';
+          this.plan(p);
+          break;
+        }
+        this.beside(p, l);
+        const dx = p.besideX - p.x, dz = p.besideZ - p.z, d = Math.hypot(dx, dz);
+        const v = stopped ? 0 : Math.min(l.v + d * 1.6, d * 5, p.pace * 2.2);
+        p.v += clamp(v - p.v, -5 * dt, 4 * dt);
+        if (d > 0.02) {
+          p.vx = (dx / d) * p.v;
+          p.vz = (dz / d) * p.v;
+          p.x += p.vx * dt;
+          p.z += p.vz * dt;
+          p.walked += p.v * dt;
+        }
+        this.turnTo(p, d > 0.6 && p.v > 0.4 ? Math.atan2(dx, -dz) : l.yaw, dt, 6);
+        p.edge = l.edge;
+        p.at = l.at;
+        this.finish(p, dt);
+        return;
+      }
+      case 'play': this.play(p, dt, stopped); this.finish(p, dt); return;
+      case 'cross': wish = this.goRound(p, dt) ? 0 : p.pace * 1.18; break;
+      case 'chase':
+        wish = p.goal ? 2.1 : 1.9;
+        if (p.goal) this.hunt(p);
+        break;
+      case 'walk':
+        if (p.goal) {
+          wish = 1.9;
+          if (Math.hypot(p.goal.x - p.x, p.goal.z - p.z) < 15 && !this.crosses(p.x, p.z, p.goal.x, p.goal.z)) this.chase(p, p.goal.x, p.goal.z);
+        }
+        break;
+      default: break;
+    }
+    if (p.friends.length && p.mode === 'walk') {
+      // Wait for slow friends.
+      for (const f of p.friends) if (Math.hypot(f.x - f.besideX, f.z - f.besideZ) > 1.6) wish *= 0.35;
+    }
+    p.v += clamp(wish - p.v, -4 * dt, 2.6 * dt);
+    if (this.follow(p, dt)) {
+      if (p.mode === 'chase') p.v = 0;
+      else this.arrive(p);
+    }
+    p.idle = p.v < 0.1 && !p.busy ? p.idle + dt : 0;
+    this.finish(p, dt);
+  }
+
+  /** Walks towards a point a little ahead on the way. Returns true at the end. */
+  private follow(p: Person, dt: number): boolean {
+    const { path } = p;
+    const n = path.length / 3;
+    let cx = p.x, cz = p.z, end = false;
+    for (;;) {
+      if (p.corner >= n - 1) {
+        cx = path[n * 3 - 3]!;
+        cz = path[n * 3 - 2]!;
+        end = true;
+        break;
+      }
+      const i = p.corner * 3;
+      const ax = path[i]!, az = path[i + 1]!, dx = path[i + 3]! - ax, dz = path[i + 4]! - az;
+      const l = Math.hypot(dx, dz);
+      if (l < 0.01) {
+        p.corner++;
+        p.part = 0;
+        continue;
+      }
+      while (p.part <= l) {
+        cx = ax + (dx * p.part) / l;
+        cz = az + (dz * p.part) / l;
+        if ((cx - p.x) ** 2 + (cz - p.z) ** 2 >= STEP_AHEAD * STEP_AHEAD) break;
+        p.part += 0.12;
+      }
+      if (p.part <= l) {
+        if (path[i + 2]! >= 0) p.at = path[i + 2]! + ((path[i + 5]! - path[i + 2]!) * p.part) / l;
+        break;
+      }
+      p.corner++;
+      p.part = 0;
+    }
+    const dx = cx - p.x, dz = cz - p.z, d = Math.hypot(dx, dz);
+    if (end && d < (p.mode === 'go' ? 0.12 : 0.3)) return true;
+    if (d > 0.001) {
+      const v = end ? Math.min(p.v, d * 3 + 0.15) : p.v;
+      p.vx = (dx / d) * v;
+      p.vz = (dz / d) * v;
+      p.x += p.vx * dt;
+      p.z += p.vz * dt;
+      p.walked += v * dt;
+      if (v > 0.15) this.turnTo(p, Math.atan2(dx, -dz), dt, 5.5);
+    }
+    return false;
+  }
+
+  private finish(p: Person, dt: number): void {
+    if (p.mode === 'stay' || p.mode === 'wait') p.vx = p.vz = 0;
+    if (p.slot && p.mode === 'stay') {
+      p.x += (p.slot.x - p.x) * Math.min(1, dt * 4);
+      p.z += (p.slot.z - p.z) * Math.min(1, dt * 4);
+      p.y += (p.slot.y - p.y) * Math.min(1, dt * 6);
+      return;
+    }
+    if (p.v > 0.02 || Math.abs(p.y - p.lastY) > 0.001) {
+      const y = this.footing.height(p.mode === 'play' || p.mode === 'go' || p.mode === 'chase' ? -1 : p.edge, p.at, p.x, p.z, p.y);
+      p.y += clamp(y - p.y, -3 * dt, 3 * dt);
+      if (Math.abs(y - p.y) > 1.5) p.y = y;
+    }
+  }
+
+  private turnTo(p: Person, yaw: number, dt: number, rate: number): void {
+    p.yaw = wrapAngle(p.yaw + clamp(wrapAngle(yaw - p.yaw), -rate * dt, rate * dt));
+  }
+
+  private faceRoad(p: Person, dt: number): void {
+    const line = roadLine;
+    line.length = 0;
+    this.ways.trace(p.edge, 0, p.kerb!.at, p.kerb!.at, line);
+    this.turnTo(p, Math.atan2(line[0]! - p.x, -(line[1]! - p.z)), dt, 4);
+  }
+
+  /** Children on a playground run from point to point. */
+  private play(p: Person, dt: number, stopped: boolean): void {
+    const s = p.slot!;
+    if (p.path.length === 0) {
+      p.waited -= dt;
+      p.v = Math.max(0, p.v - 5 * dt);
+      if (p.waited > 0) return;
+      for (let k = 0; k < 4; k++) {
+        const a = this.rng.next() * Math.PI * 2, r = s.roam * (0.3 + 0.7 * this.rng.next());
+        const x = s.x + Math.cos(a) * r, z = s.z + Math.sin(a) * r;
+        if (!this.footing.free(x, z)) continue;
+        p.path.push(p.x, p.z, -1, x, z, -1);
+        p.corner = p.part = 0;
+        break;
+      }
+      p.waited = 0.4 + this.rng.next() * 3;
+      return;
+    }
+    p.v += clamp((stopped ? 0 : 2.6 + p.seed) - p.v, -6 * dt, 4 * dt);
+    if (this.follow(p, dt)) p.path.length = 0;
+  }
+
+  private keepApart(dt: number): void {
+    const { people } = this;
+    for (let i = 0; i < people.length; i++) {
+      const p = people[i]!;
+      const still = p.mode === 'stay';
+      for (let k = i + 1; k < people.length; k++) {
+        const q = people[k]!;
+        const dx = q.x - p.x;
+        if (dx > 0.8 || dx < -0.8) continue;
+        const dz = q.z - p.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > 0.5 || (still && q.mode === 'stay') || d2 < 1e-6) continue;
+        const d = Math.sqrt(d2);
+        const push = ((0.71 - d) * 1.5 * dt) / d;
+        // Both step a little to their left, so they do not dance in front of each other.
+        const sx = dz * 0.6, sz = -dx * 0.6;
+        if (!still) {
+          p.x -= (dx - sx) * push;
+          p.z -= (dz - sz) * push;
+        }
+        if (q.mode !== 'stay') {
+          q.x += (dx - sx) * push;
+          q.z += (dz - sz) * push;
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- crossing a road
+
+  private mayCross(p: Person): boolean {
+    const c = p.crossing;
+    if (c && c.kind === 'signal') return c.people === 'go';
+    return this.isClear(p, c !== null);
+  }
+
+  /** Looks at every vehicle that could come. On a zebra it is enough that they stop. */
+  private isClear(p: Person, zebra: boolean): boolean {
+    if (!this.traffic) return true;
+    const { ways } = this;
+    roadLine.length = 0;
+    ways.trace(p.edge, 0, p.kerb!.at, p.kerb!.at, roadLine);
+    const x = roadLine[0]!, z = roadLine[1]!;
+    const width = ways.roads.width[p.edge]!;
+    const need = width / (p.pace * 1.18) + 1;
+    for (const v of this.traffic.vehicles) {
+      const dx = x - v.pose.x, dz = z - v.pose.z;
+      if (dx * dx + dz * dz > 70 * 70) continue;
+      const fx = Math.sin(v.pose.yaw), fz = -Math.cos(v.pose.yaw);
+      const ahead = dx * fx + dz * fz - v.info.length / 2, across = Math.abs(-dx * fz + dz * fx);
+      const behind = -ahead - v.info.length;
+      if (across > width / 2 + 2.5 || behind > 1.5) continue;
+      // Stands on the crossing.
+      if (ahead < 0.9) return false;
+      if (zebra) {
+        // Is it slow enough to stop, or does it wait already?
+        if (v.v > 0.6 && (v.v * v.v) / (2 * Math.max(0.1, ahead - 1.5)) > 2.4) return false;
+      } else if (v.v < 0.2 ? ahead < 2.5 : ahead / Math.max(v.v, 2) < need) return false;
+    }
+    return true;
+  }
+
+  /** A vehicle stands in the way in the middle of the road: walk round it. */
+  private goRound(p: Person, dt: number): boolean {
+    if (!this.traffic) return false;
+    const sin = Math.sin(p.yaw), cos = Math.cos(p.yaw);
+    const x = p.x + sin * 0.7, z = p.z - cos * 0.7;
+    for (const v of this.traffic.vehicles) {
+      const dx = x - v.pose.x, dz = z - v.pose.z;
+      if (dx * dx + dz * dz > 90) continue;
+      const fx = Math.sin(v.pose.yaw), fz = -Math.cos(v.pose.yaw);
+      const along = dx * fx + dz * fz, across = -dx * fz + dz * fx;
+      if (Math.abs(along) > v.info.length / 2 + 0.35 || Math.abs(across) > v.info.width / 2 + 0.3) continue;
+      if (v.v < 0.3) {
+        // Behind the vehicle, unless its front is much closer.
+        const way = along > v.info.length * 0.22 ? 1 : -1;
+        p.x += fx * way * 1.1 * dt;
+        p.z += fz * way * 1.1 * dt;
+        p.walked += 1.1 * dt;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  private start(p: Person): void {
+    if (p.crossing) {
+      p.crossing.waiting--;
+      p.crossing.walking++;
+    }
+    p.mode = 'cross';
+    const at = clamp(p.at, 0, this.ways.lengthOf(p.edge));
+    const far = -p.side as 1 | -1;
+    p.path.length = 0;
+    p.path.push(p.x, p.z, at);
+    this.kerbPoint(p.edge, far, at, p.path);
+    p.corner = p.part = 0;
+  }
+
+  private giveUp(p: Person): void {
+    if (p.crossing) this.release(p);
+    p.mode = 'walk';
+    p.crossSoon = false;
+    p.kerb = null;
+    p.dir = -p.dir as 1 | -1;
+    this.plan(p);
+  }
+
+  // ---------------------------------------------------------------- moods
+
+  private mood(p: Person, dt: number): void {
+    p.patience = Math.max(0, p.patience - dt);
+    p.gaze = Math.max(0, p.gaze - dt);
+    p.splat = Math.max(0, p.splat - dt / 90);
+    p.hop = Math.max(0, p.hop - dt * 1.1);
+    if (p.act) {
+      p.actLeft -= dt;
+      if (p.actLeft <= 0) p.act = null;
+    }
+    if (!p.act && p.script.length) {
+      const s = p.script.shift()!;
+      p.act = s.arms;
+      p.actLeft = s.for;
+      if (s.say) this.onSay?.(p, s.say);
+    }
+    if (p.food) {
+      p.foodLeft -= dt;
+      if (p.foodLeft <= 0) {
+        p.food = null;
+        p.habit = 'free';
+      }
+    }
+    const { gull } = this;
+    // People look up when the gull comes close, more so when it is famous.
+    const reach = LOOKS_AT_GULL + this.alarm * 3;
+    const dx = gull.x - p.x, dz = gull.z - p.z;
+    if (dx * dx + dz * dz < reach * reach && gull.y - p.y < 14 && p.gaze <= 0 && this.rng.chance(dt * (0.3 + 0.25 * this.alarm))) p.gaze = 1.5 + p.seed * 2.5;
+    if (p.gaze > 0 && p.gazeX !== Infinity) {
+      p.gazeX = gull.x;
+      p.gazeZ = gull.z;
+    }
+    if (p.food && !p.busy && this.alarm >= 2 && dx * dx + dz * dz < 15 * 15 && p.brave < 0.12 + this.alarm * 0.14) {
+      p.act = 'guard';
+      p.actLeft = 2.5;
+    }
+  }
+
+  /** Calls "visit" for everybody near a point. */
+  around(x: number, z: number, radius: number, visit: (p: Person, distance: number) => void): void {
+    for (const p of this.people) {
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < radius && !p.leaving) visit(p, d);
+    }
+  }
+
+  /** Food falls on the ground, where a gull can take it. */
+  drop(food: Food, x: number, y: number, z: number): Scrap {
+    const s: Scrap = { id: this.foods++, food, x, y, z, left: 45, eaten: false };
+    this.scraps.push(s);
+    if (this.scraps.length > 12) this.scraps.shift();
+    return s;
+  }
+
+  /** Walks straight to a point. Returns false for people who cannot. */
+  chase(p: Person, x: number, z: number): boolean {
+    if (p.stance !== 'stand' || p.cart || p.mode === 'cross' || p.mode === 'wait' || p.mode === 'go') return false;
+    if (p.mode !== 'chase') p.before = p.mode;
+    p.mode = 'chase';
+    p.path.length = 0;
+    p.path.push(p.x, p.z, -1, x, z, -1);
+    p.corner = p.part = 0;
+    return true;
+  }
+
+  /** Back to what the person did before the chase. */
+  calm(p: Person): void {
+    if (p.mode !== 'chase') return;
+    p.path.length = 0;
+    if (p.before === 'follow' && p.leader) p.mode = 'follow';
+    else if (p.slot) {
+      p.path.push(p.x, p.z, -1, p.slot.x, p.slot.z, -1);
+      p.corner = p.part = 0;
+      p.mode = 'go';
+    } else {
+      p.mode = 'walk';
+      const n = this.ways.nearest(p.x, p.z, 20);
+      if (n) {
+        p.edge = n.edge;
+        p.side = n.side;
+        p.at = n.at;
+      }
+      this.plan(p);
+    }
+  }
+
+  /** The warden follows the gull over open ground, and goes back to the streets when it is far away. */
+  private hunt(p: Person): void {
+    const g = p.goal!;
+    const d = Math.hypot(g.x - p.x, g.z - p.z);
+    if (d > 20 || (d > 1.2 && !this.footing.free(p.x + ((g.x - p.x) / d) * 0.9, p.z + ((g.z - p.z) / d) * 0.9))) {
+      this.calm(p);
+      return;
+    }
+    const n = p.path.length;
+    p.path[n - 3] = g.x;
+    p.path[n - 2] = g.z;
+    if (d < 1.2) p.v *= 0.8;
+  }
+
+  /** The council sends somebody in a yellow jacket. Comes from a street some way off. */
+  warden(x: number, z: number): Person | null {
+    const { ways } = this;
+    let sample = -1, best = Infinity;
+    ways.around(x, z, 75, (i, d) => {
+      const e = ways.sampleEdge[i]!;
+      const miss = Math.abs(d - 48);
+      if (miss < best && this.footing.firm(e) && (ways.isFoot(e) || ways.hasSide(e, 1))) {
+        best = miss;
+        sample = i;
+      }
+    });
+    if (sample < 0) return null;
+    const p = this.create({ body: 'warden', upper: 0x2c3a4a, lower: 0x23272c, tone: 0.1, scale: 1.02, voice: 9 }, 1.5);
+    p.edge = ways.sampleEdge[sample]!;
+    p.side = ways.hasSide(p.edge, 1) ? 1 : -1;
+    p.at = ways.sampleAt[sample]!;
+    const line: number[] = [];
+    ways.trace(p.edge, ways.offset(p.edge, p.side, p.lane), p.at, p.at, line);
+    p.x = p.lastX = line[0]!;
+    p.z = p.lastZ = line[1]!;
+    p.y = p.lastY = this.footing.height(p.edge, p.at, p.x, p.z, 1e3);
+    p.shown = 0;
+    p.held = 'umbrella';
+    p.habit = 'umbrella';
+    p.goal = { x, z };
+    const { roads } = ways, a = roads.a[p.edge]!, b = roads.b[p.edge]!;
+    p.dir = Math.hypot(roads.nodeX[a]! - x, roads.nodeZ[a]! - z) < Math.hypot(roads.nodeX[b]! - x, roads.nodeZ[b]! - z) ? -1 : 1;
+    this.plan(p);
+    return p;
+  }
+
+  /** Changes what somebody who stays does, now and then. */
+  chat(dt: number): void {
+    const { rng } = this;
+    if (!this.people.length || !rng.chance(dt * this.people.length * 0.03)) return;
+    const p = rng.pick(this.people);
+    // The weather has changed: umbrellas open and close.
+    const rain = this.c?.rain ?? 0;
+    if (p.umbrella && rain < 0.1 && p.look.body !== 'warden') {
+      p.umbrella = false;
+      p.held = null;
+      p.habit = 'free';
+    } else if (!p.umbrella && rain > 0.25 && !p.held && !p.food && !p.cart && !p.dog && !p.slot && p.stance === 'stand' && p.mode === 'walk' && !isChild(p.look.body) && (this.c?.wind ?? 0) < 13 && p.seed > 0.4) {
+      p.umbrella = true;
+      p.held = 'umbrella';
+      p.habit = 'umbrella';
+    }
+    if (p.mode !== 'stay' || p.busy || p.food || p.umbrella || !p.slot) return;
+    const arms: Arms = rng.pick(p.slot.arms);
+    if (p.held === 'rod') return;
+    p.habit = arms;
+    this.holdFor(p);
+  }
+
+  /** A bus opens its doors at a stop: some people get on, some get off. */
+  bus(v: Vehicle, place: number): void {
+    const s = this.spots.open.get(place);
+    // The front door is on the left, a little behind the bumper.
+    const f = v.info.length / 2 - 1.1, w = v.info.width / 2 + 0.5;
+    const sin = Math.sin(v.pose.yaw), cos = Math.cos(v.pose.yaw);
+    const x = v.pose.x + sin * f - cos * w, z = v.pose.z - cos * f - sin * w;
+    if (s) {
+      for (const slot of s.slots) {
+        const p = slot.person;
+        if (!p || p.mode !== 'stay' || p.busy || !this.rng.chance(0.7)) continue;
+        this.free(p);
+        p.stance = 'stand';
+        p.mode = 'go';
+        p.path.length = 0;
+        p.path.push(p.x, p.z, -1, x, z, -1);
+        p.corner = p.part = 0;
+        p.boards = true;
+      }
+      s.want = 0;
+    }
+    const n = this.ways.nearest(x, z, 14);
+    if (!n || !this.c || !this.ways.hasSide(n.edge, n.side)) return;
+    const off = Math.round(this.rng.next() * 2.4 * ramp(0, 0.4, this.levels[4]!));
+    for (let k = 0; k < off; k++) {
+      const p = this.create(dress(this.rng, taste(this.c, x, z)), this.rng.range(1.1, 1.5));
+      p.x = p.lastX = x - sin * k * 0.5;
+      p.z = p.lastZ = z + cos * k * 0.5;
+      p.y = p.lastY = this.footing.height(-1, 0, x, z, 1e3);
+      p.yaw = p.lastYaw = v.pose.yaw - Math.PI / 2;
+      p.shown = 0;
+      p.edge = n.edge;
+      p.side = n.side;
+      p.at = n.at;
+      p.dir = this.rng.chance(0.5) ? 1 : -1;
+      this.plan(p);
+    }
+  }
+
+  /** Tables, chairs and towels of the open spots. */
+  things(visit: (t: Thing, key: number) => void): void {
+    for (const s of this.spots.open.values()) if (s.things.length && (s.want > 0 || s.have > 0)) for (let k = 0; k < s.things.length; k++) visit(s.things[k]!, s.key * 8 + k);
+  }
+
+  get rain(): number {
+    return this.c?.rain ?? 0;
+  }
+  random(): number {
+    return this.rng.next();
+  }
+  newFoodId(): number {
+    return this.foods++;
+  }
+}
+
+const roadLine: number[] = [];

@@ -1,0 +1,212 @@
+/**
+ * Parked cars: rows along the residential streets and in the car parks. A stable random value decides about each
+ * space, so the same car stands at the same place after a flight around the city. No rendering here.
+ */
+import { GROUND, type GroundData } from '../../core/city';
+import { hash2 } from '../../core/rng';
+import { groundAreas } from '../../world/build/prepare';
+import { tightBox } from '../../world/build/markings';
+import { KINDS, PAINTS, type VehicleKind } from './kinds';
+import { PARK, type Chain, type Ground, type Network } from './network';
+
+export interface Parked {
+  readonly id: number;
+  readonly kind: VehicleKind;
+  readonly paint: number;
+  readonly seed: number;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly pitch: number;
+}
+
+const CELL = 120;
+const cellOf = (x: number, z: number): number => (Math.floor(x / CELL) + 512) * 1024 + Math.floor(z / CELL) + 512;
+
+/** A row of cars that appears and disappears together. */
+export interface Row {
+  readonly id: number;
+  readonly x: number;
+  readonly z: number;
+  readonly radius: number;
+  cars: Parked[] | null;
+  readonly chain: Chain | null;
+  readonly ring: Float32Array | null;
+  readonly holes: Float32Array[];
+}
+
+export class Parking {
+  private readonly cells = new Map<number, Row[]>();
+  private readonly joints: Uint8Array;
+  private ids = 1_000_000;
+  ready = false;
+
+  constructor(private readonly net: Network, private readonly ground: Ground) {
+    this.joints = new Uint8Array(net.roads.nodeX.length);
+  }
+
+  *prepare(areas: GroundData): Generator<void> {
+    const { roads, chains } = this.net;
+    // Nodes with a driveway or an alley: keep them free.
+    for (let e = 0; e < roads.count; e++) {
+      this.joints[roads.a[e]!]!++;
+      this.joints[roads.b[e]!]!++;
+    }
+    yield;
+    let n = 0;
+    for (const chain of chains) {
+      if ((++n & 1023) === 0) yield;
+      if (chain.inner || (!chain.parkLeft && !chain.parkRight)) continue;
+      const a = chain.pieces[0]!, b = chain.pieces[chain.pieces.length - 1]!;
+      const p = this.net.edgePoint(a.edge, a.reversed ? a.length : 0), q = this.net.edgePoint(b.edge, b.reversed ? 0 : b.length);
+      this.put({ id: chain.id, x: (p.x + q.x) / 2, z: (p.z + q.z) / 2, radius: chain.length / 2, cars: null, chain, ring: null, holes: [] });
+    }
+    yield;
+    for (const area of groundAreas(areas)) {
+      if (area.type !== GROUND.asphalt) continue;
+      const ring = area.rings[0]!;
+      const size = ringArea(ring);
+      if (size < 260 || size > 30000) continue;
+      const box = tightBox(ring);
+      this.put({ id: -1 - this.cells.size * 7 - n++, x: box.x, z: box.z, radius: Math.hypot(box.hl, box.hw), cars: null, chain: null, ring: ring as Float32Array, holes: area.rings.slice(1) as Float32Array[] });
+    }
+    this.ready = true;
+  }
+
+  private put(row: Row): void {
+    const key = cellOf(row.x, row.z);
+    const list = this.cells.get(key);
+    if (list) list.push(row);
+    else this.cells.set(key, [row]);
+  }
+
+  /** Rows with some part inside the circle. */
+  near(x: number, z: number, radius: number, out: Row[]): Row[] {
+    out.length = 0;
+    const r = radius + 260;
+    for (let cx = Math.floor((x - r) / CELL); cx <= Math.floor((x + r) / CELL); cx++) {
+      for (let cz = Math.floor((z - r) / CELL); cz <= Math.floor((z + r) / CELL); cz++) {
+        for (const row of this.cells.get((cx + 512) * 1024 + cz + 512) ?? []) if (Math.hypot(row.x - x, row.z - z) < radius + row.radius) out.push(row);
+      }
+    }
+    return out;
+  }
+
+  /** Cars of a row. "full" is the share of the spaces that are taken now. */
+  fill(row: Row, streets: number, parks: number): Parked[] {
+    if (row.cars) return row.cars;
+    const cars: Parked[] = (row.cars = []);
+    if (row.chain) this.street(row.chain, streets, cars);
+    else this.park(row, parks, cars);
+    return cars;
+  }
+
+  private street(chain: Chain, full: number, out: Parked[]): void {
+    const { net } = this;
+    const { roads } = net;
+    // Places to keep free, as distances from A.
+    const free: [number, number][] = [];
+    for (const c of net.crossings) {
+      const p = chain.pieces.find((q) => q.edge === c.edge);
+      if (!p) continue;
+      const at = p.from + (p.reversed ? p.length - c.at : c.at);
+      free.push([at - 13, at + 13]);
+    }
+    for (const link of [chain.forward, chain.backward]) {
+      for (const b of link?.busStops ?? []) {
+        const at = link!.along ? link!.start + b.s : chain.length - link!.start - b.s;
+        free.push([at - 16, at + 16]);
+      }
+    }
+    for (const p of chain.pieces.slice(1)) {
+      const node = p.reversed ? roads.b[p.edge]! : roads.a[p.edge]!;
+      if (this.joints[node]! > 2) free.push([p.from - 3.6, p.from + 3.6]);
+    }
+    for (const side of [-1, 1] as const) {
+      if (!(side < 0 ? chain.parkLeft : chain.parkRight)) continue;
+      let s = PARK.clear + 1.5 + hash2(chain.id, side + 40) * 2;
+      for (let k = 0; ; k++) {
+        const r = hash2(chain.id * 2 + (side > 0 ? 1 : 0), k + 100);
+        const kind: VehicleKind = r < 0.42 ? 'hatch' : r < 0.66 ? 'suv' : r < 0.77 ? 'saloon' : r < 0.87 ? 'estate' : 'van';
+        const length = KINDS[kind].length;
+        const mid = s + length / 2;
+        if (s + length > chain.length - PARK.clear - 1.5) break;
+        s += length + 0.55 + hash2(chain.id, k * 2 + side + 300) * 0.9;
+        const stop = free.find(([a, b]) => mid + length / 2 > a && mid - length / 2 < b);
+        if (stop) {
+          s = Math.max(s, stop[1] + 0.3);
+          continue;
+        }
+        if (hash2(chain.id * 3 + side, k + 500) > full) continue;
+        const piece = net.piece(chain, mid);
+        const p = net.edgePoint(piece.edge, piece.reversed ? piece.length - (mid - piece.from) : mid - piece.from);
+        const tx = piece.reversed ? -p.tx : p.tx, tz = piece.reversed ? -p.tz : p.tz;
+        const off = (roads.width[piece.edge]! / 2 - PARK.centre) * side;
+        const x = p.x - tz * off, z = p.z + tx * off;
+        // Most drivers park in the direction of travel, some do not.
+        const back = chain.backward ? side > 0 : !chain.forward;
+        const turned = back !== hash2(chain.id, k * 5 + side + 900) < 0.14;
+        this.car(out, kind, x, z, Math.atan2(turned ? -tx : tx, turned ? tz : -tz) + (r - 0.5) * 0.03, chain.id * 64 + k + (side > 0 ? 32 : 0));
+      }
+    }
+  }
+
+  private park(row: Row, full: number, out: Parked[]): void {
+    // The same bays that the world paints: see parkingBays() in src/world/build/markings.ts.
+    const ring = row.ring!;
+    const b = tightBox(ring);
+    const px = (u: number, v: number) => b.x + b.ax * u - b.az * v;
+    const pz = (u: number, v: number) => b.z + b.az * u + b.ax * v;
+    const rows = Math.max(1, Math.floor((b.hw * 2 - 1) / 15.6));
+    const start = -((rows * 15.6) / 2) + 2.4;
+    const inside = (u: number, v: number) => within(ring, px(u, v), pz(u, v));
+    let k = 0;
+    for (let r = 0; r < rows; r++) {
+      for (const [side, v] of [start + r * 15.6, start + r * 15.6 + 10.8].entries()) {
+        for (let u = -b.hl + 1.5; u + 2.5 < b.hl; u += 2.5) {
+          k++;
+          const c = u + 1.25;
+          if (!inside(u, v - 2.4) || !inside(u, v + 2.4) || !inside(u + 2.5, v - 2.4) || !inside(u + 2.5, v + 2.4) || row.holes.some((h) => within(h, px(c, v), pz(c, v)))) continue;
+          const h = hash2(row.id, k);
+          if (h > full || out.length > 90) continue;
+          const q = hash2(row.id, k + 5000);
+          const kind: VehicleKind = q < 0.44 ? 'hatch' : q < 0.72 ? 'suv' : q < 0.84 ? 'saloon' : q < 0.96 ? 'estate' : 'van';
+          const out2 = (side === 0) !== hash2(row.id, k + 9000) < 0.7;
+          const yaw = Math.atan2(-b.az * (out2 ? 1 : -1), -b.ax * (out2 ? 1 : -1));
+          this.car(out, kind, px(c, v), pz(c, v), yaw + (q - 0.5) * 0.05, row.id * 131 + k);
+        }
+      }
+    }
+  }
+
+  private car(out: Parked[], kind: VehicleKind, x: number, z: number, yaw: number, seed: number): void {
+    const half = KINDS[kind].wheelbase / 2;
+    const dx = Math.sin(yaw) * half, dz = -Math.cos(yaw) * half;
+    const front = this.ground.height(x + dx, z + dz), back = this.ground.height(x - dx, z - dz);
+    if (Math.abs(front - back) > 0.6) return;
+    let pick = hash2(seed, 77) * 100;
+    let paint = 0;
+    for (const [colour, share] of PAINTS) {
+      paint = colour;
+      if ((pick -= share) <= 0) break;
+    }
+    if (kind === 'van' && hash2(seed, 5) < 0.6) paint = 0xe9eae8;
+    out.push({ id: this.ids++, kind, paint, seed: hash2(seed, 3), x, y: (front + back) / 2, z, yaw, pitch: Math.atan2(front - back, half * 2) });
+  }
+}
+
+function ringArea(r: ArrayLike<number>): number {
+  let sum = 0;
+  for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) sum += r[j]! * r[i + 1]! - r[i]! * r[j + 1]!;
+  return Math.abs(sum) / 2;
+}
+
+function within(p: ArrayLike<number>, x: number, z: number): boolean {
+  let inside = false;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+    const zi = p[i + 1]!, zj = p[j + 1]!;
+    if (zi > z !== zj > z && x < ((p[j]! - p[i]!) * (z - zi)) / (zj - zi) + p[i]!) inside = !inside;
+  }
+  return inside;
+}
