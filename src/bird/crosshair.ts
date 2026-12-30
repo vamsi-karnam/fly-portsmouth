@@ -1,6 +1,7 @@
 /** The mark that locks on to food and fish. On touch screens the whole mark is a button. */
 import { Vector3, type PerspectiveCamera } from 'three';
 import type { SnatchTarget } from '../core/contracts';
+import { clamp } from './gull/shape';
 import './crosshair.css';
 
 const TICKS = [0, 90, 180, 270].map((a) => `<path d="M0 -31 L0 -39" transform="rotate(${a})"/>`).join('');
@@ -16,7 +17,13 @@ export class Crosshair {
   private x = 0;
   private y = 0;
 
+  /** Half of the button and of the button with its label, pixels. */
+  private readonly half: number;
+  private readonly tall: number;
+
   constructor(touch: boolean, onPress: () => void) {
+    this.half = touch ? 58 : 46;
+    this.tall = this.half + 34;
     this.root.className = `aim${touch ? ' aim-touch' : ''}`;
     this.root.setAttribute('aria-hidden', 'true');
     this.button.type = 'button';
@@ -42,7 +49,7 @@ export class Crosshair {
     let visible = target !== null && target.position(this.at);
     if (visible) {
       this.screen.copy(this.at).project(camera);
-      visible = this.screen.z < 1 && Math.abs(this.screen.x) < 1.05 && Math.abs(this.screen.y) < 1.05;
+      visible = this.screen.z < 1 && Math.abs(this.screen.x) < 1.05 && Math.abs(this.screen.y) < (diving ? 1.05 : 1.9);
     }
     if (!visible) {
       if (this.shown !== null) {
@@ -51,8 +58,14 @@ export class Crosshair {
       }
       return;
     }
-    const x = (this.screen.x * 0.5 + 0.5) * innerWidth;
-    const y = (0.5 - this.screen.y * 0.5) * innerHeight;
+    let x = (this.screen.x * 0.5 + 0.5) * innerWidth;
+    let y = (0.5 - this.screen.y * 0.5) * innerHeight;
+    if (!diving) {
+      // Food near the bird is below the picture, most of all on a phone. The mark waits at the edge, whole and in reach.
+      x = clamp(x, this.half, innerWidth - this.half);
+      y = clamp(y, this.half, innerHeight - this.half);
+    }
+    this.root.classList.toggle('aim-low', y > innerHeight - this.tall);
     if (this.shown !== target!.id) {
       // A new target: glide over from the old one, or appear in place with the lock-on.
       if (this.shown === null) {

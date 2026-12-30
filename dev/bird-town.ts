@@ -80,6 +80,9 @@ class TownWorld implements WorldQuery {
   }
 }
 
+/** A small mackerel, across the bill. */
+const FISH = new SphereGeometry(0.13, 14, 8).scale(1, 0.24, 0.17);
+
 /** A van that drives around one block, a person with chips and a fish. */
 class TownLife implements LifeApi {
   readonly stats = { people: 1, vehicles: 1, boats: 0 };
@@ -109,7 +112,7 @@ class TownLife implements LifeApi {
         return this.time - this.gone[id - 1]! > 8;
       },
       grab: () => ((this.gone[id - 1] = this.time), true),
-      carryMesh: () => (kind === 'fish' ? this.fishMesh.clone() : box(0.09, 0.014, 0.014, 0xe9b949)),
+      carryMesh: () => (kind === 'fish' ? new Mesh(FISH, this.fishMesh.material) : box(0.09, 0.014, 0.014, 0xe9b949)),
     });
     this.list.push(
       target(1, 'food', 'chips', (out) => out.copy(this.person.position).add(this.p.set(0.1, 1.3, -0.32))),

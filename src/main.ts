@@ -77,7 +77,8 @@ async function main(): Promise<void> {
   let frames = 0;
   let fps = 60;
   const frame = (now: number) => {
-    const real = Math.min(0.25, (now - last) / 1000);
+    // The time stamp of the first frame can be older than `last`: time must never run backwards.
+    const real = Math.min(0.25, Math.max(0, (now - last) / 1000));
     last = now;
     const dt = ctx.paused ? 0 : Math.min(0.1, real);
     ctx.time += dt;

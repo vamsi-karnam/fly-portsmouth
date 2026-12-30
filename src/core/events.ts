@@ -39,7 +39,7 @@ export interface GameEvents {
   'challenge:start': { id: string };
   'challenge:end': { id: string; success: boolean; score: number };
 
-  'ui:open': { panel: 'map' | 'menu' | 'sources' | 'postcards' | 'photo' | 'challenges' };
+  'ui:open': { panel: 'map' | 'menu' | 'sources' | 'postcards' | 'photo' | 'challenges' | 'help' };
   'ui:close': Record<string, never>;
 }
 

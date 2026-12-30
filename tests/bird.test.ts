@@ -1,10 +1,11 @@
 import { Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CRUISE, FAST, makeControls, type Controls } from '../src/bird/flight';
 import { STAND } from '../src/bird/gull/rest';
 import { BODY_BACK, BODY_FRONT, bodyPoint, HAND, wingFeathers } from '../src/bird/gull/shape';
 import { buildBones, buildGeometry } from '../src/bird/gull/geometry';
 import { LiftField } from '../src/bird/lift';
+import { BirdInput } from '../src/bird/input';
 import { BirdSim, type SimContext } from '../src/bird/sim';
 import type { Carrier, SnatchTarget, SurfaceHit, WorldQuery } from '../src/core/contracts';
 import { EventBus, type GameEvents } from '../src/core/events';
@@ -296,12 +297,22 @@ describe('snatch', () => {
     }
   });
 
+  it('ignores more snatch presses until the swoop is complete', () => {
+    const { sim, run, log } = flyTo('food', 20, 22);
+    const height = sim.position.y;
+    for (let i = 0; i < 360 && !log.includes('snatch:end'); i++) run(1 / 60, { snatch: true });
+    expect(log.filter((e) => e.startsWith('snatch'))).toEqual(['snatch:start', 'snatch:contact', 'snatch:end']);
+    expect(Math.abs(sim.position.y - height)).toBeLessThan(1);
+  });
+
   it('makes a splash for a fish', () => {
     const r = rig({ at: [900, 15, 300], yaw: 0 });
     r.targets.push(walker(new Vector3(902, -0.1, 262), new Vector3(0, 0, 0), () => r.sim, 'fish'));
     r.run(1);
     r.run(1 / 60, { snatch: true });
-    r.run(5);
+    let slowest = Infinity;
+    r.run(5, {}, 1 / 60, (s) => (slowest = Math.min(slowest, s.velocity.length())));
+    expect(slowest).toBeGreaterThan(7);
     expect(r.log).toContain('player:splash');
     expect(r.log.at(-1)).toBe('snatch:end');
   });
@@ -374,6 +385,32 @@ describe('landing and perching', () => {
     r.run(2);
     expect(z - r.sim.position.z).toBeCloseTo(16, 0);
     expect(r.sim.position.y).toBeCloseTo(GROUND + 1.5 + STAND, 1);
+  });
+
+  it('catches vehicles of each speed with a simple brake, and a shoo sends the bird off', () => {
+    for (const speed of [0, 5, 9, 13]) {
+      for (const behind of [6, 11, 15]) {
+        let time = () => 0;
+        const top = GROUND + 2.4;
+        const van: Carrier = {
+          id: 2, kind: 'van', half: { x: 0.95, z: 2.3 },
+          roof: (out) => (out.set(0, top, 300 - speed * time()), { yaw: 0, speed }),
+        };
+        // Far enough back that the bird has settled into its glide when it begins to brake.
+        const r = rig({ at: [0.8, top + 5, 300 + behind + 45], yaw: 0, carrier: van });
+        time = () => r.sim.time;
+        const gap = () => r.sim.position.z - (300 - speed * r.sim.time);
+        for (let i = 0; i < 1500 && gap() > behind; i++) r.run(1 / 60, { climb: r.sim.position.y < top + 3 ? 0.3 : 0 });
+        expect(gap()).toBeLessThan(behind + 1);
+        r.run(4.5, { brake: 1 });
+        expect(r.sim.mode, `van at ${speed} m/s, ${behind} m behind`).toBe('riding');
+        r.sim.launch('shooed');
+        expect(r.sim.mode).toBe('flying');
+        expect(r.log.at(-1)).toBe('player:takeoff');
+        r.run(1);
+        expect(r.sim.position.y).toBeGreaterThan(top + 1);
+      }
+    }
   });
 });
 
@@ -501,5 +538,92 @@ describe('gull model', () => {
     for (let i = 0; i < w.length; i += 4) expect(Math.abs(w[i]! + w[i + 1]! + w[i + 2]! + w[i + 3]! - 1)).toBeLessThan(1e-4);
     expect(g.index!.count / 3).toBeLessThan(18000);
     expect(g.getAttribute('position').count).toBeLessThan(65536);
+  });
+});
+
+describe('controls', () => {
+  /** BirdInput with a stand-in for the page. The key events are real `Event` objects that go through the real listeners. */
+  function keyboard() {
+    const page = new EventTarget();
+    const canvas = new EventTarget();
+    vi.stubGlobal('addEventListener', page.addEventListener.bind(page));
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }));
+    vi.stubGlobal('HTMLElement', class {});
+    vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('innerHeight', 844);
+    let active = true;
+    const input = new BirdInput(canvas as unknown as HTMLElement, () => active);
+    const key = (type: 'keydown' | 'keyup', code: string) => page.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { code }));
+    const finger = (type: string, x: number, y: number, id = 1) =>
+      canvas.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { pointerType: 'touch', pointerId: id, clientX: x, clientY: y }));
+    const settle = () => {
+      for (let i = 0; i < 40; i++) input.update(1 / 60, false);
+      return input.controls;
+    };
+    const pause = (on: boolean) => (active = !on);
+    return { input, key, finger, settle, pause };
+  }
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it('moves like an aircraft stick: up arrow goes down, down arrow goes up', () => {
+    const { key, settle } = keyboard();
+    key('keydown', 'ArrowUp');
+    expect(settle().climb).toBeLessThan(-0.95);
+    key('keyup', 'ArrowUp');
+    expect(settle().climb).toBe(0);
+    key('keydown', 'ArrowDown');
+    expect(settle().climb).toBeGreaterThan(0.95);
+  });
+
+  it('steers with A and D and with the side arrows, flies with W and brakes with S', () => {
+    const { key, settle } = keyboard();
+    for (const [code, name, sign] of [['KeyA', 'turn', -1], ['ArrowLeft', 'turn', -1], ['KeyD', 'turn', 1], ['ArrowRight', 'turn', 1], ['KeyW', 'forward', 1], ['KeyS', 'brake', 1]] as const) {
+      key('keydown', code);
+      expect(settle()[name] * sign, code).toBeGreaterThan(0.95);
+      key('keyup', code);
+      expect(settle()[name], code).toBe(0);
+    }
+  });
+
+  it('is direct for a finger: up goes up. Release and a cancelled touch glide on', () => {
+    const { finger, settle } = keyboard();
+    for (const end of ['pointerup', 'pointercancel']) {
+      finger('pointerdown', 200, 500);
+      finger('pointermove', 200, 420);
+      expect(settle().climb).toBeGreaterThan(0.5);
+      expect(settle().forward).toBeGreaterThan(0.5);
+      finger('pointermove', 280, 500);
+      expect(settle().turn).toBeGreaterThan(0.5);
+      finger(end, 280, 500);
+      expect(settle()).toMatchObject({ climb: 0, turn: 0, forward: 0 });
+    }
+  });
+
+  it('brakes with two fingers', () => {
+    const { finger, settle } = keyboard();
+    finger('pointerdown', 100, 500, 1);
+    finger('pointerdown', 250, 520, 2);
+    expect(settle().brake).toBeGreaterThan(0.95);
+    expect(settle().forward).toBe(0);
+  });
+
+  it('ignores the keys while the game is paused and forgets a held key', () => {
+    const { key, settle, pause } = keyboard();
+    key('keydown', 'KeyW');
+    pause(true);
+    expect(settle().forward).toBe(0);
+    pause(false);
+    expect(settle().forward).toBe(0);
+  });
+
+  it('starts from the tower with each of the main keys', () => {
+    for (const code of ['KeyW', 'ArrowUp', 'ArrowDown', 'Space']) {
+      const { input, key } = keyboard();
+      const { sim } = rig();
+      key('keydown', code);
+      for (let i = 0; i < 90; i++) sim.update(1 / 60, input.update(1 / 60, sim.mode === 'perched'));
+      expect(sim.mode, code).toBe('flying');
+      vi.unstubAllGlobals();
+    }
   });
 });

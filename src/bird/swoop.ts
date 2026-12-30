@@ -133,12 +133,16 @@ export class Swoop {
   step(dt: number, position: Vector3, velocity: Vector3): 'fly' | 'contact' | 'end' {
     this.last.copy(position);
     this.t += dt;
+    const before = this.s;
+    const seconds = this.phase === 'dive' ? this.diveSeconds : this.climbSeconds;
     if (this.phase === 'dive') {
       if (this.target?.position(this.aim)) this.contactPoint(this.p1);
-      this.s = Math.min(1, this.s + dt / this.diveSeconds);
-    } else this.s = Math.min(1, this.s + dt / this.climbSeconds);
+    }
+    this.s = Math.min(1, this.s + dt / seconds);
     hermite(this.p0, this.m0, this.p1, this.m1, this.s, position);
-    if (dt > 0) velocity.copy(position).sub(this.last).divideScalar(dt);
+    // The last step of a curve is shorter than the frame.
+    const used = (this.s - before) * seconds;
+    if (used > 1e-4) velocity.copy(position).sub(this.last).divideScalar(used);
     if (this.s < 1) return 'fly';
     return this.phase === 'dive' ? 'contact' : 'end';
   }

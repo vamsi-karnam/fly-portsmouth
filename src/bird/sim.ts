@@ -27,8 +27,13 @@ const EDGE = 120;
 const SEA_ROOM = 320;
 /** Distances to look ahead for walls, as a share of the reach. */
 const PROBES = [0.3, 0.6, 1] as const;
-/** Distances to look ahead for the roof of a vehicle, metres. */
-const LEADS = [0, 1.6, 3.2, 5] as const;
+/**
+ * The search for the roof of a vehicle: distance ahead and to the side, metres. It is generous, because the vehicle moves
+ * and a bird that brakes is soon slower than the traffic.
+ */
+const ROOF_REACH = 15;
+const ROOF_STEP = 1.4;
+const ROOF_SIDES = [0, 1.1, -1.1] as const;
 /** Below this height a sinking bird lands. */
 const SKIM_BAND = 1.75;
 
@@ -253,8 +258,9 @@ export class BirdSim {
       this.nextTarget = this.time + 0.1;
       if (this.mode !== 'swooping' && this.mode !== 'returning') this.findTarget();
     }
-    // A press just before the crosshair appears still counts.
-    if (c.snatch) this.snatchUntil = this.time + 0.5;
+    // A press just before the crosshair appears still counts. A second press in the swoop must not start it again.
+    if (this.mode === 'swooping' || this.mode === 'returning') this.snatchUntil = -1;
+    else if (c.snatch) this.snatchUntil = this.time + 0.5;
     if (this.time < this.snatchUntil && this.target && this.landing === 0) {
       this.snatchUntil = -1;
       this.beginSwoop();
@@ -482,11 +488,15 @@ export class BirdSim {
 
     // A vehicle close below: match its speed and step onto the roof.
     if (braking || sinking) {
-      for (const lead of LEADS) {
-        const roof = this.ctx.life.surfaces.surfaceAt(p.x + dx * lead, p.z + dz * lead, p.y + 0.4);
-        if (!roof?.carrier || p.y - roof.y > 7) continue;
-        this.beginLanding(p.x + dx * lead, p.z + dz * lead, p.y + 0.4);
-        if (this.landing > 0) return;
+      for (let lead = 0; lead < ROOF_REACH && this.clearance < 14; lead += ROOF_STEP) {
+        for (const side of ROOF_SIDES) {
+          const x = p.x + dx * lead - dz * side, z = p.z + dz * lead + dx * side;
+          const roof = this.ctx.life.surfaces.surfaceAt(x, z, p.y + 1.2);
+          // Near the vehicle the bird must be above the roof. From further away it can still rise a little.
+          if (!roof?.carrier || p.y - roof.y > 8 || p.y - roof.y < 0.5 - lead * 0.2) continue;
+          this.beginLanding(x, z, p.y + 1.2);
+          if (this.landing > 0) return;
+        }
       }
     }
     if (braking && f.airspeed < 9.5 && this.clearance < 7) {
@@ -550,6 +560,12 @@ export class BirdSim {
     this.l0.copy(this.position);
     const way = this.l0.distanceTo(this.l1);
     this.landSeconds = clamp(way / Math.max(2.4, this.velocity.length() * 0.52), 0.55, 2.4);
+    if (perch.carrier) {
+      // The roof drives away from the bird or towards it. Only the difference of the speeds counts.
+      const roof = perch.carrier.roof(this.v2);
+      const away = roof ? roof.speed * Math.cos(roof.yaw - this.yaw) : 0;
+      this.landSeconds = clamp(way / Math.max(5, this.velocity.length() * 0.8 - away), 0.7, 2.4);
+    }
     this.lm0.copy(this.velocity).multiplyScalar(this.landSeconds);
     this.landing = 1e-4;
     perch.spawn = false;

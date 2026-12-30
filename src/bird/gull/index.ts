@@ -90,6 +90,11 @@ export class Gull {
   gazeYaw = 0;
   gazePitch = 0;
   private firstShift = 0;
+  private readonly foodScale = new Vector3();
+  private readonly eye = new Vector3();
+  private readonly foodFirst = new Matrix4();
+  /** Size of the food in first person, 0 to 1. A whole fish at the tip of the bill would hide the way ahead. */
+  foodFit = 1;
   /** Gap between the primaries, radians per feather. A gull keeps the hand closed and pointed in fast flight. */
   private fingers = 0;
 
@@ -173,13 +178,30 @@ export class Gull {
   /**
    * First-person view: only the bill and the wings are drawn. A gull sees far to the sides, a screen does not. So the
    * wings are drawn through a lens that is `wide` times wider, and they move forward by `shift` metres. Then the
-   * leading edges come into the picture at the sides during the beat and the wing roots stay outside.
+   * leading edges come into the picture at the sides during the beat and the wing roots stay outside. `rise` lifts the
+   * eye above the bill, metres, so the bill stays small in a tall picture.
    */
-  setFirstPerson(on: boolean, wide = 1, shift = 0): void {
+  setFirstPerson(on: boolean, wide = 1, shift = 0, rise = 0): void {
     this.uniforms.uFirst.value = on ? wide : 0;
     this.firstShift = on ? shift : 0;
+    this.eye.copy(EYE).y += rise;
+    // The food has its real place nearer than the near plane. This is the same place in the picture, but larger and
+    // further away.
+    const k = FOOD_SCALE;
+    this.foodFirst.makeScale(k, k, k).setPosition(0, this.eye.y + (-0.006 - this.eye.y) * k, this.eye.z + (-0.106 - this.eye.z) * k);
     // From above, the lower bill is only a view into the open mouth.
     this.jaw.scale.setScalar(on ? 0.001 : 1);
+  }
+
+  /** Takes the pose of the current drive at once, without a blend. For the start in the air and after a teleport. */
+  snap(): void {
+    const { mode } = this.drive;
+    this.weightGround = mode === 'ground' ? 1 : 0;
+    this.weightWater = mode === 'water' ? 1 : 0;
+    this.closed = mode === 'air' ? 0 : 1;
+    this.phase = 0;
+    this.action = null;
+    this.update(0);
   }
 
   /** `idle` turns the small habits (looking, preening, calling) of a standing bird on. */
@@ -327,7 +349,8 @@ export class Gull {
     this.skeletonRoot.updateMatrixWorld(true);
     this.mesh.skeleton.update();
     // The holder of the food follows the head bone.
-    this.billTip.matrix.copy(this.head.matrixWorld).multiply(this.firstShift > 0 ? BILL_TIP_FIRST : BILL_TIP);
+    this.billTip.matrix.copy(this.head.matrixWorld).multiply(this.firstShift > 0 ? this.foodFirst : BILL_TIP);
+    if (this.firstShift > 0) this.billTip.matrix.scale(this.foodScale.setScalar(this.foodFit));
     this.billTip.matrixWorldNeedsUpdate = true;
   }
 
@@ -337,7 +360,7 @@ export class Gull {
    */
   hangOn(camera: Vector3, turn: Quaternion): void {
     this.root.quaternion.setFromRotationMatrix(this.head.matrixWorld).invert().premultiply(turn);
-    this.root.position.copy(EYE).applyMatrix4(this.head.matrixWorld).applyQuaternion(this.root.quaternion).negate().add(camera);
+    this.root.position.copy(this.eye).applyMatrix4(this.head.matrixWorld).applyQuaternion(this.root.quaternion).negate().add(camera);
   }
 }
 
@@ -346,5 +369,4 @@ const HEAD = new Vector3(0, 0.007, -0.043);
 const EYE = new Vector3(0, 0.034, -0.045);
 /** Holder of the food in the bill. */
 const BILL_TIP = new Matrix4().compose(new Vector3(0, -0.008, -0.106), new Quaternion().setFromEuler(new Euler(0, 0, 0)), new Vector3(1, 1, 1));
-/** The same place in the first-person picture, but larger and further away: the real place is nearer than the near plane. */
-const BILL_TIP_FIRST = new Matrix4().compose(new Vector3(0, 0.034 + (-0.006 - 0.034) * 2.6, -0.045 + (-0.106 + 0.045) * 2.6), new Quaternion(), new Vector3(2.6, 2.6, 2.6));
+const FOOD_SCALE = 2.6;

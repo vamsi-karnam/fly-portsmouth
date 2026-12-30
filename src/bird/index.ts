@@ -2,7 +2,7 @@
  * The player: a herring gull. This class joins the simulation (sim.ts), the model (gull), the camera, the input and the
  * crosshair, and gives the other systems the `PlayerApi`.
  */
-import { CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3, type Object3D } from 'three';
+import { Box3, CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3, type Object3D } from 'three';
 import type { Carrier, GameContext, GameSystem, PlayerApi, PlayerMode, SnatchTarget, ViewMode } from '../core/contracts';
 import { BirdCamera } from './camera';
 import { Crosshair } from './crosshair';
@@ -16,6 +16,8 @@ import { BirdSim } from './sim';
 const WINTER = new Set([9, 10, 11, 0, 1]);
 /** The wings lie this much further forward in the first-person view, metres, so the wrists reach the picture. */
 const WING_SHIFT = 0.168;
+/** Longer food is drawn this wide in the first-person view, metres. More than this hides the way ahead. */
+const FOOD_WIDTH = 0.056;
 
 export class Bird implements GameSystem, PlayerApi {
   readonly name = 'bird';
@@ -33,6 +35,8 @@ export class Bird implements GameSystem, PlayerApi {
   private lastDropping = 0;
   private food: Object3D | null = null;
   private eaten = false;
+  /** The model takes its next pose without a blend. */
+  private snap = true;
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
   private readonly look = { yaw: 0, pitch: 0, zoom: 1 };
   private readonly work = { power: 0, tuck: 0, flare: 0 };
@@ -108,6 +112,7 @@ export class Bird implements GameSystem, PlayerApi {
   teleport(x: number, y: number, z: number, yaw?: number): void {
     this.sim.teleport(x, y, z, yaw);
     this.rig.cut();
+    this.snap = true;
   }
   impulse(v: Vector3): void {
     this.sim.impulse(v);
@@ -126,6 +131,7 @@ export class Bird implements GameSystem, PlayerApi {
     this.shadow = softShadow();
     ctx.scene.add(this.shadow);
     if (ctx.options.view) this.viewMode = ctx.options.view;
+    this.rig.blend = this.viewMode === 'first' ? 1 : 0;
     if (ctx.options.debug) this.debugTarget = new DebugTarget(ctx.scene);
     if (ctx.options.at) this.rig.intro = 0;
 
@@ -134,7 +140,6 @@ export class Bird implements GameSystem, PlayerApi {
       this.flapMessage.power = power;
       ctx.events.emit('player:flap', this.flapMessage);
     };
-    ctx.events.on('game:start', () => (this.started = true));
     ctx.events.on('game:pause', () => this.input.release());
     ctx.events.on('player:takeoff', ({ reason }) => {
       if (reason !== 'input') this.gull.startle();
@@ -146,6 +151,8 @@ export class Bird implements GameSystem, PlayerApi {
       this.eaten = false;
       if (!this.food) return;
       this.food.position.set(0, 0, 0);
+      const { x, y, z } = new Box3().setFromObject(this.food).getSize(new Vector3());
+      this.gull.foodFit = Math.min(1, FOOD_WIDTH / Math.max(x, y, z, 0.001));
       this.gull.billTip.add(this.food);
     });
     ctx.events.on('snatch:end', () => this.swallow());
@@ -156,6 +163,7 @@ export class Bird implements GameSystem, PlayerApi {
     const now = performance.now();
     const real = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
+    if (!ctx.paused) this.started = true;
     const { sim, input, gull } = this;
     const perched = sim.mode === 'perched' || sim.mode === 'riding' || sim.mode === 'floating';
     const controls = input.update(real, perched);
@@ -182,12 +190,12 @@ export class Bird implements GameSystem, PlayerApi {
     sim.update(dt, controls);
 
     // On the title screen the gull is alive although the city waits.
-    const animate = this.started || !ctx.paused ? dt : real;
+    const animate = this.started ? dt : real;
     this.pose(animate, perched);
     this.look.yaw = input.lookYaw;
     this.look.pitch = input.lookPitch;
     this.look.zoom = input.zoom;
-    this.rig.update(real, sim, this.viewMode, ctx.world, this.look, this.started || !ctx.paused, this.calm.matches);
+    this.rig.update(real, sim, this.viewMode, ctx.world, this.look, this.started, this.calm.matches);
     this.place(ctx);
     const swooping = sim.mode === 'swooping';
     this.aim.update(ctx.paused ? null : swooping ? sim.swoop.target : sim.target, swooping, ctx.camera, real);
@@ -234,6 +242,8 @@ export class Bird implements GameSystem, PlayerApi {
     const share = first ? 0 : 1;
     gull.gazeYaw = perched ? clamp(this.input.lookYaw, -1.2, 1.2) * share * 0.6 : 0;
     gull.gazePitch = 0;
+    if (this.snap) gull.snap();
+    this.snap = false;
     gull.update(dt, perched && !first);
   }
 
@@ -241,7 +251,7 @@ export class Bird implements GameSystem, PlayerApi {
   private place(ctx: GameContext): void {
     const { sim, gull, rig } = this;
     const first = rig.blend > 0.86;
-    gull.setFirstPerson(first, rig.wide, WING_SHIFT);
+    gull.setFirstPerson(first, rig.wide, WING_SHIFT, 0.009 * smooth(1, 0.5, ctx.camera.aspect));
     gull.mesh.castShadow = !first;
     if (first) {
       gull.hangOn(ctx.camera.position, rig.headTurn);

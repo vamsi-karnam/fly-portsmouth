@@ -16,14 +16,14 @@ export class DebugTarget implements SnatchTarget {
   constructor(scene: Scene) {
     const cone = new Mesh(new ConeGeometry(0.09, 0.2, 12).rotateX(Math.PI), new MeshLambertMaterial({ color: 0xf2efe6 }));
     this.mesh.add(cone);
-    for (let i = 0; i < 7; i++) this.mesh.add(this.chip().translateX((i - 3) * 0.018).translateY(0.11 + (i % 3) * 0.015));
+    for (let i = 0; i < 7; i++) this.mesh.add(this.chip(((i * 0.37) % 0.4) - 0.2).translateX((i - 3) * 0.018).translateY(0.11 + (i % 3) * 0.015));
     this.mesh.visible = false;
     scene.add(this.mesh);
   }
 
-  private chip(): Mesh {
+  private chip(lean = 0): Mesh {
     const chip = new Mesh(new BoxGeometry(0.014, 0.085, 0.014), new MeshLambertMaterial({ color: 0xe9b949 }));
-    chip.rotation.z = Math.random() * 0.4 - 0.2;
+    chip.rotation.z = lean;
     return chip;
   }
 

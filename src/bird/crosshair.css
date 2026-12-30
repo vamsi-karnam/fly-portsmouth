@@ -10,6 +10,7 @@
 .aim svg g { transition: transform .3s; }
 .aim-dive svg g { transform: rotate(45deg) scale(.62); }
 .aim-label { position: absolute; left: 0; top: 46px; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; padding: 3px 11px 3px 4px; border-radius: 99px; background: #0b1a24d9; color: #f6f9fb; font: 500 14px/1.4 system-ui, 'Segoe UI', sans-serif; white-space: nowrap; box-shadow: 0 1px 6px #0006; }
+.aim-low .aim-label { top: auto; bottom: 46px; }
 .aim-on .aim-label { animation: aim-label .3s .12s ease-out both; }
 .aim-label b { font-weight: 500; }
 .aim-label kbd { min-width: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 99px; background: #ffd54a; color: #1c1503; font: 700 13px/22px system-ui, 'Segoe UI', sans-serif; text-align: center; }
@@ -18,6 +19,7 @@
 .aim-touch button { left: -64px; top: -64px; width: 128px; height: 128px; }
 .aim-touch svg { width: 104px; height: 104px; margin: 12px; }
 .aim-touch .aim-label { top: 54px; }
+.aim-touch.aim-low .aim-label { top: auto; bottom: 54px; }
 @keyframes aim-lock { from { transform: scale(1.9) rotate(-38deg); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes aim-label { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
