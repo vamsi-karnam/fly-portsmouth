@@ -284,7 +284,7 @@ export const CATALOGUE: readonly LandmarkInfo[] = [
   {
     // Built 1867-78 as a last line of defence: https://en.wikipedia.org/wiki/Spitbank_Fort
     // Closed until further notice: https://www.visitportsmouth.co.uk/listing/spitbank-fort/94589101/
-    id: 'spitbank-fort', name: 'Spitbank Fort', model: 'spitbank-fort', kind: 'fort', x: 634.7, z: 2844, radius: 260,
+    id: 'spitbank-fort', name: 'Spitbank Fort', model: 'spitbank-fort', kind: 'fort', x: 640, z: 2840, radius: 260,
     text: 'A round fort in the sea, finished in 1878 in case the French came. They did not. It has been a hotel since then, with quite a moat.',
     link: `${VISIT}/spitbank-fort/94589101/`,
   },
@@ -296,7 +296,7 @@ export const CATALOGUE: readonly LandmarkInfo[] = [
   },
   {
     // 61 m across, completed 1880, 1.4 miles from the Isle of Wight: https://en.wikipedia.org/wiki/No_Man%27s_Land_Fort
-    id: 'no-mans-fort', name: 'No Man’s Land Fort', model: 'no-mans-fort', kind: 'fort', x: 800, z: 6300, radius: 420,
+    id: 'no-mans-fort', name: 'No Man’s Land Fort', model: 'no-mans-fort', kind: 'fort', x: 974.8, z: 6293.4, radius: 420,
     text: 'The twin of Horse Sand Fort, finished in 1880 and closer to the Isle of Wight. It took fifteen years to build, and by then nobody wanted to invade.',
     link: 'https://en.wikipedia.org/wiki/No_Man%27s_Land_Fort',
   },

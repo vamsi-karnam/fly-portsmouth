@@ -7,7 +7,7 @@ describe('start of the game', () => {
   const tower = CATALOGUE.find((l) => l.id === 'spinnaker-tower')!;
 
   it('puts the gull on the axis of the Spinnaker Tower', () => {
-    // The platform has a radius of 0.62 m, so a few centimetres matter.
+    // The platform has a radius of 0.46 m, so a few centimetres matter.
     expect(Math.hypot(SPAWN.x - tower.x, SPAWN.z - tower.z)).toBeLessThan(0.05);
   });
 

@@ -293,7 +293,7 @@ export class Kit {
     return this;
   }
 
-  /** Joins cross sections that have the same number of points. Sections run anticlockwise when seen along the path. */
+  /** Joins cross sections that have the same number of points. Sections run clockwise when seen along the path. */
   loft(sections: readonly P3[][], opts: { closed?: boolean; smooth?: boolean; caps?: boolean } = {}): this {
     const { closed = true, smooth = false, caps = false } = opts;
     const n = sections[0]!.length;

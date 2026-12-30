@@ -37,8 +37,8 @@ const ROOF_SIDES = [0, 1.1, -1.1] as const;
 /** Below this height a sinking bird lands. */
 const SKIM_BAND = 1.75;
 
-/** Heading at the start: over the harbour mouth, with Old Portsmouth on the left. */
-export const START_YAW = 3.42;
+/** Heading at the start, 340 degrees: HMS Warrior and the dockyard in front, the city on the right, Portsdown Hill behind. */
+export const START_YAW = (340 * Math.PI) / 180;
 
 interface Perch {
   kind: SurfaceKind;

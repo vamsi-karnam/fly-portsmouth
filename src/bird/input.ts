@@ -14,6 +14,14 @@ const DOUBLE_TAP_MS = 320;
 
 const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space']);
 
+/** Choices of the player from the menu. The interface writes them. */
+export const preferences = {
+  /** True: up arrow = down, like the stick of an aircraft. Touch always follows the finger. */
+  invert: true,
+  /** Camera distance, 1 = normal. The mouse wheel changes it too. */
+  distance: 1,
+};
+
 interface Finger {
   id: number;
   /** Point where the drag starts. It follows the finger when the finger goes far, so a turn back works at once. */
@@ -30,8 +38,13 @@ export class BirdInput {
   /** Camera turn from the mouse or the right stick, radians. Returns to 0 by itself. */
   lookYaw = 0;
   lookPitch = 0;
-  /** Camera distance from the mouse wheel, 1 = normal. */
-  zoom = 1;
+  /** Camera distance from the mouse wheel or the menu, 1 = normal. */
+  get zoom(): number {
+    return preferences.distance;
+  }
+  set zoom(v: number) {
+    preferences.distance = v;
+  }
 
   private readonly keys = new Set<string>();
   private first: Finger | null = null;
@@ -110,7 +123,7 @@ export class BirdInput {
     let brake = k('KeyS');
     let turn = Math.min(1, k('KeyD') + k('ArrowRight')) - Math.min(1, k('KeyA') + k('ArrowLeft'));
     // Like the stick of an aircraft: up arrow pushes the nose down, down arrow pulls it up.
-    let climb = k('ArrowDown') - k('ArrowUp');
+    let climb = (k('ArrowDown') - k('ArrowUp')) * (preferences.invert ? 1 : -1);
     let burst = k('ShiftLeft') + k('ShiftRight') > 0;
     if (burst && !brake && climb <= 0) forward = 1;
 

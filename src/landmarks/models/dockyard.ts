@@ -533,7 +533,8 @@ const escort = (length: number, beam: number, tall: boolean) => (b: Kit): void =
 /** The small monitor from 1915 next to HMS Victory, in her black, white and blue disguise paint. */
 function monitor(b: Kit): void {
   const label = 'HMS M33';
-  b.at(0, 0, 0, 91, () => {
+  // The dock is not cut out of the ground in the game, so the ship stands higher than the real one.
+  b.at(0, 3.6, 0, 91, () => {
     const s = shape({ length: 53, beam: 9.4, keel: -4, rail: 1.2, water: -1.6, sheer: [0.2, 1], rake: [2, 1.5], bow: 0.35, stern: 0.25, transom: 0.4 });
     hull(b, s, [[0, 0.45, 0x5a3230], [0.45, 1, 0xd7dcdc]], { deck: 0x8c8574, deckAt: 0.97, steps: 18 });
     hullSolids(b, s, label, 0.97, 5);

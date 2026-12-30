@@ -5,7 +5,7 @@
  * surf = (u, v, pattern): u and v count pattern cells. glow.rgb = lamp light that falls on the surface at night,
  * glow.a = number of the landmark in the merged far mesh.
  */
-import { AdditiveBlending, Color, LineBasicMaterial, MeshLambertMaterial, ShaderMaterial, SpriteMaterial, CanvasTexture, Vector2 } from 'three';
+import { AdditiveBlending, LineBasicMaterial, MeshLambertMaterial, ShaderMaterial, Vector2 } from 'three';
 
 export const MAX_FAR = 56;
 
@@ -38,8 +38,9 @@ uniform vec2 uFar[${MAX_FAR}];
 const VERTEX_COLOUR = /* glsl */ `
 vColor = vec4(pow(color.rgb, vec3(2.2)), 1.0);
 vSurf = surf;
-// Floodlights stand low on one side, so the light must fall off around the shape.
-vGlow = glow.rgb * glow.rgb * 4.0 * (0.6 + 0.55 * dot(normalize(mat3(modelMatrix) * normal), vec3(0.42, -0.5, 0.757)));
+// Floodlights stand low on one side, so the light must fall off around the shape and leave the roofs dark.
+vec3 lmFace = normalize(mat3(modelMatrix) * normal);
+vGlow = glow.rgb * glow.rgb * 4.0 * (0.6 + 0.55 * dot(lmFace, vec3(0.42, -0.5, 0.757))) * (1.0 - 0.6 * max(0.0, lmFace.y));
 vSeed = glow.a * 255.0;
 `;
 
@@ -240,21 +241,38 @@ export const nearMaterial = patch(new MeshLambertMaterial({ vertexColors: true }
 export const farMaterial = patch(new MeshLambertMaterial({ vertexColors: true }), true);
 export const ropeMaterial = new LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.7, depthWrite: false });
 
+/** Size of one metre on the screen at one metre distance, and how fast mist hides a lamp. */
+export const lampView = { uScale: { value: 600 }, uHaze: { value: 0 } };
+
 /** Lamps: soft round lights with a size in metres and never smaller than two pixels. */
-export const lampMaterial = new ShaderMaterial({
-  uniforms: { uLamps: shared.uLamps, uScale: { value: 600 }, uHaze: { value: 0 } },
+const lamps = (far: boolean) => new ShaderMaterial({
+  uniforms: { uLamps: shared.uLamps, uScale: lampView.uScale, uHaze: lampView.uHaze, uFar: shared.uFar },
+  defines: far ? { FAR_MESH: '' } : {},
   vertexShader: /* glsl */ `
     attribute vec4 lamp;
     uniform float uScale;
     uniform float uHaze;
+    #ifdef FAR_MESH
+    attribute float owner;
+    uniform vec2 uFar[${MAX_FAR}];
+    #endif
     varying vec3 vLamp;
     void main() {
-      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      vec3 at = position;
+      #ifdef FAR_MESH
+      vec2 state = uFar[int(owner + 0.5)];
+      at.y += state.y;
+      #endif
+      vec4 mv = modelViewMatrix * vec4(at, 1.0);
       gl_Position = projectionMatrix * mv;
       float distance = max(1.0, -mv.z);
       float size = lamp.w * uScale / distance;
       gl_PointSize = clamp(size, 2.0, 220.0);
       vLamp = lamp.rgb * min(1.0, 0.35 + size * 0.25) * exp(-distance * uHaze);
+      #ifdef FAR_MESH
+      // The detailed model brings its own lamps.
+      if (state.x < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      #endif
     }`,
   fragmentShader: /* glsl */ `
     uniform float uLamps;
@@ -267,16 +285,5 @@ export const lampMaterial = new ShaderMaterial({
     }`,
   transparent: true, depthWrite: false, blending: AdditiveBlending,
 });
-
-/** Tall soft cloud of light around a floodlit tower. The texture is painted here, so there is no file to load. */
-export function haloMaterial(hex: number): SpriteMaterial {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 128;
-  const c = canvas.getContext('2d')!;
-  const tint = new Color(hex).getStyle().replace('rgb', 'rgba');
-  const gradient = c.createRadialGradient(64, 64, 2, 64, 64, 64);
-  for (const [stop, alpha] of [[0, 0.9], [0.18, 0.5], [0.42, 0.2], [0.7, 0.06], [1, 0]] as const) gradient.addColorStop(stop, tint.replace(')', `,${alpha})`));
-  c.fillStyle = gradient;
-  c.fillRect(0, 0, 128, 128);
-  return new SpriteMaterial({ map: new CanvasTexture(canvas), transparent: true, depthWrite: false, blending: AdditiveBlending, fog: false, opacity: 0 });
-}
+export const lampMaterial = lamps(false);
+export const farLampMaterial = lamps(true);

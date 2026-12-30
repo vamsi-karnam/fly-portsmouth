@@ -4,11 +4,12 @@
  * Each group has one merged "far" mesh with all its landmarks (one draw call). Near the camera the detailed model
  * of a landmark takes over, and the shader hides that landmark in the far mesh.
  */
-import { BufferGeometry, Float32BufferAttribute, Group, LineSegments, Mesh, Points, Sprite } from 'three';
+import { BufferGeometry, Float32BufferAttribute, Group, LineSegments, Mesh, Points } from 'three';
 import type { GameContext, GameSystem, WorldQuery } from '../core/contracts';
 import type { Solid } from '../world/query';
+import { TowerGlow } from './glow';
 import { Kit, type Model, type Mover } from './kit';
-import { farMaterial, haloMaterial, lampMaterial, MAX_FAR, nearMaterial, ropeMaterial, shared } from './material';
+import { farLampMaterial, farMaterial, lampMaterial, lampView, MAX_FAR, nearMaterial, ropeMaterial, shared } from './material';
 
 interface GroupSource {
   /** Rough centre of the group, to load the nearest first. */
@@ -32,28 +33,33 @@ interface Entry {
   shown: boolean;
   /** Water level of its lake, known when the world is ready. */
   level: number | null;
-  solids: { solid: Solid; bottom: number; top: number }[];
+  /** Solids of a floating model. The world keeps the same objects, so a change here moves them with the tide. */
+  solids: { solid: { bottom: number; top: number }; bottom: number; top: number }[];
   movers: { pivot: Group; mover: Mover }[];
 }
 
 const canAddSolid = (world: WorldQuery): world is WorldQuery & { addSolid(solid: Solid): void } =>
   typeof (world as { addSolid?: unknown }).addSolid === 'function';
 
-function lampPoints(kits: readonly { kit: Kit; x: number; z: number }[]): Points | null {
+/** With an id for each kit, the lamps follow the far mesh: hidden near the camera, lifted by the tide. */
+function lampPoints(kits: readonly { kit: Kit; x: number; z: number; id?: number }[], far = false): Points | null {
   const pos: number[] = [];
   const lamp: number[] = [];
-  for (const { kit, x, z } of kits) {
+  const owner: number[] = [];
+  for (const { kit, x, z, id = 0 } of kits) {
     for (let i = 0; i < kit.lamps.length; i += 7) {
       const l = kit.lamps;
       pos.push(l[i]! + x, l[i + 1]!, l[i + 2]! + z);
       lamp.push(l[i + 4]!, l[i + 5]!, l[i + 6]!, l[i + 3]!);
+      owner.push(id);
     }
   }
   if (!pos.length) return null;
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(pos, 3));
   g.setAttribute('lamp', new Float32BufferAttribute(lamp, 4));
-  const points = new Points(g, lampMaterial);
+  if (far) g.setAttribute('owner', new Float32BufferAttribute(owner, 1));
+  const points = new Points(g, far ? farLampMaterial : lampMaterial);
   points.renderOrder = 3;
   return points;
 }
@@ -96,7 +102,7 @@ export class Landmarks implements GameSystem {
   private readonly entries: Entry[] = [];
   private readonly waiting: GroupSource[] = [...GROUPS];
   private loading = false;
-  private readonly halos: { sprite: Sprite; strength: number }[] = [];
+  private readonly glow = new TowerGlow(this.root);
 
   async init(ctx: GameContext): Promise<void> {
     ctx.scene.add(this.root);
@@ -104,18 +110,6 @@ export class Landmarks implements GameSystem {
     this.sort(at ? at[0] : ctx.player.position.x, at ? at[2] : ctx.player.position.z);
     // The bird starts on a landmark, so the nearest group must be there before the first frame.
     await this.loadNext(ctx);
-    this.halo(0x9a3cff, -69, 70, 72, 150, 190, 0.6);
-    this.halo(0x8a2be2, -69, 24, 66, 130, 90, 0.75);
-  }
-
-  private halo(hex: number, x: number, y: number, z: number, w: number, h: number, strength: number): void {
-    const sprite = new Sprite(haloMaterial(hex));
-    sprite.position.set(x, y, z);
-    sprite.scale.set(w, h, 1);
-    sprite.visible = false;
-    sprite.renderOrder = 2;
-    this.root.add(sprite);
-    this.halos.push({ sprite, strength });
   }
 
   private sort(x: number, z: number): void {
@@ -144,7 +138,7 @@ export class Landmarks implements GameSystem {
     const far = new Mesh(Kit.merge(kits), farMaterial);
     far.receiveShadow = true;
     this.root.add(far);
-    const lamps = lampPoints(kits);
+    const lamps = lampPoints(kits, true);
     if (lamps) this.root.add(lamps);
   }
 
@@ -153,23 +147,17 @@ export class Landmarks implements GameSystem {
     shared.uTime.value = (shared.uTime.value + dt) % 3600;
     shared.uLamps.value = env.lamps;
     // Lines take no light, so they must darken with the day.
-    ropeMaterial.color.setScalar(0.08 + 0.92 * env.daylight);
+    ropeMaterial.color.setScalar(0.012 + 0.988 * env.daylight);
     shared.uHours.value = env.hours;
     // Most windows go dark after midnight.
     const late = env.hours < 5.5 ? 1 : env.hours > 22 ? (env.hours - 22) / 2 : 0;
     shared.uLit.value = 0.62 - 0.45 * Math.min(1, late);
     shared.uWind.value = Math.min(1, Math.hypot(env.wind.x, env.wind.z) / 12);
-    lampMaterial.uniforms.uScale!.value = ctx.renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
-    lampMaterial.uniforms.uHaze!.value = 2.2 / Math.max(300, env.visibilityM);
+    lampView.uScale.value = ctx.renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    lampView.uHaze.value = 2.2 / Math.max(300, env.visibilityM);
 
-    // Mist makes the purple cloud larger and softer, but hides it from far away.
+    this.glow.update(ctx);
     const p = camera.position;
-    for (const { sprite, strength } of this.halos) {
-      const distance = sprite.position.distanceTo(p);
-      sprite.visible = env.lamps > 0.02;
-      const inside = Math.min(1, distance / 160);
-      sprite.material.opacity = env.lamps * strength * inside * Math.exp((-1.6 * distance) / Math.max(300, env.visibilityM));
-    }
 
     if (!this.loading && this.waiting.length && !ctx.paused) {
       this.loading = true;

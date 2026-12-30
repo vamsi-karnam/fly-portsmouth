@@ -10,8 +10,12 @@ import { along, figure, lampPost, mast, PORTLAND, shift, SLATE, STEEL, unionFlag
 
 const TOWER = { x: -69.35, z: 64.43 };
 const PURPLE = 0x8a2cff;
+/** Pale lilac: what is left of the purple light at the very top. */
+const MOON = 0xc9a8ff;
 /** Top of the small platform on the spire. The game starts here. */
 export const TOWER_TOP = 170.5;
+/** Radius of that platform. */
+const PLATE = 0.46;
 
 /** Bow: x, height above datum, z, all from the building parts, plus the foot on the quay. */
 const BOW_WEST: P3[] = [
@@ -54,22 +58,45 @@ function spinnaker(b: Kit): void {
     return SHAFT.map(([px, pz]) => [px * s + 4.72 * off, pz * s + 1.6 * off]);
   };
   const levels = hi ? [-3, 8, 16, 24, 32, 42, 52, 62, 72, 84, 98, 112] : [-3, 20, 45, 75, 112];
-  b.paint(STEEL, PLATES, 3, 6).light(PURPLE, 1.35, 5, 120, 0.4);
+  b.paint(STEEL, PLATES, 3, 6).light(PURPLE, 1.12, 5, 120, 0.3);
   for (const side of [-1, 1]) {
     b.loft(levels.map((y) => shaftAt(side, y).reverse().map((p): P3 => [p[0], y, p[1]])));
     for (let y = -2; y < 98; y += 14) b.block(shaftAt(side, y + 7), y, y + 14, label);
   }
   // Spire, concave like the real one.
-  const spire: P2[] = [[96, 1.42], [112, 1.16], [122, 0.88], [132, 0.62], [143, 0.42], [154, 0.27], [165, 0.15], [168.3, 0.11]];
-  b.light(PURPLE, 0.45, 96, 170, 0.2).loft(spire.map(([y, s]) => SHAFT.map(([px, pz]): P3 => [px * s * 1.12, y, pz * s * 0.86]).reverse()));
+  const spire: P2[] = [[96, 1.42], [112, 1.16], [122, 0.88], [132, 0.62], [143, 0.42], [154, 0.27], [165, 0.15], [167.2, 0.12]];
+  b.light(PURPLE, 0.36, 96, 170, 0.12).loft(spire.map(([y, s]) => SHAFT.map(([px, pz]): P3 => [px * s * 1.12, y, pz * s * 0.86]).reverse()));
   for (let i = 0; i + 1 < spire.length; i++) {
     const s = (spire[i]![1] + spire[i + 1]![1]) / 2;
     b.block(SHAFT.map(([px, pz]) => [px * s * 1.12, pz * s * 0.86]), spire[i]![0], spire[i + 1]![0], label);
   }
-  // Lamp cage and the platform where the gull stands.
-  b.dark().paint(0x3a3f44).cyl(0, 167.2, 0, 0.42, 1.3, 8).paint(STEEL).solid(label).cyl(0, 168.5, 0, 0.3, TOWER_TOP - 168.8, 8, 0.24)
-    .cyl(0, TOWER_TOP - 0.3, 0, 0.62, 0.3, 10).solid(null);
-  b.lamp(0, 168.1, 0, 7, 0xff2618).lamp(0, 168.1, 0, 2.5, 0xffb0a0);
+  // Lamp cage, then a slim mast with a small round grating. The gull stands on the grating at the start of the game,
+  // so it is seen from one metre away: thin plate, tube rim, brackets, a lightning rod on one side.
+  b.dark().paint(0x3a3f44).cyl(0, 167.2, 0, 0.36, 0.08, hi ? 14 : 6).cyl(0, 168.4, 0, 0.36, 0.08, hi ? 14 : 6);
+  if (hi) for (const [px, pz] of Kit.ring(0, 0, 0.33, 6)) b.bar([px, 167.2, pz], [px, 168.45, pz], 0.035);
+  b.light(0xff2618, 1.5).paint(0x9a2014).cyl(0, 167.28, 0, 0.17, 1.12, hi ? 10 : 5);
+  // The red lamp shines up at the grating. A little lilac light on top lets the gull find its feet at night.
+  b.light(0xff3020, 0.5, 168.5, 170.4, 0.2).paint(0xbfc6ca, METAL, 0.12).cyl(0, 168.48, 0, 0.13, TOWER_TOP - 168.6, hi ? 12 : 5, 0.075);
+  b.light(MOON, 0.24).solid(null).paint(0xaab2b7, METAL, 0.09).cyl(0, TOWER_TOP - 0.035, 0, PLATE, 0.035, hi ? 28 : 8).cap(Kit.ring(0, 0, PLATE, hi ? 28 : 8), TOWER_TOP - 0.035, true);
+  b.block(Kit.ring(0, 0, PLATE, 10), TOWER_TOP - 0.3, TOWER_TOP, label).block(Kit.ring(0, 0, 0.14, 6), 167.2, TOWER_TOP - 0.3, label);
+  if (hi) {
+    const rim = (r: number, y: number, thick: number, n = 28) => {
+      const ring = Kit.ring(0, 0, r, n).map(([px, pz]): P3 => [px, y, pz]);
+      b.tube([...ring, ring[0]!], thick, 6);
+    };
+    b.light(MOON, 0.36).paint(0x7f898f);
+    rim(PLATE, TOWER_TOP - 0.018, 0.024);
+    rim(0.13, TOWER_TOP - 0.62, 0.022, 14);
+    b.light(0xff3020, 0.34);
+    for (const [px, pz] of Kit.ring(0, 0, 1, 6)) b.bar([px * 0.1, TOWER_TOP - 0.62, pz * 0.1], [px * (PLATE - 0.04), TOWER_TOP - 0.045, pz * (PLATE - 0.04)], 0.022, 0.03);
+    // Bolts, clamp and copper rod.
+    b.light(MOON, 0.24);
+    for (const [px, pz] of Kit.ring(0, 0, PLATE - 0.07, 12)) b.paint(0x5d666b).cyl(px, TOWER_TOP, pz, 0.012, 0.008, 6);
+    const [rx, rz] = [0.94 * PLATE, 0.34 * PLATE];
+    b.paint(0x4d565b).box(rx, TOWER_TOP - 0.09, rz, 0.06, 0.16, 0.06).paint(0x94694a).cyl(rx, TOWER_TOP - 0.05, rz, 0.011, 0.98, 6, 0.004).ball(rx, TOWER_TOP + 0.5, rz, 0.018, 6);
+    b.paint(0x24282c).tube([[rx, TOWER_TOP - 0.05, rz], [rx * 0.8, TOWER_TOP - 0.25, rz * 0.8], [rx * 0.3, TOWER_TOP - 0.62, rz * 0.3], [0.1, TOWER_TOP - 1.2, 0.03]], 0.008, 4);
+  }
+  b.dark().lamp(0, 168.1, 0, 7, 0xff2618).lamp(0, 168.1, 0, 2.5, 0xffb0a0);
 
   // Gap between the legs: cross links that hold the lift shaft.
   for (const y of [24, 45, 62, 78]) b.paint(STEEL).light(PURPLE, 0.7).at(0, y, 0, 108.7, () => b.box(0, 0, 0, 1.6, 0.6, mix(7, 4, y / 90)).box(0, 1.6, 0, 1.6, 0.25, mix(7, 4, y / 90)));
@@ -89,7 +116,7 @@ function spinnaker(b: Kit): void {
       const c = (s: number, t: number): P3 => [p[0] - TOWER.x + sin * nr * deep * t - cos * wide * s, Math.max(-3, p[1] + ny * deep * t), p[2] - TOWER.z + cos * nr * deep * t + sin * wide * s];
       return [c(-1, 1), c(1, 1), c(1, -1), c(-1, -1)];
     });
-    b.paint(0xf4f6f7, PLATES, 3, 5).light(PURPLE, 1.6, 5, 125, 0.5).loft(sections);
+    b.paint(0xf4f6f7, PLATES, 3, 5).light(PURPLE, 1.36, 5, 125, 0.4).loft(sections);
     for (let i = 0; i + 1 < bow.length; i++) {
       const [p, q] = [bow[i]!, bow[i + 1]!];
       const pad = 0.7;
@@ -156,7 +183,7 @@ function spinnaker(b: Kit): void {
       else b.quad(q[0], q[1], q[2], q[3]);
     }
   }
-  for (const p of [bowAt(BOW_WEST, 119), bowAt(BOW_EAST, 119)]) b.lamp(p[0], p[1] + 1.4, p[2], 4, 0xff2618);
+  for (const p of [bowAt(BOW_WEST, 119), bowAt(BOW_EAST, 119)]) b.lamp(p[0], p[1] + 1.6, p[2], 7, 0xff1408);
   for (const i of [0, 1, 2]) b.lamp(-3.4, DECKS[i]! + 3, 13 - i * 2.5, 9, 0xbfe8ff);
 
   // Visitor centre and restaurant: a round glass building with a white roof ring, half of it over the water.

@@ -23,7 +23,7 @@ export function mast(b: Kit, x: number, y: number, z: number, h: number, r = 0.0
 export function yacht(b: Kit, x: number, z: number, yaw: number, length: number, hull = WHITE): void {
   const w = length * 0.15;
   b.at(x, 0, z, yaw, () => {
-    const section = (t: number, half: number, deck: number): P3[] => [[-half, deck, t], [-half * 0.55, -0.25, t], [half * 0.55, -0.25, t], [half, deck, t]];
+    const section = (t: number, half: number, deck: number): P3[] => [[half, deck, t], [half * 0.55, -0.25, t], [-half * 0.55, -0.25, t], [-half, deck, t]];
     b.paint(hull).loft([section(length * 0.5, w * 0.72, 0.95), section(length * 0.1, w, 0.95), section(-length * 0.3, w * 0.62, 1.1), section(-length * 0.5, 0.03, 1.25)], { closed: false, caps: b.hi });
     b.paint(0xc9b896, PLAIN).cap([[-w * 0.7, length * 0.5], [w * 0.7, length * 0.5], [w, length * 0.1], [w * 0.62, -length * 0.3], [0, -length * 0.5], [-w * 0.62, -length * 0.3], [-w, length * 0.1]], 1);
     if (b.hi) b.paint(hull).box(0, 1, -length * 0.02, w * 1.1, 0.5, length * 0.36).paint(0x202a33).box(0, 1.15, -length * 0.02, w * 1.14, 0.22, length * 0.3);
@@ -192,8 +192,9 @@ export function battlements(b: Kit, path: readonly P2[], y: number, h: number, g
 export function barrel(b: Kit, x: number, y: number, z: number, w: number, h: number, d: number, roof: number, pat = 10): void {
   const n = b.hi ? 10 : 5;
   const p = (i: number, e: number): P3 => [x - Math.cos((i / n) * Math.PI) * (w / 2), y + Math.sin((i / n) * Math.PI) * h, z + (e * d) / 2];
-  for (let i = 0; i < n; i++) b.tri([x, y, z + d / 2], p(i + 1, 1), p(i, 1)).tri([x, y, z - d / 2], p(i, -1), p(i + 1, -1));
   b.keep(() => {
+    b.paint(b.colour);
+    for (let i = 0; i < n; i++) b.tri([x, y, z + d / 2], p(i + 1, 1), p(i, 1)).tri([x, y, z - d / 2], p(i, -1), p(i + 1, -1));
     b.paint(roof, pat, 1.4);
     for (let i = 0; i < n; i++) b.quad(p(i, -1), p(i, 1), p(i + 1, 1), p(i + 1, -1));
   });
@@ -214,10 +215,10 @@ export function tent(b: Kit, x: number, y: number, z: number, r: number, h: numb
 export function lion(b: Kit, x: number, y: number, z: number, yaw: number, s: number, hex: number): void {
   b.at(x, y, z, yaw, () => {
     b.paint(hex);
-    const slice = (d: number, w: number, h: number): P3[] => [[w * s, 0, d * s], [w * s, h * 0.7 * s, d * s], [0, h * s, d * s], [-w * s, h * 0.7 * s, d * s], [-w * s, 0, d * s]];
+    const slice = (d: number, w: number, h: number): P3[] => [[-w * s, 0, d * s], [-w * s, h * 0.7 * s, d * s], [0, h * s, d * s], [w * s, h * 0.7 * s, d * s], [w * s, 0, d * s]];
     b.loft([slice(1.4, 0.4, 0.7), slice(0.8, 0.52, 0.95), slice(0, 0.42, 0.8), slice(-0.7, 0.45, 1.15), slice(-1, 0.3, 1)], { closed: false, caps: true });
-    b.ball(0, 1.28 * s, -0.75 * s, 0.5 * s, b.hi ? 9 : 6).box(0, 1.02 * s, -1.2 * s, 0.38 * s, 0.38 * s, 0.4 * s);
-    for (const k of [-1, 1]) b.bar([k * 0.3 * s, 0.16 * s, -0.5 * s], [k * 0.3 * s, 0.14 * s, -1.6 * s], 0.26 * s);
+    b.ball(0, 1.2 * s, -0.8 * s, 0.56 * s, b.hi ? 12 : 6).ball(0, 1.2 * s, -1.12 * s, 0.36 * s, b.hi ? 8 : 5).box(0, 0.98 * s, -1.42 * s, 0.3 * s, 0.28 * s, 0.24 * s);
+    for (const k of [-1, 1]) b.bar([k * 0.3 * s, 0.16 * s, -0.5 * s], [k * 0.3 * s, 0.14 * s, -1.75 * s], 0.28 * s).ball(k * 0.42 * s, 0.35 * s, 0.9 * s, 0.42 * s, 6);
   });
 }
 

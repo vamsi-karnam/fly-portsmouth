@@ -1,7 +1,7 @@
 /** Southsea sea front, from Clarence Pier to Canoe Lake. */
 import { BRICK, BULBS, GLASS, Kit, METAL, PLATES, RIBBON, SASH, STONE, TILES, mix, type Model, type P2, type P3 } from '../kit';
 import {
-  arch, barrel, battlements, cannon, columns, COOL, COPPER, digits, figure, flagpole, GOLD, jetty, lampPost, leanTo, lion, NAVY, PORTLAND, SLATE, shift, tent, unionFlag, WARM, WHITE,
+  arch, barrel, battlements, cannon, columns, COOL, COPPER, digits, figure, flagpole, GOLD, jetty, lampPost, lion, NAVY, shift, tent, unionFlag, WARM, WHITE,
 } from '../parts';
 import { wedge } from '../ships';
 
@@ -34,7 +34,7 @@ function clarencePier(b: Kit): void {
     // Folded white star roof over the arcade.
     for (let i = 0; i < 6; i++) {
       const [p, q, m] = [i, i + 1, i + 0.5].map((k): P2 => [Math.sin((k / 6) * TAU), Math.cos((k / 6) * TAU)]) as [P2, P2, P2];
-      b.paint(i % 2 ? 0xf4f2ea : YELLOW).tri([-19 + p[0] * 3.6, 11, 1 + p[1] * 3.6], [-19 + q[0] * 3.6, 11, 1 + q[1] * 3.6], [-19 + m[0] * 1.2, 14.2, 1 + m[1] * 1.2]);
+      b.paint(i % 2 ? 0xf4f2ea : YELLOW).tri([-19 + p[0] * 3.6, 11, 1 + p[1] * 3.6], [-19 + q[0] * 3.6, 11, 1 + q[1] * 3.6], [-19 - m[0] * 0.2, 14.2, 1 - m[1] * 0.2]);
     }
 
     // The tower: white grid with yellow and blue panels, glass look-out, flared round roof with red letters.
@@ -257,7 +257,7 @@ function memorial(b: Kit): void {
         const [d, yaw] = [Math.hypot(q[0] - p[0], q[1] - p[1]), (Math.atan2(q[0] - p[0], p[1] - q[1]) * 180) / Math.PI];
         b.at((p[0] + q[0]) / 2, 0, (p[1] + q[1]) / 2, yaw, () => {
           b.solid(label).paint(stone, STONE, 1.4, 0.6).box(0, 1.8, 0, 0.8, 2.3, d + 0.5).solid(null).paint(0xcfc8b8).box(0, 4.1, 0, 1.1, 0.2, d + 0.6);
-          if (hi) for (let k = 0; k < Math.floor(d / 2); k++) b.paint(bronze).box(-s * 0.43, 2.4, (k + 0.5) * 2 - d / 2, 0.08, 1.4, 1.5);
+          if (hi) for (let k = 0; k < Math.floor(d / 2); k++) b.paint(bronze).box(s * 0.43, 2.4, (k + 0.5) * 2 - d / 2, 0.08, 1.4, 1.5);
         });
       }
       b.solid(label).paint(stone, STONE, 1.2, 0.6).box(s * 42, 1.8, -21.6, 5, 3.4, 5.4, null);
@@ -342,7 +342,7 @@ function dday(b: Kit): void {
   for (const [x, z, r, h, top] of [[1313.5, 1824.5, 11.4, 8.4, 11.6], [1296, 1844.5, 6.8, 7, 7.9]] as const) {
     const [cx, cz] = at(x, z);
     b.solid(label).light(COOL, 0.35).paint(wall, STONE, 1.2, 0.5).cyl(cx, 2.6, cz, r, h - 2.6, n, r, roof).solid(null).paint(0x3f6e96).lathe(cx, cz, [[r + 0.05, h - 1.4], [r + 0.05, h - 0.7]], n);
-    b.paint(roof, METAL, 1.2).lathe(cx, cz, [[r * 0.55, h], [r * 0.3, top], [0.01, top + 0.2]], n);
+    b.paint(roof, METAL, 1.2).lathe(cx, cz, [[r * 0.96, h], [r * 0.35, mix(h, top, 0.8)], [0.01, top]], n);
     b.block(Kit.ring(cx, cz, r * 0.42, 8), h, top, label);
   }
   b.solid(label).paint(wall, STONE, 1.2, 0.5);
@@ -392,7 +392,7 @@ function dday(b: Kit): void {
     digits(b, -4.74, 5.1, -L + 6.4, -90, '7074', 0.26, 0x7c2430);
     digits(b, 4.74, 5.1, -L + 10.4, 90, '7074', 0.26, 0x7c2430);
     // Bridge and gun tubs at the stern.
-    b.solid(ship).paint(pale, PLATES, 2, 1.4).box(0, 6.9, L - 5.5, 7.4, 1.6, 7).paint(pale, RIBBON, 1.2, 1.2).box(0, 8.5, L - 6, 4.2, 1.7, 3.4).paint(0xd98a2e).box(0, 9.3, L - 7.8, 3.4, 0.6, 0.2).solid(null);
+    b.solid(ship).paint(pale, PLATES, 2, 1.4).box(0, 6.9, L - 5.5, 7.4, 1.6, 7).paint(pale, RIBBON, 1.2, 1.2).box(0, 8.5, L - 6, 4.2, 1.3, 3.4).paint(0xd98a2e).box(0, 8.8, L - 7.8, 3.4, 0.5, 0.2).solid(null);
     for (const s of [-1, 1]) b.paint(blue).cyl(s * 2.8, 8.5, L - 3, 1.1, 1, hi ? 12 : 6, 1.1, 0x55666c).paint(0x23272a).bar([s * 2.8, 9.7, L - 3], [s * 2.8, 10.4, L - 5.2], 0.12);
     // Canopy: the height along the ship comes from the laser survey.
     const line: P2[] = [[-31.2, 12.6], [-24, 14], [-16, 15.3], [-10, 14.4], [-4, 12.6], [3, 11], [11, 10], [18, 10], [24, 10.9], [28, 11.1], [31.2, 9.8]];
@@ -564,7 +564,7 @@ function southParade(b: Kit): void {
 // ---------------------------------------------------------------- Canoe Lake: swan pedalos
 function swan(b: Kit, tint = WHITE): void {
   const w = [0.35, 0.95, 1, 0.8, 0.3];
-  b.paint(tint).loft([1.5, 0.9, 0, -0.9, -1.5].map((z, i): P3[] => [[-w[i]! * 0.85, 0.75 + (i === 0 ? 0.35 : 0), z], [-w[i]! * 0.6, -0.1, z], [w[i]! * 0.6, -0.1, z], [w[i]! * 0.85, 0.75 + (i === 0 ? 0.35 : 0), z]]), { closed: false, caps: true });
+  b.paint(tint).loft([1.5, 0.9, 0, -0.9, -1.5].map((z, i): P3[] => [1, 0.7, -0.7, -1].map((k, j) => [k * w[i]! * 0.85, j % 3 ? -0.1 : i ? 0.75 : 1.1, z])), { closed: false, caps: true });
   b.paint(0x5a6a74).box(0, 0.35, 0.1, 1.2, 0.2, 1.5).paint(0xe8e6de).box(0, 0.5, 0.75, 1.3, 0.75, 0.2);
   const neck: P3[] = [[0, 0.4, -1.1], [0, 1, -1.55], [0, 1.6, -1.45], [0, 2.1, -1.1], [0, 2.5, -1.15], [0, 2.62, -1.45]];
   b.paint(tint).tube(neck, (t) => mix(0.24, 0.15, t), b.hi ? 8 : 4, { closed: true }).ball(0, 2.58, -1.5, 0.23, b.hi ? 8 : 5);
