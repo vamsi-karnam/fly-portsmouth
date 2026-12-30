@@ -8,6 +8,10 @@ import type { BirdSim } from './sim';
 /** Extra downwards angles that the camera tries when a wall is behind the bird. */
 const LIFTS = [0, 0.38, 0.8, 1.2] as const;
 const PROBE = 0.24;
+/** Flat roofs have a low wall along their edge. It is drawn only, so the camera leaves room for it by itself. */
+const LEDGE = 0.95;
+/** A place where the floor falls by more than this in one step is the edge of a roof, metres. */
+const DROP = 1.5;
 
 export class BirdCamera {
   /** 0 = third person, 1 = first person. */
@@ -28,6 +32,8 @@ export class BirdCamera {
   private readonly eyePitch = new Float64Array(2);
   private readonly eyeRoll = new Float64Array(2);
   private free = 3;
+  /** Height of the roof under a bird that sits on it or flies just above it. */
+  private roof = NaN;
   private baseFov = 62;
   private lastFov = -1;
   private fresh = true;
@@ -122,6 +128,8 @@ export class BirdCamera {
 
     this.pivot.copy(sim.position);
     this.pivot.y += lerp(0.2, 0.12, show);
+    const under = world.surface(sim.position.x, sim.position.z, sim.position.y + 0.3);
+    this.roof = under.kind === 'roof' && this.pivot.y - under.y < LEDGE ? under.y : NaN;
     const wanted = this.distance[0]!;
     let lift = 0;
     let free = 0;
@@ -202,8 +210,16 @@ export class BirdCamera {
   private clear(world: WorldQuery, yaw: number, down: number, wanted: number): number {
     this.point(yaw, clamp(down, -1.2, 1.5), this.direction);
     const steps = Math.ceil(wanted / 0.3);
+    let floor = this.roof;
     for (let i = 1; i <= steps; i++) {
       const d = (i / steps) * wanted;
+      if (floor === floor) {
+        // One step ahead, because the wall stands on the inner side of the edge.
+        this.probe.copy(this.pivot).addScaledVector(this.direction, -d - 0.3);
+        const next = world.surface(this.probe.x, this.probe.z, this.roof + 0.3).y;
+        if (floor - next > DROP && this.pivot.y - this.direction.y * d < floor + LEDGE) return ((i - 1) / steps) * wanted;
+        floor = next;
+      }
       this.probe.copy(this.pivot).addScaledVector(this.direction, -d);
       if (world.collide(this.probe, PROBE, this.normal)) return ((i - 1) / steps) * wanted;
     }

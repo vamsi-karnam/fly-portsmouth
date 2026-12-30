@@ -1,7 +1,10 @@
 import { defineConfig, type Plugin } from 'vite';
 
-/** Link previews need full addresses. Netlify gives the address of the site to each build in URL; other builds leave the tags out. */
-const preview = (site = process.env.URL): Plugin => ({
+/**
+ * Link previews need full addresses. Render gives its own address of the site to each build. SITE_URL is for a domain of your own.
+ * Builds without an address leave the tags out.
+ */
+const preview = (site = process.env.SITE_URL || process.env.RENDER_EXTERNAL_URL): Plugin => ({
   name: 'link-preview',
   transformIndexHtml() {
     if (!site || !/^https:\/\/[\w.-]+\/?$/.test(site)) return [];

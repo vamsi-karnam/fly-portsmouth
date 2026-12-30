@@ -118,8 +118,9 @@ The built city data is in `city/`, so the game runs without the raw data. To bui
 [city/README.md](city/README.md#how-to-build-it-again). The files are described in [docs/data-format.md](docs/data-format.md). The structure of the code is in
 [docs/architecture.md](docs/architecture.md).
 
-The game is a static site: any web host can serve `dist/`. `netlify.toml` has the settings for Netlify, with a strict
-content security policy.
+The game is a static site: any web host can serve `dist/`. `render.yaml` has the settings for a free static site on
+[Render](https://render.com/docs/static-sites), with a strict content security policy. In the Render dashboard choose New > Blueprint
+and pick your copy of this repository. With a domain of your own, set `SITE_URL` to its full address, so shared links show a picture.
 
 ## Privacy
 

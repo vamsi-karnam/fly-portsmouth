@@ -1,19 +1,23 @@
-"""Serve a build with the headers of netlify.toml, to test the content security policy on this computer.
+"""Serve a build with the headers of render.yaml, to test the content security policy on this computer.
+
+Needs PyYAML.
 
 Usage:
     python tools/qa/serve_headers.py [--dir dist] [--port 4321]
 """
-import argparse, tomllib
+import argparse
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+import yaml
 
 root = Path(__file__).resolve().parents[2]
 p = argparse.ArgumentParser()
 p.add_argument("--dir", default=str(root / "dist"))
 p.add_argument("--port", type=int, default=4321)
 a = p.parse_args()
-rules = tomllib.loads((root / "netlify.toml").read_text(encoding="utf-8")).get("headers", [])
+rules = yaml.safe_load((root / "render.yaml").read_text(encoding="utf-8"))["services"][0]["headers"]
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -22,12 +26,11 @@ class Handler(SimpleHTTPRequestHandler):
     def end_headers(self) -> None:
         path = self.path.split("?")[0]
         for rule in rules:
-            prefix = rule["for"].rstrip("*")
-            if path == rule["for"] or (rule["for"].endswith("*") and path.startswith(prefix)):
-                for name, value in rule["values"].items():
-                    # The local address has no TLS.
-                    if name != "Strict-Transport-Security":
-                        self.send_header(name, value)
+            pattern = rule["path"]
+            if path == pattern or (pattern.endswith("*") and path.startswith(pattern.rstrip("*"))):
+                # The local address has no TLS.
+                if rule["name"] != "Strict-Transport-Security":
+                    self.send_header(rule["name"], rule["value"])
         super().end_headers()
 
     def log_message(self, *_: object) -> None:
