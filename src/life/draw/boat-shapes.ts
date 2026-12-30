@@ -278,6 +278,79 @@ const BUILD: Record<BoatModel, (s: Shape, near: boolean) => void> = {
     s.ink(0x3a4650).box(0, 5, L / 2 - 0.15, 14, 7.4, 0.5);
   },
 
+  frigate(s, near) {
+    const { length: L, width: W } = BOATS.frigate;
+    shell(s, 0, plan(L, W, [9.6, 6.5, 6.4], 7, 0.36, 0.86, near ? 12 : 7), [[0, 0.1, RED], [0.1, 0.17, BLACK], [0.17, 1, WHITE, ROLE.paint]], 0x5b6468, 0.05, -1);
+    const block = (y: number, z: number, w: number, h: number, l: number, taper = 0.94) => void s.ink(WHITE, ROLE.paint).box(0, y, z, w, h, l, taper);
+    // Long deck house with sloping sides, bridge, hangar, and the flight deck behind it.
+    block(9.4, 1, 13.2, 6, 78);
+    block(14.9, -27.5, 10.8, 5.2, 13, 0.9);
+    front(s, 4.9, 14.6, 15.8, -34.1, -1, near ? 9 : 1, 0.12, 0.35);
+    panes(s, 5.24, 14.6, 15.8, -33.4, -28, near ? 4 : 1, 0.15, WARM, 0.12);
+    block(13.6, 33, 11.6, 2.6, 13);
+    s.ink(0x4b5458).box(0, 9.4, 40.1, 7, 5, 0.3).ink(0x4f585c).box(0, 6.52, 53.5, 12.6, 0.05, 24);
+    s.ink(0xe4e6e2).box(0, 6.56, 53, 0.35, 0.03, 15).box(0, 6.56, 53, 8, 0.03, 0.35);
+    // Closed mast with radar, funnels, lattice mast, gun.
+    s.ink(WHITE, ROLE.paint).box(0, 20.6, -18.5, 5.2, 16.4, 6, 0.42).ball(0, 29.6, -18.5, 1.7, 1.7, 1.7, 9, 6);
+    block(16, 12.5, 6.8, 7.2, 9, 0.8);
+    s.ink(DARK).box(0, 19.8, 12.5, 4.6, 0.8, 6);
+    s.ink(WHITE, ROLE.paint).bar([0, 12, 2], [0, 25, 2.6], 0.55, 0.2, 5).bar([-3, 20.5, 2.4], [3, 20.5, 2.4], 0.13, 0.13, 4).bar([-2, 23, 2.5], [2, 23, 2.5], 0.1, 0.1, 4);
+    block(8.6, -47.5, 3.4, 2.4, 4.4, 0.7);
+    s.bar([0, 9, -49.4], [0, 9.9, -55], 0.16, 0.12, 5);
+    radar(s, 17.9, -29, 3.4);
+    s.ink(0x3866c8, ROLE.plain).ball(0, 14.9, 28, 1.1, 1.3, 1.1, 8, 6);
+    if (!near) return;
+    rail(s, 7.1, 6.5, 42, 65, 12, 0xc3cacc);
+    s.both((t) => {
+      t.ink(ORANGE).box(6.9, 8.4, -8, 1.6, 1.1, 6.4, 0.7).ink(0x565f63).box(6.8, 7.2, 16, 1.2, 1.6, 7);
+      t.ink(WHITE, ROLE.paint).bar([5.4, 12.4, 20], [6.2, 15.4, 20], 0.2, 0.2, 4).ball(6.2, 15.8, 20, 0.8, 0.9, 0.8, 7, 5);
+    });
+    s.ink(0xdadfdf).bar([0, 6.4, 65.6], [0, 9.6, 66.2], 0.06, 0.04, 4);
+    for (let i = 0; i < 6; i++) passenger(s, (i % 2 ? 1 : -1) * 6.6, 6.5, 43.5 + i * 3.6, 0);
+  },
+
+  coaster(s, near) {
+    const { length: L, width: W } = BOATS.coaster;
+    shell(s, 0, plan(L, W, [8.4, 5.2, 5.4], 5, 0.26, 0.9, near ? 10 : 6), [[0, 0.24, RED], [0.24, 0.9, WHITE, ROLE.paint], [0.9, 1, WHITE, ROLE.second]], 0x6f5148, 0.04, -1);
+    // Hatches in a row, house and funnel aft, two cranes.
+    s.ink(0x8d958f).box(0, 6, -7, 10.4, 2, 43.4, 0.99);
+    for (let i = 0; i < 6; i++) s.ink(i % 2 ? 0xb9b39e : 0xc6c0ab).box(0, 7.2, -25 + i * 7.2, 10, 0.4, 6.9);
+    s.ink(WHITE, ROLE.second).box(0, 8, 31, 12, 5.4, 14.4).box(0, 12, 30.6, 10.6, 2.8, 12).box(0, 14.8, 29.4, 11.8, 2.8, 7.6, 0.96);
+    front(s, 5.2, 14.6, 15.8, 25.54, -1, near ? 8 : 1, 0.12);
+    panes(s, 5.88, 14.6, 15.8, 26, 32, near ? 4 : 1, 0.14);
+    panes(s, 6.03, 7.4, 8.4, 25, 37, near ? 6 : 1, near ? 0.6 : 0);
+    panes(s, 5.33, 11.6, 12.6, 25.6, 36, near ? 5 : 1, near ? 0.6 : 0);
+    s.ink(WHITE, ROLE.paint).box(0, 15.6, 35.4, 3.6, 5, 3.6, 0.85).ink(DARK).box(0, 18.3, 35.4, 2.6, 0.6, 2.6);
+    s.ink(WHITE).bar([0, 16.2, 28.6], [0, 22, 28.8], 0.2, 0.09, 5).bar([-1.6, 19.6, 28.7], [1.6, 19.6, 28.7], 0.06, 0.06, 4).bar([0, 8, -37.6], [0, 15, -37.4], 0.2, 0.1, 5);
+    radar(s, 18, 28.4, 2.6);
+    s.ink(0xd8a63a);
+    for (const z of [-28.4, 14.8]) s.bar([5.6, 5.2, z], [5.6, 13.4, z], 0.6, 0.45, 6).bar([5.6, 12.8, z], [1.2, 12, z + (z < 0 ? 17 : -17)], 0.4, 0.22, 5);
+    s.ink(ORANGE).box(-6.2, 10.6, 37.4, 1.8, 1.7, 5, 0.7);
+    if (near) rail(s, 6.4, 5.3, -24, 22, 14, 0xd9dcd6);
+  },
+
+  tug(s, near) {
+    const { length: L, width: W } = BOATS.tug;
+    shell(s, 0, plan(L, W, [4.6, 2.7, 2.6], 1.4, 0.44, 0.88, near ? 9 : 5), [[0, 0.2, RED], [0.2, 0.86, WHITE, ROLE.paint], [0.86, 1, BLACK]], 0x51605a, 0.5);
+    s.ink(WHITE).box(0, 3.7, -2.1, 6.8, 2.6, 10.6, 0.96).box(0, 6.2, -2.7, 4.5, 2.4, 4.7, 0.88);
+    front(s, 1.95, 6, 7.1, -5.02, -1, near ? 4 : 1, 0.06, 0.12);
+    front(s, 1.95, 6, 7.1, -0.36, 1, near ? 4 : 1, 0.06, 0.12);
+    panes(s, 2.19, 6, 7.1, -4.8, -0.6, near ? 3 : 1, 0.08, WARM, 0.12);
+    panes(s, 3.4, 3.5, 4.3, -6.6, 2.4, near ? 5 : 1, near ? 0.3 : 0);
+    s.ink(WHITE, ROLE.second).box(0, 7.5, -2.7, 4.6, 0.2, 5).both((t) => void t.box(2.3, 6.2, 1.8, 1.3, 2.8, 1.8, 0.86));
+    s.ink(DARK).both((t) => void t.box(2.3, 7.75, 1.8, 0.9, 0.3, 1.3));
+    s.ink(GREY).bar([0, 7.6, -2.4], [0, 12.4, -2.2], 0.13, 0.07, 5).bar([-0.9, 10.6, -2.3], [0.9, 10.6, -2.3], 0.05, 0.05, 4);
+    radar(s, 9.2, -2.6, 1.6);
+    s.ink(0x4c5559).box(0, 2.9, 7, 1.8, 1.5, 1.7).bar([-1.4, 2.4, 9.6], [-1.4, 4, 9.6], 0.16, 0.16, 5).bar([1.4, 2.4, 9.6], [1.4, 4, 9.6], 0.16, 0.16, 5).bar([-1.4, 3.9, 9.6], [1.4, 3.9, 9.6], 0.14, 0.14, 5);
+    if (!near) return;
+    s.ink(BLACK).both((t) => {
+      for (let i = 0; i < 6; i++) t.tread(4.92, 5.2, 1.7, -5.6 + i * 3.1, 0.55, 8).disc(5.2, 1.7, -5.6 + i * 3.1, 0.55, 0.24, 8);
+    });
+    rail(s, 3.2, 5, -7, 3, 5, 0xe6e9e6, 0.9);
+    passenger(s, -2.2, 2.15, 8.6, 5);
+    passenger(s, 2, 2.15, 5.4, 1);
+  },
+
   trawler(s, near) {
     const { length: L, width: W } = BOATS.trawler;
     shell(s, 0, plan(L, W, [2.2, 1.25, 1.15], 1.1, 0.42, 0.8, near ? 8 : 5), [[0, 0.3, 0x5a2a28], [0.3, 0.84, WHITE, ROLE.paint], [0.84, 1, 0xe9e2cf]], 0x8a8268, 0.35);
@@ -402,6 +475,9 @@ export function shipLights(model: BoatModel): ShipLights {
     case 'fastcat': return { side: 4.6, y: 6.6, z: -6, mast: 11, mastZ: -2, stern };
     case 'hovercraft': return { side: 5.6, y: 3, z: -5, mast: 9.2, mastZ: -4, stern: 9.6 };
     case 'ship': return { side: 12.7, y: 25, z: -33, mast: 34, mastZ: -30, stern };
+    case 'frigate': return { side: 5.5, y: 14, z: -31, mast: 31.5, mastZ: -18.5, stern };
+    case 'coaster': return { side: 6, y: 16, z: 27, mast: 22, mastZ: 28.8, stern };
+    case 'tug': return { side: 2.4, y: 7, z: -3, mast: 12.4, mastZ: -2.2, stern };
     case 'trawler': return { side: 1.1, y: 3.4, z: -2, mast: 6.2, mastZ: -1.3, stern: 4.9 };
     case 'patrol': return { side: 1.5, y: 3.5, z: -2, mast: 6.3, mastZ: 1, stern };
     case 'yacht': return { side: 0.5, y: 1.5, z: -5, mast: 14.5, mastZ: -0.75, stern: 5.2 };

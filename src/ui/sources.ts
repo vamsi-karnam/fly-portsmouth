@@ -33,7 +33,11 @@ export function sourcesPanel(): Panel {
       source('Department for Transport, road traffic statistics 2025', 'https://roadtraffic.dft.gov.uk/', OGL(),
         'How many cars, vans, lorries, buses and bicycles there are, from 57 count points in the city.'),
       source('Portsmouth City Council', 'https://www.portsmouth.gov.uk/', 'Facts only',
-        'The number of Voi e-scooters, e-bikes and parking bays, from a council report of February 2026.')),
+        'The number of Voi e-scooters, e-bikes and parking bays, from a council report of February 2026.'),
+      h('li', null, h('h4', null, 'Boat timetables, winter 2026/27'), h('p', null, 'Published times of ',
+        link('Gosport Ferry', 'https://gosportferry.co.uk/ferry-service/timetables/'), ', ', link('Wightlink', 'https://www.wightlink.co.uk/plan-your-journey/timetables'), ', ',
+        link('Hayling Ferry', 'https://www.haylingferry.net/'), ', the hovercraft to Ryde (', link('National Express', 'https://timetables.nationalexpress.com/'),
+        ') and the ferries to France, Spain and the Channel Islands (', link('Direct Ferries', 'https://www.directferries.com/'), '), read on 30 December 2026. The times in the game can be out of date.'), h('p', { class: 'licence' }, 'Facts only'))),
 
     h('h3', null, 'Live values'),
     h('ul', null,
@@ -59,6 +63,7 @@ export function sourcesPanel(): Panel {
       h('li', null, 'Building types, colours, windows and shop fronts follow rules and are estimates.'),
       h('li', null, 'Of about 26,000 trees, about 3,500 are mapped. The others come from the survey.'),
       h('li', null, 'The times of the traffic lights are invented.'),
+      h('li', null, 'The ferries to Gosport, Hayling Island and the Isle of Wight and the hovercraft leave at their published times. All other ships and boats are typical for the harbour, not real movements.'),
       h('li', null, 'Live values can be late or missing. Please do not use the game for navigation.')),
 
     h('h3', null, 'Not official'),

@@ -22,7 +22,7 @@ import { Crowd } from './draw/crowd';
 import { splatDecals } from './draw/decals';
 import { Fleet, type View } from './draw/fleet';
 import { Nature } from './draw/nature';
-import { Boats } from './sim/boats';
+import { Boats, wallClock } from './sim/boats';
 import type { Conditions } from './sim/demand';
 import { CityFooting } from './sim/footing';
 import { Network, type Crossing } from './sim/network';
@@ -167,8 +167,8 @@ export class Life implements GameSystem, LifeApi {
       ctx.events.emit('life:horn', { at, kind: v.info.carrier ?? 'car' });
     };
     yield;
-    const boats = new Boats((x, z) => world.groundHeight(x, z) < -2.6 && world.isWater(x, z), ctx.options.seed, ctx.env.hours * 3600);
-    yield;
+    const boats = new Boats((x, z) => world.groundHeight(x, z) < -2.6 && world.isWater(x, z));
+    yield* boats.prepare(wallClock(ctx.env.now, ctx.env.hours));
     const flotilla = new Flotilla(boats, world, ctx.quality.level === 'low' ? 5 : 10);
     flotilla.onHorn = (v) => this.departs(v);
     this.boatsNow = boats;
@@ -247,7 +247,7 @@ export class Life implements GameSystem, LifeApi {
     fleet.park(parking, player.position.x, player.position.z, quality.level === 'low' ? 200 : quality.level === 'medium' ? 280 : 400, 0.74 + 0.2 * night, 0.2 + 0.5 * env.daylight);
     const k = Math.min(1, this.rest / STEP);
     fleet.update(traffic.vehicles, k, dt, ctx.camera, lit, beam, near);
-    boatsNow.update(dt, env.hours, Math.atan2(-env.wind.x, env.wind.z), this.sailing(env));
+    boatsNow.update(dt, wallClock(env.now, env.hours), Math.atan2(-env.wind.x, env.wind.z), this.sailing(env), env.clock.warping);
     flotilla.update(dt, ctx.camera, env, lit, fleet.glow, quality.level === 'low' ? 0.5 : quality.level === 'medium' ? 0.8 : 1);
     crowd.begin(dt);
     crowd.people(people, k, dt, ctx.camera, fleet.shadows);

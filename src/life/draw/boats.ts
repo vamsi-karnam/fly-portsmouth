@@ -49,8 +49,23 @@ export class BoatView implements Drawn, Carrier {
     this.half = { x: boat.info.deck[1], z: boat.info.deck[2] };
   }
 
+  /** Fades in and out: at once after a jump of the camera, fast when the clock is moved, and very slowly far out at sea. */
+  show(visible: number, dt: number, far: number, jump: boolean): void {
+    const { boat } = this;
+    if (boat.fresh) {
+      this.shown = 0;
+      boat.fresh = false;
+    } else if (jump && !boat.veil) this.shown = visible;
+    const rate = boat.veil ? 1.6 : !boat.moves ? 1 : far > 1500 && boat.info.length > 20 ? 0.12 : 0.4;
+    // Boats that came back after a move of the clock are there soon, wherever they are.
+    const back = this.hurry > 0 ? 0.8 : rate;
+    this.hurry = boat.veil ? 2 : Math.max(0, this.hurry - dt);
+    this.shown += Math.max(-dt * rate, Math.min(dt * back, (boat.veil ? 0 : visible) - this.shown));
+  }
+  private hurry = 0;
+
   roof(out: Vector3): { yaw: number; speed: number } | false {
-    if (this.boat.away) return false;
+    if (this.boat.away || this.boat.veil) return false;
     const [up, , , back] = this.boat.info.deck;
     roofPoint(this, up, back, out);
     answer.yaw = this.yaw;
@@ -60,6 +75,7 @@ export class BoatView implements Drawn, Carrier {
 }
 const answer = { yaw: 0, speed: 0 };
 const past = { x: 0, z: 0, yaw: 0 };
+const look = new Vector3();
 
 export class Flotilla {
   readonly group = new Group();
@@ -90,7 +106,8 @@ export class Flotilla {
     for (const v of this.views) {
       const { boat } = v, { info, pose } = boat;
       const far = Math.hypot(pose.x - eye.x, pose.z - eye.z);
-      const reach = info.reach * reachShare;
+      // The large boats give the harbour its life, so they stay in sight on every quality level.
+      const reach = info.reach * (info.length > 20 ? Math.max(0.8, reachShare) : reachShare);
       const turned = wrapAngle(pose.yaw - v.yaw);
       v.x = pose.x;
       v.z = pose.z;
@@ -98,8 +115,9 @@ export class Flotilla {
       v.speed = boat.v;
       this.float(v, dt, far, time, env.tide, wind, windYaw, Math.abs(turned) < 0.3 && dt > 0 ? turned / dt : 0);
       pose.y = v.y;
-      const visible = boat.away ? 0 : Math.min(1, (reach - far) / (reach * 0.08));
-      v.shown = jump || !boat.line ? visible : v.shown + Math.max(-dt * 0.4, Math.min(dt * 0.4, visible - v.shown));
+      // A yacht goes home or comes out while nobody looks at it.
+      if (boat.wants === boat.away && (v.shown <= 0 || jump || !this.seen(camera, v, far))) boat.away = !boat.wants;
+      v.show(boat.away ? 0 : Math.min(1, (reach - far) / (reach * 0.08)), dt, far, jump);
       if (v.shown <= 0) {
         if (v.slot >= 0) batch.remove(v.slot);
         v.slot = -1;
@@ -114,7 +132,7 @@ export class Flotilla {
       } else batch.shape(v.slot, shape);
       batch.place(v.slot, v.x, v.y, v.z, v.yaw, v.pitch, v.roll);
       batch.colour(v.slot, 1, boat.hull, v.shown);
-      batch.put(v.slot, 0, 0, boat.model === 'yacht' ? v.sail : v.spin, LAMP.sea | (lit ? LAMP.on : 0), (boat.id % 97) / 97);
+      batch.put(v.slot, 0, 0, boat.model === 'yacht' ? v.sail : v.spin, LAMP.sea | (lit && !boat.laid ? LAMP.on : 0), (boat.id % 97) / 97);
       if (boat.model === 'hovercraft') batch.put(v.slot, 3, v.spin * 6, 0, 0, 0);
       if (lit && far < 5200) this.lights(v, this.lamps[m]!, glow, env.lamps * v.shown);
       if (boat.v > 0.5 && far < 1500 * reachShare && !wakes.full) this.wake(v, env.tide, time, far);
@@ -127,6 +145,15 @@ export class Flotilla {
     }
     wakes.end();
     batch.flush();
+  }
+
+  /** True when the player can see this boat, or could see it soon. */
+  private seen(camera: Camera, v: BoatView, far: number): boolean {
+    if (far > v.boat.info.reach) return false;
+    if (far < 150) return true;
+    camera.getWorldDirection(look);
+    const flat = Math.hypot(look.x, look.z) || 1;
+    return ((v.x - camera.position.x) * look.x + (v.z - camera.position.z) * look.z) / (far * flat) > 0.2;
   }
 
   /** Height, pitch and lean from the waves at four places of the hull. */
@@ -148,7 +175,7 @@ export class Flotilla {
     let pitch = Math.atan((bow - stern) / (2 * l)) * info.lively, roll = Math.atan((left - right) / (2 * w)) * info.lively * 0.7;
     if (model === 'hovercraft') {
       // Air comes a few seconds before it leaves, and it can stand on the beach.
-      const starts = boat.v > 0.05 || boat.place(5, past) > 0.3 || (boat.line !== null && !boat.stopped);
+      const starts = boat.v > 0.05 || boat.place(8, past) > 0.3 || boat.rest(boat.time).since === 0;
       v.cushion += (Number(starts) - v.cushion) * Math.min(1, dt * 0.7);
       const ground = (d: number) => this.sea.groundHeight(v.x + sin * d, v.z - cos * d);
       if (far < 1500) {
@@ -186,9 +213,9 @@ export class Flotilla {
     const { boat } = v, sin = Math.sin(v.yaw), cos = Math.cos(v.yaw), s = Math.sin(v.roll), size = 0.8 + boat.info.length * 0.012;
     const at = (x: number, y: number, z: number, yaw: number, r: number, g: number, b: number, k: number) =>
       glow.add(v.x + cos * (x + s * y) - sin * z, v.y + y, v.z + sin * (x + s * y) + cos * z, yaw, r * power, g * power, b * power, size * k);
-    if (!boat.line) {
+    if (!boat.moves || boat.laid) {
       // Moored boats: some have a small white light all round.
-      if (boat.id % 5 === 0) at(0, l.mast, l.mastZ, 9, 0.5, 0.48, 0.42, 0.6);
+      if (boat.id % 5 === 0 || boat.info.length > 20) at(0, l.mast, l.mastZ, 9, 0.5, 0.48, 0.42, 0.6);
       return;
     }
     if (boat.v > 0.05 || boat.info.length > 30) {

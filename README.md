@@ -70,6 +70,7 @@ you will find out about. Start opens the menu and Select opens the map.
 - Fly the challenges: between the legs of the tower, around the warships, from pier to pier, low over the Solent, and more.
 - Watch the sun go down over the harbour, then see the Spinnaker Tower turn purple and the Guildhall change its colours.
 - Take a picture with the photo mode, with a postcard frame if you like, and send it to a friend.
+- Meet the Gosport ferry at its published time, and follow the hovercraft towards the Isle of Wight.
 - Move the clock and fly at sunrise, or come back in a storm.
 
 ![The gull at HMS Warrior, with the postcard that it has just collected](docs/pictures/postcard.jpg)
@@ -85,13 +86,15 @@ you will find out about. Start opens the menu and Select opens the map.
 | Weather | Live from Open-Meteo, or a 10-year monthly average when it is not available |
 | Sea level | Live from the tide gauge in Portsmouth, or a tide model fitted to it |
 | Sun, moon, sunrise and sunset | Calculated for Portsmouth |
+| Gosport ferry, hovercraft, and the boats to the Isle of Wight and Hayling Island | Their published timetables for winter 2026/27 |
 | How many vehicles of each type | Department for Transport counts for 2025 |
 
 The city has about 75,000 buildings, 26,000 trees and 881 km of streets, in less than 2 MB of data.
 
 Some things are estimates. About 45,000 houses, mostly in the long terraces, have no outline in the open map, so their
 outlines come from the laser survey. Windows, doors, colours and the backs of buildings are a best guess from the type and age of a building. Traffic
-light times are invented. Please do not use the game for navigation.
+light times are invented. The naval ships, cargo ships, tugs and yachts are typical for the harbour, not real movements.
+Please do not use the game for navigation or to catch a ferry.
 
 ## Run it on your computer
 

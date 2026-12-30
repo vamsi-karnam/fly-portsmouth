@@ -620,6 +620,7 @@ export class People {
       if (p.id % 6 === this.turn) p.road = p.v > 0.05 && this.ways.roadAt(p.x, p.z, -0.1) >= 0;
       if (p.road || p.mode === 'cross') this.onRoad.push(p);
     }
+    this.stepAside(dt);
     this.keepApart(dt);
     for (let i = people.length - 1; i >= 0; i--) {
       const p = people[i]!;
@@ -694,6 +695,8 @@ export class People {
           wish = 1.9;
           if (Math.hypot(p.goal.x - p.x, p.goal.z - p.z) < 15 && !this.crosses(p.x, p.z, p.goal.x, p.goal.z)) this.chase(p, p.goal.x, p.goal.z);
         }
+        // At the mouth of a street a car can stand across the way.
+        if (p.road && this.goRound(p, dt)) wish = 0;
         break;
       default: break;
     }
@@ -805,6 +808,35 @@ export class People {
     if (this.follow(p, dt)) p.path.length = 0;
   }
 
+  /**
+   * A vehicle that turns uses the full width of a narrow street and sometimes cuts a corner. Somebody who stands or
+   * walks there takes a step back, as people do. Those who cross have the right of way: for them the vehicle stops.
+   */
+  private stepAside(dt: number): void {
+    if (!this.traffic) return;
+    for (const v of this.traffic.vehicles) {
+      if (v.v < 0.4) continue;
+      const { x, y, z, yaw } = v.pose;
+      const { length, width } = v.info;
+      const fx = Math.sin(yaw), fz = -Math.cos(yaw);
+      const front = length / 2 + 0.8 + v.v * 0.9, room = width / 2 + 0.38;
+      for (const p of this.people) {
+        const dx = p.x - x, dz = p.z - z;
+        if (dx > front + 1 || dx < -front - 1 || dz > front + 1 || dz < -front - 1) continue;
+        const along = dx * fx + dz * fz;
+        if (along > front || along < -length / 2 - 0.2 || p.mode === 'cross' || p.mode === 'stay' || Math.abs(p.y - y) > 2) continue;
+        const across = -dx * fz + dz * fx;
+        const lack = room - Math.abs(across);
+        if (lack <= 0) continue;
+        const k = Math.min(lack, 2.6 * dt) * (across < 0 ? -1 : 1);
+        const px = p.x - fz * k, pz = p.z + fx * k;
+        if (!this.footing.free(px, pz)) continue;
+        p.x = px;
+        p.z = pz;
+      }
+    }
+  }
+
   private keepApart(dt: number): void {
     const { people } = this;
     for (let i = 0; i < people.length; i++) {
@@ -867,7 +899,7 @@ export class People {
     return true;
   }
 
-  /** A vehicle stands in the way in the middle of the road: walk round it. */
+  /** A vehicle stands in the way on the road: walk round it. */
   private goRound(p: Person, dt: number): boolean {
     if (!this.traffic) return false;
     const sin = Math.sin(p.yaw), cos = Math.cos(p.yaw);
