@@ -1,0 +1,231 @@
+/** Everything that stays on the screen during play: buttons, score, compass, guide arrow, hints, names and short messages. */
+import { Vector3, type PerspectiveCamera } from 'three';
+import { clamp, clockText, distanceText, h, icon, iconButton, replay } from './dom';
+import { Score, wordsFor, POINTS, type Deed } from './score';
+import type { Ui } from './ui';
+
+/** Pixels for one degree on the compass strip. The CSS uses the same number. */
+const DEGREE = 1.55;
+const POINTS_OF_COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+
+/** A place that the arrow on the screen leads to. */
+export interface Guide {
+  label: string;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export class Hud {
+  readonly root = h('div', { class: 'hud' });
+  readonly score = new Score();
+  readonly clockButton: HTMLButtonElement;
+  private readonly clockText = h('span', { class: 'clock-text' }, '--:--');
+  private readonly points = h('output', { class: 'points' });
+  private readonly combo = h('span', { class: 'combo' });
+  private readonly comboBar = h('span', { class: 'combo-bar' });
+  private readonly deeds = h('div', { class: 'deeds', 'aria-hidden': 'true' });
+  private readonly wanted = h('div', { class: 'wanted' });
+  private readonly scoreBox = h('div', { class: 'score', hidden: true });
+  private readonly strip = h('div', { class: 'strip' });
+  private readonly compass = h('div', { class: 'compass', 'aria-hidden': 'true' }, this.strip);
+  private readonly place = h('div', { class: 'place', 'aria-hidden': 'true' });
+  private readonly status = h('div', { class: 'toast', role: 'status' });
+  private readonly hintBox = h('div', { class: 'hint', role: 'status' });
+  private readonly arrow = h('span', { class: 'guide-arrow', html: '<svg viewBox="0 0 24 24"><path d="M12 3 20 20 12 16 4 20z"/></svg>' });
+  private readonly guideText = h('span', { class: 'guide-text' });
+  private readonly guideBox = h('div', { class: 'guide', hidden: true, 'aria-hidden': 'true' }, this.arrow, this.guideText);
+
+  /** Set by the challenges. It goes before the marker of the map. */
+  guide: Guide | null = null;
+  /** The place that the player chose on the map. */
+  marker: Guide | null = null;
+  private markerWait = 0;
+  private toastTimer = 0;
+  private placeTimer = 0;
+  private turn = 0;
+  private shownPoints = -1;
+  private shownLevel = -1;
+  private shownYaw = 1e9;
+  private shownClock = '';
+  private shownGuide = '';
+  private clockWait = 0;
+  private readonly at = new Vector3();
+
+  constructor(private readonly ui: Ui) {
+    const open = (panel: 'map' | 'sources' | 'help' | 'menu') => () => ui.ctx.events.emit('ui:open', { panel });
+    this.clockButton = h('button', { type: 'button', class: 'key-button clock-button', title: 'Clock (T)', 'aria-label': 'Clock', 'aria-expanded': 'false', onclick: () => ui.clock.toggle() }, icon('clock'), this.clockText);
+    const touch = ui.ctx.quality.touch;
+    const top = h('nav', { class: 'top-right', 'aria-label': 'Game' },
+      h('div', { class: 'row' },
+        touch ? null : iconButton('map', 'Map (M)', open('map')),
+        this.clockButton,
+        h('button', { type: 'button', class: 'key-button sources-button', 'aria-label': 'Sources', title: 'Sources', onclick: open('sources') }, icon('sources'), h('span', { class: 'wide-only' }, 'Sources')),
+        iconButton('help', 'How to play (H)', open('help')),
+        iconButton('menu', 'Menu (Esc)', open('menu'))),
+      touch ? h('div', { class: 'column in-play' },
+        iconButton('map', 'Map', open('map')),
+        iconButton('view', 'Change the view', () => {
+          const { player } = ui.ctx;
+          player.view = player.view === 'first' ? 'third' : 'first';
+        })) : null);
+    this.scoreBox.append(h('div', { class: 'score-line' }, this.points, this.combo), this.comboBar, this.wanted);
+    for (let d = -180; d <= 540; d += 15) {
+      const name = d % 45 === 0 ? POINTS_OF_COMPASS[(((d / 45) % 8) + 8) % 8]! : '';
+      this.strip.append(h('span', { class: name ? (name.length === 1 ? 'main' : '') : 'tick', style: `left:${(d + 180) * DEGREE}px` }, name));
+    }
+    this.root.append(
+      h('div', { class: 'top-left in-play' }, this.scoreBox, this.deeds),
+      h('div', { class: 'top-middle in-play' }, this.compass, this.place),
+      top, this.guideBox,
+      h('div', { class: 'bottom' }, this.status, this.hintBox));
+  }
+
+  // ------------------------------------------------------------------ messages
+
+  toast(text: string, seconds = 4.5): void {
+    clearTimeout(this.toastTimer);
+    this.status.textContent = text;
+    this.status.classList.add('on');
+    this.toastTimer = window.setTimeout(() => this.status.classList.remove('on'), seconds * 1000);
+  }
+
+  /** Shows one hint until it is replaced or removed with null. */
+  hint(content: (Node | string)[] | null): void {
+    if (content) this.hintBox.replaceChildren(...content);
+    this.hintBox.classList.toggle('on', content !== null);
+  }
+
+  /** The name of a district fades in and out. */
+  showPlace(name: string): void {
+    this.place.textContent = name;
+    replay(this.place, 'on');
+    clearTimeout(this.placeTimer);
+    this.placeTimer = window.setTimeout(() => this.place.classList.remove('on'), 4200);
+  }
+
+  // ------------------------------------------------------------------ score
+
+  /** Adds the points of a deed and shows its line. */
+  deed(deed: Deed, times = 1, note?: string): void {
+    const base = POINTS[deed] * times;
+    const gain = base > 0 ? this.score.add(base) : 0;
+    const { progress } = this.ui.store;
+    if (this.score.total > progress.bestScore || this.score.combo > progress.bestCombo) {
+      progress.bestScore = Math.max(progress.bestScore, this.score.total);
+      progress.bestCombo = Math.max(progress.bestCombo, this.score.combo);
+      this.ui.store.save();
+    }
+    const text = note ?? wordsFor(deed, this.turn++);
+    this.line(text, gain);
+    if (gain) this.ui.ctx.events.emit('score:add', { points: gain, reason: text });
+  }
+
+  private line(text: string, gain: number): void {
+    const node = h('div', { class: 'deed' }, gain ? h('b', null, `+${gain}`) : null, text);
+    this.deeds.prepend(node);
+    while (this.deeds.childElementCount > 3) this.deeds.lastElementChild!.remove();
+    setTimeout(() => node.remove(), 3200);
+  }
+
+  // ------------------------------------------------------------------ every frame
+
+  update(dt: number, real: number): void {
+    const { ctx } = this.ui;
+    this.score.tick(dt);
+    this.updateScore();
+    this.clockWait -= real;
+    if (this.clockWait <= 0 || ctx.env.clock.warping) {
+      this.clockWait = 0.5;
+      const text = clockText(ctx.env.hours);
+      if (text !== this.shownClock) {
+        this.shownClock = this.clockText.textContent = text;
+        this.clockButton.setAttribute('aria-label', `Clock, ${text}`);
+      }
+      this.clockButton.classList.toggle('shifted', !ctx.env.clock.live);
+    }
+    const degrees = (((ctx.player.yaw * 180) / Math.PI) % 360 + 360) % 360;
+    if (Math.abs(degrees - this.shownYaw) > 0.3) {
+      this.shownYaw = degrees;
+      this.strip.style.transform = `translate3d(${(-(degrees + 180) * DEGREE).toFixed(1)}px,0,0)`;
+    }
+    this.followMarker(real);
+    this.updateGuide(ctx.camera);
+  }
+
+  private updateScore(): void {
+    const { total, multiplier, left, combo } = this.score;
+    const level = Math.round(clamp(this.ui.ctx.life.wanted, 0, 5));
+    if (total !== this.shownPoints) {
+      this.shownPoints = total;
+      this.points.textContent = total.toLocaleString('en-GB');
+      if (total) replay(this.points, 'bump');
+    }
+    if (level !== this.shownLevel) {
+      this.shownLevel = level;
+      this.wanted.replaceChildren(...Array.from({ length: level }, () => icon('beak', 'beak')));
+      this.wanted.setAttribute('aria-label', `Most Wanted Gull, level ${level} of 5`);
+      this.wanted.setAttribute('role', 'img');
+      this.wanted.hidden = level === 0;
+    }
+    this.scoreBox.hidden = total === 0 && level === 0;
+    const run = combo > 1;
+    this.combo.hidden = this.comboBar.hidden = !run;
+    if (run) {
+      this.combo.textContent = `x${multiplier}`;
+      this.comboBar.style.transform = `scaleX(${(left / 9).toFixed(3)})`;
+    }
+  }
+
+  setMarker(marker: Guide | null): void {
+    this.marker = marker;
+    this.markerWait = 0;
+  }
+
+  /** The arrow stands above the roof of the place, and goes away when the gull is there. */
+  private followMarker(real: number): void {
+    const m = this.marker;
+    this.markerWait -= real;
+    if (!m || this.markerWait > 0) return;
+    this.markerWait = 0.5;
+    const { player, world, paused } = this.ui.ctx;
+    m.y = world.surface(m.x, m.z).y + 6;
+    if (!paused && Math.hypot(player.position.x - m.x, player.position.z - m.z) < 45) this.marker = null;
+  }
+
+  private updateGuide(camera: PerspectiveCamera): void {
+    const g = this.guide ?? this.marker;
+    this.guideBox.hidden = !g;
+    if (!g) return;
+    const { position } = this.ui.ctx.player;
+    this.at.set(g.x, g.y, g.z).applyMatrix4(camera.matrixWorldInverse);
+    const ahead = this.at.z < -0.1;
+    // Behind the camera the projection is mirrored, so the direction comes from the camera space.
+    let dx = this.at.x;
+    let dy = -this.at.y;
+    if (ahead) {
+      this.at.applyMatrix4(camera.projectionMatrix);
+      dx = this.at.x * innerWidth * 0.5;
+      dy = -this.at.y * innerHeight * 0.5;
+    } else {
+      const k = 1e4 / (Math.hypot(dx, dy) || 1);
+      dx *= k;
+      dy = Math.abs(dy) * k * 0.4 + 1;
+    }
+    const wide = Math.max(60, innerWidth / 2 - 84);
+    const tall = Math.max(60, innerHeight / 2 - (innerHeight < 480 ? 74 : 112));
+    const over = Math.max(Math.abs(dx) / wide, Math.abs(dy) / tall);
+    const edge = !ahead || over > 1;
+    if (edge) {
+      dx /= over;
+      dy /= over;
+    }
+    this.guideBox.classList.toggle('at-edge', edge);
+    this.guideBox.style.transform = `translate3d(${(innerWidth / 2 + dx).toFixed(1)}px,${(innerHeight / 2 + dy).toFixed(1)}px,0)`;
+    // On the edge the arrow points outwards, above the place it points down.
+    const turn = edge ? (Math.atan2(dx, -dy) * 180) / Math.PI : 180;
+    this.arrow.style.transform = `rotate(${turn.toFixed(0)}deg)`;
+    const text = `${g.label}, ${distanceText(Math.hypot(g.x - position.x, g.z - position.z))}`;
+    if (text !== this.shownGuide) this.shownGuide = this.guideText.textContent = text;
+  }
+}

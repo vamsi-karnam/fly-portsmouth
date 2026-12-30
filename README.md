@@ -59,7 +59,7 @@ The controls are invisible, so the view stays clear.
 
 Left stick to steer (forward is down), right stick to look, right trigger to fly, left trigger to brake, right bumper for a
 burst of speed. The bottom button snatches, the top button changes the view, the left button squawks, and the right button
-you will find out about.
+you will find out about. Start opens the menu and Select opens the map.
 
 ### Things to do
 

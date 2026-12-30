@@ -1,0 +1,15 @@
+/** Numbers and their texts. No browser needed, so workers and tests can use this too. */
+
+export const pad = (n: number): string => String(n).padStart(2, '0');
+
+/** 13.5 to "13:30". Rounds down to the minute, like a clock. */
+export function clockText(hours: number): string {
+  const minutes = Math.floor((((hours % 24) + 24) % 24) * 60 + 1e-6);
+  return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+}
+
+export function distanceText(metres: number): string {
+  return metres < 995 ? `${Math.round(metres / 10) * 10} m` : `${(metres / 1000).toFixed(1)} km`;
+}
+
+export const clamp = (v: number, low: number, high: number): number => Math.min(high, Math.max(low, v));

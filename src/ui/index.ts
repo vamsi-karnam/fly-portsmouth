@@ -1,10 +1,268 @@
-/** PLACEHOLDER screens: only a start button. The screens agent replaces this file. Keep the export names. */
+/**
+ * The interface: start screen, HUD, panels, postcards, challenges and photo mode. This class joins the parts, owns the
+ * keyboard shortcuts and decides when the city stands still.
+ */
+import { preferences } from '../bird/input';
 import type { GameContext, GameSystem } from '../core/contracts';
+import { applyLevel, detectQuality } from '../core/quality';
+import { areaAt } from './areas';
+import { Bubbles } from './bubbles';
+import { Challenges } from './challenges';
+import { ClockPanel } from './clock';
+import { h } from './dom';
+import { checkBrowser, watchBoot, watchGraphics } from './failure';
+import { did, Hints } from './hints';
+import { Hud } from './hud';
+import { Panels, type PanelName } from './panels';
+import { Photo } from './photo';
+import { Postcards } from './postcards';
+import { Store } from './store';
+import { Title } from './title';
+import type { Ui } from './ui';
+import './ui.css';
+
+checkBrowser();
+watchBoot();
+
+const PANEL_KEYS: Record<string, PanelName> = { KeyM: 'map', KeyH: 'help' };
 
 export class Screens implements GameSystem {
   readonly name = 'screens';
+  private ui!: Ui;
+  private title: Title | null = null;
+  private hints!: Hints;
+  private readonly bubbles = new Bubbles();
+  private last = 0;
+  private area = '';
+  private areaTime = 0;
+  private areaWait = 0;
+  private pads = false;
+  private padBits = 0;
+  /** Seconds of a ride that already have their points. */
+  private paidRide = { id: -1, seconds: 0 };
+
   init(ctx: GameContext): void {
-    if (ctx.options.autostart) queueMicrotask(() => ctx.events.emit('game:start', {}));
-    else addEventListener('pointerdown', () => ctx.events.emit('game:start', {}), { once: true });
+    const root = h('div', { class: 'ui' });
+    const store = new Store();
+    const ui = { ctx, root, store, started: false } as Partial<Ui> as { -readonly [K in keyof Ui]: Ui[K] };
+    ui.hold = (reason) => ctx.events.emit('game:pause', { reason });
+    ui.release = () => {
+      if (ui.started) ctx.events.emit('game:resume', {});
+    };
+    ui.applySettings = () => this.applySettings();
+    this.ui = ui;
+    // The HUD opens the clock and the panels, so these exist before the first frame but are used only later.
+    ui.hud = new Hud(ui);
+    ui.clock = new ClockPanel(ui);
+    ui.panels = new Panels(ui);
+    ui.postcards = new Postcards(ui);
+    ui.challenges = new Challenges(ui);
+    ui.photo = new Photo(ui);
+    this.hints = new Hints(ui);
+    root.classList.toggle('touch', ctx.quality.touch);
+    root.classList.toggle('lite', ctx.quality.level === 'low');
+    root.append(this.bubbles.root, ui.hud.root, ui.clock.root, ui.postcards.root, ui.challenges.root, ui.photo.root);
+    document.getElementById('ui')!.append(root);
+
+    this.applySettings();
+    this.listen(ctx);
+    if (ctx.options.autostart) this.start(false);
+    else {
+      this.title = new Title(ui, () => this.start(true));
+      root.classList.add('on-title');
+      root.prepend(this.title.root);
+      this.title.focus();
+    }
+    this.last = performance.now();
+  }
+
+  private start(byPlayer: boolean): void {
+    if (this.ui.started) return;
+    this.ui.started = true;
+    this.ui.clock.toggle(false);
+    this.title?.leave();
+    this.ui.root.classList.remove('on-title');
+    (document.activeElement as HTMLElement | null)?.blur();
+    this.ui.ctx.events.emit('game:start', {});
+    void this.stayAwake();
+    // The button says "Take off", so the gull does. A moment of rest first, while the camera moves behind it.
+    if (byPlayer) setTimeout(() => !this.ui.ctx.paused && this.ui.ctx.player.launch('input'), 1300);
+    setTimeout(() => this.ui.panels.preload(), 6000);
+  }
+
+  // ------------------------------------------------------------------ messages from the other systems
+
+  private listen(ctx: GameContext): void {
+    const { ui } = this;
+    const { events } = ctx;
+    events.on('ui:open', ({ panel }) => {
+      ui.clock.toggle(false);
+      if (panel === 'photo') return ui.photo.open();
+      did(panel);
+      void ui.panels.open(panel);
+    });
+    events.on('ui:close', () => ui.panels.close(true));
+    events.on('game:pause', ({ reason }) => {
+      // The player comes back to the menu, not to a gull that already flies on.
+      if (reason === 'hidden' && !ui.panels.current && !ui.photo.active) void ui.panels.open('menu');
+    });
+    events.on('snatch:start', () => did('snatch'));
+    events.on('snatch:contact', ({ target, success }) => ui.hud.deed(success ? target.kind : 'miss'));
+    events.on('life:splat', ({ on }) => ui.hud.deed(on));
+    events.on('life:startled', ({ count }) => count > 0 && ui.hud.deed('startled', Math.min(8, count)));
+    events.on('life:ride', ({ carrier, seconds }) => {
+      // The message can come once at the end or again and again: only the new seconds count.
+      const before = this.paidRide.id === carrier.id && seconds > this.paidRide.seconds ? this.paidRide.seconds : 0;
+      if (seconds - before < 3) return;
+      this.paidRide = { id: carrier.id, seconds };
+      ui.hud.deed('ride', Math.round(seconds - before));
+    });
+    events.on('postcard:found', () => ui.hud.deed('postcard'));
+    events.on('player:perch', () => did('perch'));
+    events.on('speech', ({ text, at, who }) => this.bubbles.say(text, at, who));
+    addEventListener('keydown', (e) => this.onKey(e));
+    addEventListener('gamepadconnected', () => (this.pads = true));
+    document.addEventListener('visibilitychange', () => !document.hidden && void this.stayAwake());
+    watchGraphics(ctx.renderer, () => ui.hold('panel'), () => !ui.panels.current && ui.release(), (text) => ui.hud.toast(text));
+  }
+
+  private onKey(e: KeyboardEvent): void {
+    const { ui } = this;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (ui.photo.active) ui.photo.close();
+      else if (ui.panels.current) ui.panels.close();
+      else if (ui.clock.open) ui.clock.toggle(false);
+      else if (ui.started) ui.ctx.events.emit('ui:open', { panel: 'menu' });
+      return;
+    }
+    const target = e.target as HTMLElement;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) && (target as HTMLInputElement).type !== 'range') return;
+    if (ui.photo.active) {
+      if (e.code === 'KeyP') ui.photo.close();
+      return;
+    }
+    // "?" sits on different keys around the world, so the character counts and not the place of the key.
+    const panel = e.key === '?' ? 'help' : PANEL_KEYS[e.code];
+    if (panel) {
+      if (ui.panels.current === panel) ui.panels.close(true);
+      else ui.ctx.events.emit('ui:open', { panel });
+    } else if (ui.panels.current) return;
+    else if (e.code === 'KeyT') ui.clock.toggle();
+    else if (e.code === 'KeyP' && ui.started) ui.photo.open();
+    else return;
+    e.preventDefault();
+  }
+
+  /** The gamepad opens and closes panels and moves the focus. The flight buttons belong to the bird. */
+  private readPad(): void {
+    if (!this.pads) return;
+    const pad = navigator.getGamepads?.().find((p) => p?.connected);
+    if (!pad) return;
+    const bits = pad.buttons.reduce((sum, b, i) => (b.pressed ? sum | (1 << i) : sum), 0);
+    const fresh = bits & ~this.padBits;
+    this.padBits = bits;
+    if (!fresh) return;
+    const { ui } = this;
+    const { current } = ui.panels;
+    const pressed = (i: number) => (fresh & (1 << i)) !== 0;
+    if (!ui.started && !current) {
+      if (pressed(0) || pressed(9)) this.start(true);
+      return;
+    }
+    if (ui.photo.active) {
+      if (pressed(1)) ui.photo.close();
+      return;
+    }
+    if (pressed(9)) current ? ui.panels.close(true) : ui.ctx.events.emit('ui:open', { panel: 'menu' });
+    else if (pressed(8)) current === 'map' ? ui.panels.close(true) : ui.ctx.events.emit('ui:open', { panel: 'map' });
+    else if (!current) return;
+    else if (pressed(1)) ui.panels.close();
+    else if (pressed(0)) (document.activeElement as HTMLElement | null)?.click();
+    else if (pressed(12) || pressed(13) || pressed(14) || pressed(15)) {
+      const all = [...document.querySelectorAll<HTMLElement>('dialog[open] :is(button, a, input, [tabindex="0"])')].filter((n) => n.offsetParent && !(n as HTMLButtonElement).disabled);
+      const at = all.indexOf(document.activeElement as HTMLElement);
+      all[(at + (pressed(12) || pressed(14) ? -1 : 1) + all.length) % all.length]?.focus();
+    }
+  }
+
+  // ------------------------------------------------------------------ settings
+
+  private applySettings(): void {
+    const { ctx, store, root } = this.ui;
+    const s = store.settings;
+    preferences.invert = s.invert;
+    preferences.distance = s.distance;
+    ctx.audio.volume = s.volume;
+    ctx.audio.muted = s.muted;
+    // An address with "quality=" is a test and wins over the menu.
+    const wanted = s.quality === 'auto' ? null : s.quality;
+    if (!ctx.options.quality && (wanted ? wanted !== ctx.quality.level : this.forced)) {
+      applyLevel(ctx.quality, wanted ?? detectQuality(null).level);
+      ctx.renderer.shadowMap.enabled = ctx.quality.shadows;
+      // main.ts sets the size of the picture when the window changes.
+      dispatchEvent(new Event('resize'));
+    }
+    this.forced = wanted !== null;
+    root.classList.toggle('lite', ctx.quality.level === 'low');
+    store.save();
+  }
+  private forced = false;
+
+  /** Keeps the screen of a phone on during play: holding a finger still counts as doing nothing on some of them. */
+  private async stayAwake(): Promise<void> {
+    if (!this.ui.started || !this.ui.ctx.quality.touch) return;
+    try {
+      await navigator.wakeLock?.request('screen');
+    } catch {
+      // Low battery mode refuses it. Not important.
+    }
+  }
+
+  // ------------------------------------------------------------------ every frame
+
+  update(dt: number, ctx: GameContext): void {
+    const now = performance.now();
+    const real = Math.min(0.1, (now - this.last) / 1000);
+    this.last = now;
+    const { ui } = this;
+    this.readPad();
+    // The city waits on the start screen, but the player can already choose the time of day there.
+    if (!ui.started && ctx.env.clock.warping) (ctx.env as unknown as GameSystem).update?.(real, ctx);
+    if (this.title) {
+      this.title.update(real, ctx);
+      if (ui.started && !ctx.camera.view?.enabled) this.title = null;
+    }
+    ui.clock.tick(real);
+    ui.panels.tick(real);
+    ui.hud.update(dt, real);
+    if (!ui.started) return;
+    ui.photo.update(real);
+    ui.challenges.update(dt);
+    ui.postcards.update(dt);
+    this.bubbles.update(dt, ctx.camera, ui.store.settings.bubbles && !ui.photo.active);
+    this.hints.update(ctx.paused ? 0 : dt);
+    this.findArea(dt, ctx);
+  }
+
+  private findArea(dt: number, ctx: GameContext): void {
+    this.areaTime += dt;
+    this.areaWait -= dt;
+    if (this.areaWait > 0 || dt <= 0) return;
+    this.areaWait = 0.5;
+    const { x, z } = ctx.player.position;
+    const far = 90;
+    const water = ctx.world.isWater(x, z) && ctx.world.isWater(x + far, z) && ctx.world.isWater(x - far, z) && ctx.world.isWater(x, z + far) && ctx.world.isWater(x, z - far);
+    const name = areaAt(x, z, water);
+    if (name === this.area) {
+      this.areaTime = 0;
+      return;
+    }
+    // A short visit across a border does not count.
+    if (this.areaTime < 2) return;
+    this.area = name;
+    this.areaTime = 0;
+    if (!this.ui.challenges.active && !this.ui.postcards.showing) this.ui.hud.showPlace(name);
   }
 }

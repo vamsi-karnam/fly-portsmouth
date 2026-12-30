@@ -7,18 +7,31 @@
     <meta name="description" content="Be a herring gull. Fly over a real-scale Portsmouth with live weather, tides and daylight, straight from your browser." />
     <meta name="theme-color" content="#0f1c26" />
     <style>
-      html, body { margin: 0; height: 100%; overflow: hidden; background: #0f1c26; color: #eef4f7; font: 16px/1.5 system-ui, 'Segoe UI', sans-serif; overscroll-behavior: none; }
+      html { font-size: clamp(16px, .9vmin + 8px, 30px); }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0f1c26; color: #f4f8fa; font-family: system-ui, 'Segoe UI Variable Text', 'Segoe UI', Roboto, sans-serif; line-height: 1.5; overscroll-behavior: none; }
       #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-      #boot { position: fixed; inset: 0; display: grid; place-content: center; gap: 14px; text-align: center; background: #0f1c26; transition: opacity .8s; z-index: 50; }
+      #boot { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 1rem; text-align: center; padding: 1rem; background: radial-gradient(120% 90% at 50% 110%, #3b5a70, #1b3040 45%, #0f1c26 80%); transition: opacity .8s; z-index: 50; }
       #boot.done { opacity: 0; pointer-events: none; }
-      #boot h1 { margin: 0; font-size: clamp(28px, 6vw, 56px); letter-spacing: -.02em; }
-      #boot-bar { height: 3px; width: min(60vw, 320px); margin: auto; background: #ffffff22; border-radius: 3px; overflow: hidden; }
-      #boot-bar::after { content: ''; display: block; height: 100%; background: #f2b632; transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform .3s; }
+      #boot svg { width: clamp(5rem, 16vmin, 10rem); animation: bob 2.4s ease-in-out infinite; }
+      #boot h1 { margin: 0; font-size: clamp(2.2rem, 7vmin, 5rem); font-weight: 800; line-height: 1; letter-spacing: -.035em; }
+      #boot p { margin: 0; color: #dbe5ea; max-width: 26rem; }
+      #boot-bar { position: relative; height: 4px; width: min(60vw, 20rem); background: #ffffff2e; border-radius: 4px; overflow: hidden; }
+      #boot-bar::after { content: ''; position: absolute; inset: 0; background: #f2b632; transform-origin: left; transform: scaleX(var(--p, 0)); transition: transform .3s; }
+      /* The light keeps moving while the graphics card prepares, so the page never looks stuck. */
+      #boot-bar::before { content: ''; position: absolute; z-index: 1; inset: 0; width: 30%; background: linear-gradient(90deg, transparent, #ffffff8c, transparent); animation: run 1.6s linear infinite; }
+      #boot.failed svg, #boot.failed #boot-bar::before { animation: none; }
+      #boot.failed #boot-bar { visibility: hidden; }
+      noscript { position: fixed; inset: 0; z-index: 70; display: grid; place-content: center; padding: 1rem; background: #0f1c26; }
+      @keyframes bob { 50% { transform: translateY(-.4rem); } }
+      @keyframes run { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+      @media (prefers-reduced-motion: reduce) { #boot svg { animation: none; } }
     </style>
   </head>
   <body>
     <canvas id="view"></canvas>
-    <div id="boot"><h1>Fly Portsmouth</h1><div id="boot-bar"></div><p>Waking the gull</p></div>
+    <div id="boot">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M6 60c-1-13 2-22 8-29C15 18 23 10 34 10c8 0 14 4.5 16.5 11.5C52 26 50 33 45 36.5 41 40 40 47 43 60z" fill="#fff"/><path d="M47.5 20c6 .4 11.5 2.3 13.8 5.5 1.5 2.3 1.2 5.5-.4 8.3-1.2-2-3-2.900-5.300-2.900-3.600 0-6.800.4-10 .1z" fill="#f2b632"/><circle cx="55" cy="28.3" r="2.3" fill="#d8433b"/><circle cx="38.5" cy="21.5" r="3.7" fill="#f2b632"/><circle cx="38.5" cy="21.5" r="2.1" fill="#16242f"/></svg>
+      <h1>Fly Portsmouth</h1><div id="boot-bar"></div><p>Waking the gull</p></div>
     <div id="ui"></div>
     <noscript>Fly Portsmouth needs JavaScript and WebGL 2.</noscript>
     <script type="module" src="/src/main.ts"></script>

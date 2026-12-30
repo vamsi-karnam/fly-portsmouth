@@ -10,6 +10,7 @@ import { Environment } from './env/environment';
 import { Landmarks } from './landmarks';
 import { Life } from './life';
 import { Screens } from './ui';
+import { storedQuality } from './ui/store';
 import { World } from './world';
 
 const boot = document.getElementById('boot')!;
@@ -17,7 +18,7 @@ const bootBar = document.getElementById('boot-bar')!;
 
 async function main(): Promise<void> {
   const options = readOptions(location.search);
-  const quality = detectQuality(options.quality);
+  const quality = detectQuality(options.quality ?? storedQuality());
   const canvas = document.getElementById('view') as HTMLCanvasElement;
   const renderer = new WebGLRenderer({ canvas, antialias: quality.level !== 'low', powerPreference: 'high-performance', preserveDrawingBuffer: options.debug });
   renderer.outputColorSpace = SRGBColorSpace;
@@ -91,10 +92,13 @@ async function main(): Promise<void> {
     // Lower the quality one step when the frame rate stays below 28 for about 4 seconds.
     if (!ctx.paused && !options.quality && frames > 240) {
       slow = fps < 28 ? slow + real : Math.max(0, slow - real);
-      if (slow > 4 && lowerLevel(quality)) {
+      if (slow > 4) {
         slow = 0;
-        renderer.shadowMap.enabled = quality.shadows;
-        resize();
+        // The player's own choice in the menu stays.
+        if (!storedQuality() && lowerLevel(quality)) {
+          renderer.shadowMap.enabled = quality.shadows;
+          resize();
+        }
       }
     }
   };
