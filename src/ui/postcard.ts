@@ -36,7 +36,7 @@ function postmark(date: string): string {
   const id = `mark-${count++}`;
   const [y, m, d] = date.split('-').map(Number);
   const wave = (yy: number) => `M92 ${yy}q9-6 18 0t18 0 18 0 18 0`;
-  return `<svg viewBox="0 0 168 92" fill="none" stroke="currentColor" stroke-width="2.6"><circle cx="46" cy="46" r="43"/><circle cx="46" cy="46" r="27"/><path id="${id}" d="M13 46a33 33 0 0 1 66 0" stroke="none"/><path d="${wave(24)}${wave(39)}${wave(54)}${wave(69)}"/><g fill="currentColor" stroke="none" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-weight="700"><text font-size="11.500" letter-spacing="1.200"><textPath href="#${id}" startOffset="50%">PORTSMOUTH</textPath></text><text x="46" y="44" font-size="13">${d} ${MONTHS[m! - 1] ?? ''}</text><text x="46" y="59" font-size="13">${y}</text></g></svg>`;
+  return `<svg viewBox="0 0 168 92" fill="none" stroke="currentColor" stroke-width="2.6"><circle cx="46" cy="46" r="43"/><circle cx="46" cy="46" r="27"/><path id="${id}" d="M13 46a33 33 0 0 1 66 0" stroke="none"/><path d="${wave(24)}${wave(39)}${wave(54)}${wave(69)}"/><g fill="currentColor" stroke="none" text-anchor="middle" font-family="Plus Jakarta Sans, Jakarta stand-in, sans-serif" font-weight="700"><text font-size="11.500" letter-spacing="1.200"><textPath href="#${id}" startOffset="50%">PORTSMOUTH</textPath></text><text x="46" y="44" font-size="13">${d} ${MONTHS[m! - 1] ?? ''}</text><text x="46" y="59" font-size="13">${y}</text></g></svg>`;
 }
 
 const STAMP = `<span class="stamp-face">${ICONS.gull}</span><b>1st</b><span>Gull Mail</span>`;

@@ -10,6 +10,7 @@ import { pointScale } from '../world/render/glow';
 import { areaAt } from './areas';
 import { dayColours } from './clock';
 import { button, calm, clamp, clockText, h, icon, iconButton, replay } from './dom';
+import { DISPLAY, fontsReady, PLAIN } from './fonts';
 import { visitDate } from './numbers';
 import { ICONS } from './icons';
 import { applyLook, cssOf, LENS, lensAt, lensHalf, lensShare, LOOKS, pictureOn, sheetIn, type Box, type LookOf } from './photo-look';
@@ -68,14 +69,14 @@ function drawSheet(g: CanvasRenderingContext2D, w: number, height: number, frame
     g.restore();
     const left = p.x + strip * 0.9;
     g.textAlign = 'left';
-    text('Greetings from Portsmouth', left, top + strip * 0.51, `italic 700 ${strip * 0.37}px Georgia, 'Times New Roman', serif`, '#1a2a35');
-    text(`${place}, ${date}`, left, top + strip * 0.8, `${strip * 0.19}px 'Segoe UI', system-ui, sans-serif`, '#4d5b64');
+    text('Greetings from Portsmouth', left, top + strip * 0.51, `italic 650 ${strip * 0.4}px ${DISPLAY}`, '#1a2a35');
+    text(`${place}, ${date}`, left, top + strip * 0.8, `500 ${strip * 0.19}px ${PLAIN}`, '#4d5b64');
   }
   g.save();
   g.textAlign = 'right';
   g.shadowColor = 'rgba(4, 12, 18, .85)';
   g.shadowBlur = side * 0.006;
-  text(CREDIT, p.x + p.w - side * 0.012, p.y + p.h - side * 0.014, `${Math.max(side * 0.0165, 8)}px 'Segoe UI', system-ui, sans-serif`, 'rgba(255, 255, 255, .9)');
+  text(CREDIT, p.x + p.w - side * 0.012, p.y + p.h - side * 0.014, `500 ${Math.max(side * 0.0165, 8)}px ${PLAIN}`, 'rgba(255, 255, 255, .9)');
   g.restore();
 }
 
@@ -184,6 +185,8 @@ export class Photo {
     this.root.hidden = false;
     this.setLook(this.look);
     this.fit();
+    // The words on the frame are in italics, and this file of the font is only needed here and on the map.
+    void fontsReady('italic', 'plain').then(() => this.active && this.paint());
     this.stage.focus({ preventScroll: true });
   }
 
@@ -455,6 +458,7 @@ export class Photo {
       replay(this.flash, 'on');
       // The large drawing holds the page for a moment. The flash and the new words must be on the screen before it.
       await new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
+      await fontsReady('italic', 'plain');
       if (!this.active) return;
       const long = LONG[ctx.quality.level];
       const { w, h: high } = this.box;

@@ -2,6 +2,7 @@
 import { CATALOGUE, type LandmarkInfo } from '../landmarks/catalogue';
 import { AREAS, areaAt } from './areas';
 import { button, calm, clamp, distanceText, h, icon, iconButton, link } from './dom';
+import { fontsHere, fontsReady } from './fonts';
 import { kindIcon } from './icons';
 import { MapCanvas } from './map-canvas';
 import { settle, toScreen, toWorld, zoomAt, type View } from './map-data';
@@ -44,6 +45,8 @@ export function mapPanel(ui: Ui): Panel {
   const o = over.getContext('2d')!;
 
   const names = new MapNames(ctx.city);
+  // The names keep their measured widths, so they start again when the fonts are there.
+  if (!fontsHere('display', 'italic', 'plain')) void fontsReady('display', 'italic', 'plain').then(() => (names.forget(), ordered && paint()));
   let view: View = { x: 0, z: 0, k: 0, w: 1, h: 1 };
   /** The view of the last order to paint. */
   let ordered: View | null = null;

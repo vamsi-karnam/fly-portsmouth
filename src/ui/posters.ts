@@ -48,7 +48,8 @@ const TIMBER = [0.1, 0.01, 0.2, 0.01, 0.2, 0.03, 0.1, 0.03];
 
 export class Posters {
   readonly root = h('section', { class: 'glass result-card poster-card', role: 'status' });
-  private readonly art = posterArt();
+  private readonly art = posterArt(() => (this.picture.needsUpdate = true));
+  private readonly picture = new CanvasTexture(this.art);
   private readonly mesh: Mesh<BufferGeometry, MeshLambertMaterial>;
   /** For each poster: height of its middle, and the first corners of its papers in the mesh. */
   private readonly spots = new Map<Poster, { y: number; papers: number[] }>();
@@ -61,7 +62,7 @@ export class Posters {
 
   constructor(private readonly ui: Ui) {
     const { scene, world } = ui.ctx;
-    const map = new CanvasTexture(this.art);
+    const map = this.picture;
     map.colorSpace = SRGBColorSpace;
     map.anisotropy = ui.ctx.quality.level === 'low' ? 2 : 8;
     const material = new MeshLambertMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
