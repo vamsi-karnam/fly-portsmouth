@@ -11,11 +11,19 @@ function message(title: string, text: string, ...more: Node[]): HTMLElement {
   return box;
 }
 
+/** software: the browser has no graphics chip to use and draws with the processor. */
+export const graphics = { software: false };
+const BY_PROCESSOR = /swiftshader|llvmpipe|softpipe|software|basic render/i;
+
 /** Runs when the code loads, before the game starts. */
 export function checkBrowser(): boolean {
   let gl: WebGL2RenderingContext | null = null;
   try {
-    gl = document.createElement('canvas').getContext('webgl2');
+    gl = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: true });
+    if (!gl) {
+      gl = document.createElement('canvas').getContext('webgl2');
+      graphics.software = gl !== null;
+    }
   } catch {
     // Some browsers throw when the graphics card is blocked.
   }
@@ -23,6 +31,9 @@ export function checkBrowser(): boolean {
     message('This browser cannot draw the city', 'Fly Portsmouth needs WebGL 2. Please update your browser, or turn on hardware acceleration in its settings, and try again.', reload());
     return false;
   }
+  // Some browsers do not call their software slow, but they give its name.
+  const names = gl.getExtension('WEBGL_debug_renderer_info');
+  if (BY_PROCESSOR.test(String(gl.getParameter(names ? names.UNMASKED_RENDERER_WEBGL : gl.RENDERER)))) graphics.software = true;
   gl.getExtension('WEBGL_lose_context')?.loseContext();
   return true;
 }

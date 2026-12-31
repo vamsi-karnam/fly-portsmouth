@@ -165,6 +165,10 @@ export class Streamer {
     return this.regions.find((r) => r.i === i && r.j === j);
   }
 
+  /** Milliseconds between two pictures, smoothed, and the time of the last one. */
+  private beat = 16;
+  private before = performance.now();
+
   update(real: number, hurry: boolean): void {
     for (const o of this.uncull) o.frustumCulled = true;
     this.uncull.length = 0;
@@ -178,8 +182,13 @@ export class Streamer {
       this.scan();
     }
     const started = performance.now();
+    // An eighth of the time between two pictures, so the streets do not take minutes on a computer that shows few of them.
+    this.beat += (Math.min(1000, started - this.before) - this.beat) * 0.3;
+    this.before = started;
+    const time = Math.max(3, this.beat / 8);
+    const most = (FRAME_BYTES * time) / 3;
     let bytes = 0;
-    while (this.steps.length && (bytes === 0 || hurry || (bytes + this.steps[0]!.bytes < FRAME_BYTES && performance.now() - started < 3))) {
+    while (this.steps.length && (bytes === 0 || hurry || (bytes + this.steps[0]!.bytes < most && performance.now() - started < time))) {
       const step = this.steps.shift()!;
       step.run();
       bytes += step.bytes;

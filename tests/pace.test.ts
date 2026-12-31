@@ -1,0 +1,120 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Pace } from '../src/core/pace';
+import { applyLevel, type Quality, type QualityLevel } from '../src/core/quality';
+
+afterEach(() => vi.unstubAllGlobals());
+
+interface Machine {
+  /** Millions of pixels on the page at ratio 1, and the ratio of the screen. */
+  page: number; screen: number;
+  /** Graphics time: fixed, and for a million pixels. Time of the game code. All in milliseconds. */
+  fixed: number; pixel: number; code: number;
+  /** Shortest time between two pictures. */
+  refresh: number;
+  level?: QualityLevel;
+  fixedLevel?: boolean;
+  /** Share of the work that each lower level needs. */
+  relief?: number;
+}
+
+/** Runs the controller on a simulated computer. Pictures wait for the screen, as in a browser. */
+function run(m: Machine, seconds: number, change?: (t: number) => Partial<Machine>) {
+  vi.stubGlobal('devicePixelRatio', m.screen);
+  const q = { touch: false } as Quality;
+  applyLevel(q, m.level ?? 'high');
+  const pace = new Pace(q, m.fixedLevel);
+  const log: { t: number; ratio: number; level: string }[] = [];
+  let t = 0, late = 0, shown = 0;
+  let recent: number[] = [];
+  while (t < seconds * 1000) {
+    const now = { ...m, ...change?.(t) };
+    const relief = (now.relief ?? 0.7) ** ({ high: 0, medium: 1, low: 2 }[q.level]);
+    const need = Math.max((now.fixed + now.pixel * now.page * q.pixelRatio ** 2) * relief, now.code);
+    // The time over the grid of the screen adds up, so 20 ms of work gives a mix of short and long waits.
+    late += need;
+    const ticks = Math.max(1, Math.ceil((late - now.refresh * 0.5) / now.refresh));
+    const time = ticks * now.refresh;
+    late = Math.max(0, late - time);
+    t += time;
+    shown++;
+    recent = [...recent.slice(-119), time];
+    if (pace.frame(time, now.code)) log.push({ t: t / 1000, ratio: q.pixelRatio, level: q.level });
+  }
+  return { q, log, fps: 1000 / (recent.reduce((a, b) => a + b, 0) / recent.length), shown };
+}
+
+describe('the pace of the pictures', () => {
+  it('leaves a fast computer alone', () => {
+    const r = run({ page: 2.07, screen: 1, fixed: 2.4, pixel: 5.3, code: 6, refresh: 16.7 }, 120);
+    expect(r.log).toEqual([]);
+    expect(r.q).toMatchObject({ level: 'high', pixelRatio: 1 });
+  });
+
+  it('makes a laptop with a 4K screen smooth in seconds and keeps the high level', () => {
+    const r = run({ page: 2.07, screen: 2, fixed: 2.4, pixel: 5.3, code: 6, refresh: 16.7 }, 60);
+    expect(r.q.level).toBe('high');
+    expect(r.fps).toBeGreaterThan(54);
+    expect(r.q.pixelRatio).toBeGreaterThanOrEqual(1);
+    // The first step comes within two seconds, and the largest part is done after four.
+    expect(r.log[0]!.t).toBeLessThan(2);
+    expect(r.log.filter((x) => x.t > 6).length).toBeLessThanOrEqual(6);
+  });
+
+  it('does not swing between two sizes', () => {
+    const r = run({ page: 2.07, screen: 2, fixed: 2.4, pixel: 5.3, code: 6, refresh: 16.7 }, 600);
+    // Each failed try up waits twice as long as the one before.
+    expect(r.log.filter((x) => x.t > 120).length).toBeLessThanOrEqual(8);
+  });
+
+  it('gives the pixels back when the scene becomes easier', () => {
+    const r = run({ page: 2.07, screen: 2, fixed: 2.4, pixel: 5.3, code: 6, refresh: 16.7 }, 120, (t) => (t > 20_000 ? { pixel: 1.2 } : {}));
+    expect(r.q.pixelRatio).toBeGreaterThan(1.9);
+  });
+
+  it('lowers the level of a slow computer within seconds', () => {
+    const r = run({ page: 2.07, screen: 1, fixed: 25, pixel: 20, code: 9, refresh: 16.7 }, 30);
+    expect(r.q.level).not.toBe('high');
+    expect(r.log.find((x) => x.level !== 'high')!.t).toBeLessThan(7);
+  });
+
+  it('reacts to a computer without graphics chip after three pictures', () => {
+    const r = run({ page: 0.9, screen: 1, fixed: 200, pixel: 800, code: 12, refresh: 16.7 }, 12);
+    expect(r.log[0]).toMatchObject({ level: 'low', ratio: 0.6 });
+    expect(r.log[0]!.t).toBeLessThan(5);
+  });
+
+  it('takes back a smaller picture that does not help, and does not try again at once', () => {
+    // A phone in its battery mode: 30 pictures per second, whatever the game does.
+    const r = run({ page: 0.33, screen: 3, fixed: 1, pixel: 4, code: 5, refresh: 33.4, level: 'medium' }, 40);
+    expect(r.q).toMatchObject({ level: 'medium', pixelRatio: 1.5 });
+    expect(r.log.length).toBeLessThanOrEqual(2);
+  });
+
+  it('keeps the pixels when the processor is the limit', () => {
+    const r = run({ page: 2.07, screen: 2, fixed: 1, pixel: 1, code: 24, refresh: 16.7 }, 40);
+    expect(r.q).toMatchObject({ level: 'high', pixelRatio: 2 });
+    // One short try and back.
+    expect(r.log.length).toBeLessThanOrEqual(2);
+  });
+
+  it('never changes a level that the player chose', () => {
+    const r = run({ page: 2.07, screen: 2, fixed: 20, pixel: 15, code: 6, refresh: 16.7, fixedLevel: true }, 40);
+    expect(r.q.level).toBe('high');
+    expect(r.q.pixelRatio).toBe(1);
+  });
+
+  it('gives a level back once after a hard moment, for example while the computer was busy', () => {
+    const r = run({ page: 2.07, screen: 1, fixed: 2.4, pixel: 5.3, code: 6, refresh: 16.7 }, 180, (t) => (t < 15_000 ? { fixed: 40 } : {}));
+    expect(r.log.some((x) => x.level !== 'high')).toBe(true);
+    expect(r.q.pixelRatio).toBe(1);
+    expect(r.log.filter((x) => x.t > 15).length).toBeGreaterThan(0);
+  });
+
+  it('ignores single long stops', () => {
+    vi.stubGlobal('devicePixelRatio', 2);
+    const q = { touch: false } as Quality;
+    applyLevel(q, 'high');
+    const pace = new Pace(q);
+    for (let i = 0; i < 3000; i++) expect(pace.frame(i % 50 === 25 ? 180 : 16.7, 5)).toBeNull();
+  });
+});

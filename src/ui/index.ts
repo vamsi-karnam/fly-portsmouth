@@ -4,7 +4,7 @@
  */
 import { preferences } from '../bird/input';
 import type { GameContext, GameSystem } from '../core/contracts';
-import { applyLevel, detectQuality } from '../core/quality';
+import { applyLevel, detectQuality, type QualityLevel } from '../core/quality';
 import { festive } from '../festive';
 import { areaAt } from './areas';
 import { Bubbles } from './bubbles';
@@ -54,6 +54,23 @@ export class Screens implements GameSystem {
   /** Seconds of a ride that already have their points. */
   private paidRide = { id: -1, seconds: 0 };
 
+  /** The player has pressed start. */
+  get started(): boolean {
+    return this.ui.started;
+  }
+
+  /** The player chose the quality level in the menu, so nothing may change it. */
+  get levelChosen(): boolean {
+    return this.ui.store.settings.quality !== 'auto';
+  }
+
+  /** Pictures of the city per second that are enough now: all of them (null), or fewer while a panel lies over it. */
+  get enough(): number | null {
+    const { current } = this.ui.panels;
+    // The map covers the whole screen. Around the other panels the city is visible, but it stands still.
+    return current === null ? null : current === 'map' ? 5 : 20;
+  }
+
   init(ctx: GameContext): void {
     const root = h('div', { class: 'ui' });
     const store = new Store();
@@ -74,7 +91,6 @@ export class Screens implements GameSystem {
     ui.photo = new Photo(ui);
     this.hints = new Hints(ui);
     root.classList.toggle('touch', ctx.quality.touch);
-    root.classList.toggle('lite', ctx.quality.level === 'low');
     root.append(this.bubbles.root, ui.hud.root, ui.clock.root, ui.postcards.root, ui.challenges.root, ui.posters.root, ui.photo.root);
     document.getElementById('ui')!.append(root);
 
@@ -234,7 +250,7 @@ export class Screens implements GameSystem {
   // ------------------------------------------------------------------ settings
 
   private applySettings(): void {
-    const { ctx, store, root } = this.ui;
+    const { ctx, store } = this.ui;
     const s = store.settings;
     preferences.invert = s.invert;
     preferences.distance = s.distance;
@@ -250,10 +266,10 @@ export class Screens implements GameSystem {
       dispatchEvent(new Event('resize'));
     }
     this.forced = wanted !== null;
-    root.classList.toggle('lite', ctx.quality.level === 'low');
     store.save();
   }
   private forced = false;
+  private level: QualityLevel | null = null;
 
   /** Keeps the screen of a phone on during play: holding a finger still counts as doing nothing on some of them. */
   private async stayAwake(): Promise<void> {
@@ -267,11 +283,28 @@ export class Screens implements GameSystem {
 
   // ------------------------------------------------------------------ every frame
 
-  update(dt: number, ctx: GameContext): void {
+  /** The moments between two pictures of the city while a panel is open: the panel itself stays smooth. */
+  between(): void {
+    this.readPad();
+    this.ui.panels.tick(this.pass());
+  }
+
+  /** Real seconds since the last call. */
+  private pass(): number {
     const now = performance.now();
     const real = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
+    return real;
+  }
+
+  update(dt: number, ctx: GameContext): void {
+    const real = this.pass();
     const { ui } = this;
+    // The level can also change by itself, when the computer is too slow or gets faster again.
+    if (this.level !== ctx.quality.level) {
+      this.level = ctx.quality.level;
+      ui.root.classList.toggle('lite', this.level === 'low');
+    }
     // The first frames of a phone can take seconds. The message must not lose that time.
     if (this.frames < 4 && ++this.frames === 4) askToTurn(ui.root);
     this.readPad();

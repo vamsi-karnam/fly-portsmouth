@@ -1,10 +1,13 @@
 export type QualityLevel = 'low' | 'medium' | 'high';
 
-/** Values that every system must respect. The frame timer can lower the level during play. */
+/** Values that every system must respect. The level and the number of pixels can change during play. */
 export interface Quality {
   level: QualityLevel;
   touch: boolean;
+  /** Pixels of the picture for each pixel of the page. src/core/pace.ts moves it between the two limits below. */
   pixelRatio: number;
+  pixelRatioLow: number;
+  pixelRatioHigh: number;
   /** Buildings with full detail are drawn to this distance, metres. */
   detailDistance: number;
   /** Everything is hidden by haze after this distance on a clear day. */
@@ -21,7 +24,7 @@ export interface Quality {
   waterDetail: 0 | 1 | 2;
 }
 
-const PRESETS: Record<QualityLevel, Omit<Quality, 'level' | 'touch' | 'pixelRatio'>> = {
+const PRESETS: Record<QualityLevel, Omit<Quality, 'level' | 'touch' | 'pixelRatio' | 'pixelRatioLow' | 'pixelRatioHigh'>> = {
   low: {
     detailDistance: 450, viewDistance: 3500, shadows: false, shadowMapSize: 0, groundTexture: 512,
     maxPeople: 26, maxVehicles: 18, maxTrees: 1500, lifeRadius: 170, waterDetail: 0,
@@ -38,16 +41,39 @@ const PRESETS: Record<QualityLevel, Omit<Quality, 'level' | 'touch' | 'pixelRati
 
 const ORDER: QualityLevel[] = ['low', 'medium', 'high'];
 
+/** The most pixels for each level, and the fewest: on a sharp screen, and on a normal one. */
+const PIXELS: Record<QualityLevel, { high: number; low: number; lowNormal: number }> = {
+  high: { high: 2, low: 1, lowNormal: 0.8 },
+  medium: { high: 1.5, low: 0.9, lowNormal: 0.75 },
+  low: { high: 1.25, low: 0.65, lowNormal: 0.6 },
+};
+
 export function applyLevel(quality: Quality, level: QualityLevel): void {
-  Object.assign(quality, PRESETS[level], { level });
-  const cap = level === 'high' ? 2 : level === 'medium' ? 1.5 : 1.25;
-  quality.pixelRatio = Math.min(globalThis.devicePixelRatio || 1, cap);
+  Object.assign(quality, PRESETS[level], { level, pixelRatioHigh: 0 });
+  fitScreen(quality);
+}
+
+/** The limits for the screen of the moment. A window can move to another screen, and a page can be made larger. All pixels when they change. */
+export function fitScreen(quality: Quality): void {
+  const screen = globalThis.devicePixelRatio || 1;
+  const { high, low, lowNormal } = PIXELS[quality.level];
+  const most = Math.min(screen, high);
+  if (most === quality.pixelRatioHigh) return;
+  quality.pixelRatio = quality.pixelRatioHigh = most;
+  quality.pixelRatioLow = Math.min(most, screen > 1.2 ? low : lowNormal);
 }
 
 export function lowerLevel(quality: Quality): boolean {
   const index = ORDER.indexOf(quality.level);
   if (index <= 0) return false;
   applyLevel(quality, ORDER[index - 1]!);
+  return true;
+}
+
+export function raiseLevel(quality: Quality): boolean {
+  const index = ORDER.indexOf(quality.level);
+  if (index >= ORDER.length - 1) return false;
+  applyLevel(quality, ORDER[index + 1]!);
   return true;
 }
 

@@ -5,12 +5,17 @@ import { CityStore } from './core/city';
 import type { GameContext, GameSystem } from './core/contracts';
 import { EventBus } from './core/events';
 import { readOptions } from './core/options';
-import { applyLevel, detectQuality, lowerLevel } from './core/quality';
+import { Pace } from './core/pace';
+import { applyLevel, detectQuality, fitScreen } from './core/quality';
 import { Environment } from './env/environment';
 import { Festive } from './festive';
 import { Screens } from './ui';
+import { graphics } from './ui/failure';
 import { storedQuality } from './ui/store';
 import { World } from './world';
+
+/** Seconds of play before the pace of the pictures counts: the first streets still arrive. */
+const SETTLE = 1.5;
 
 const boot = document.getElementById('boot')!;
 const bootBar = document.getElementById('boot-bar')!;
@@ -19,7 +24,14 @@ async function main(): Promise<void> {
   const options = readOptions(location.search);
   const quality = detectQuality(options.quality ?? storedQuality());
   const canvas = document.getElementById('view') as HTMLCanvasElement;
+  // Without a graphics chip the processor draws every pixel, so the lightest picture is right from the start.
+  if (graphics.software && !options.quality) {
+    if (!storedQuality()) applyLevel(quality, 'low');
+    quality.pixelRatio = quality.pixelRatioLow;
+  }
   const renderer = new WebGLRenderer({ canvas, antialias: quality.level !== 'low', powerPreference: 'high-performance', preserveDrawingBuffer: options.debug });
+  // Reading the messages of the graphics driver stops the game for up to 0.1 s for each new shader.
+  renderer.debug.checkShaderErrors = options.debug;
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.shadowMap.enabled = quality.shadows;
@@ -41,8 +53,9 @@ async function main(): Promise<void> {
     renderer, scene: new Scene(), camera: new PerspectiveCamera(62, 1, 0.1, 30000), city, events, quality, options,
     time: 0, paused: true, env, world, player, life, audio,
   };
+  const screens = new Screens();
   // Update order matters: the time and the city move first, then the bird, then what follows the bird.
-  const systems: GameSystem[] = [env, life, player, world, new Landmarks(), new Festive(), audio, new Screens()];
+  const systems: GameSystem[] = [env, life, player, world, new Landmarks(), new Festive(), audio, screens];
 
   const resize = () => {
     renderer.setPixelRatio(quality.pixelRatio);
@@ -53,7 +66,16 @@ async function main(): Promise<void> {
     ctx.camera.fov = aspect < 1 ? Math.min(82, 62 / Math.sqrt(aspect)) : aspect > 2 ? 54 : 62;
     ctx.camera.updateProjectionMatrix();
   };
-  addEventListener('resize', resize);
+  const pace = new Pace(quality);
+  let { level } = quality;
+  addEventListener('resize', () => {
+    fitScreen(quality);
+    // The menu sends this message too, after the player chose a level.
+    if (quality.level === level) pace.reset(20);
+    else pace.restart();
+    level = quality.level;
+    resize();
+  });
   resize();
 
   // Listen before the systems start: the screens can send "game:start" from their init.
@@ -78,12 +100,28 @@ async function main(): Promise<void> {
   });
 
   let last = performance.now();
-  let slow = 0;
+  let work = 0;
   let frames = 0;
   let fps = 60;
+  let ready = 0;
   const frame = (now: number) => {
     // The time stamp of the first frame can be older than `last`: time must never run backwards.
     const real = Math.min(0.25, Math.max(0, (now - last) / 1000));
+    const { enough } = screens;
+    if (enough !== null && now - last < 1000 / enough - 2) return screens.between();
+    const start = performance.now();
+    // Change the picture before it is drawn, never after: a new size clears the canvas.
+    if (world.ready) ready += real;
+    if (ready < SETTLE || enough !== null || (ctx.paused && screens.started)) pace.reset();
+    else if (!options.quality) {
+      pace.fixedLevel = screens.levelChosen;
+      const change = pace.frame(now - last, work);
+      if (change === 'level') {
+        level = quality.level;
+        renderer.shadowMap.enabled = quality.shadows;
+      }
+      if (change) renderer.setPixelRatio(quality.pixelRatio);
+    }
     last = now;
     const dt = ctx.paused ? 0 : Math.min(0.1, real);
     ctx.time += dt;
@@ -91,18 +129,7 @@ async function main(): Promise<void> {
     renderer.render(ctx.scene, ctx.camera);
     frames++;
     if (real > 0) fps += (1 / real - fps) * 0.05;
-    // Lower the quality one step when the frame rate stays below 28 for about 4 seconds.
-    if (!ctx.paused && !options.quality && frames > 240) {
-      slow = fps < 28 ? slow + real : Math.max(0, slow - real);
-      if (slow > 4) {
-        slow = 0;
-        // The player's own choice in the menu stays.
-        if (!storedQuality() && lowerLevel(quality)) {
-          renderer.shadowMap.enabled = quality.shadows;
-          resize();
-        }
-      }
-    }
+    work = performance.now() - start;
   };
   renderer.setAnimationLoop(frame);
 
