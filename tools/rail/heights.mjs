@@ -1,7 +1,7 @@
 /**
  * Second step of the railway data: smooth lines with heights.
  *
- *   node tools/rail/heights.mjs C:/tmp/fp/rail-tmp/plan.json
+ *   node tools/rail/heights.mjs data/cache/rail/plan.json
  *
  * Reads the plan of track.py and the packed city files, and writes src/rail/tables/track.ts. The heights come from the drawn
  * ground and bridge decks: the line never goes below them, fills the dips under short bridges and has gentle slopes. Two
