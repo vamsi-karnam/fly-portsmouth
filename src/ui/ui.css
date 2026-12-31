@@ -192,7 +192,7 @@
 /* ---------------------------------------------------------------- turn the phone */
 
 /* The free strip between the title and the start button. In the air there is only sky here. */
-.turn-phone { position: absolute; left: 50%; top: calc(var(--top) + 15.6rem); translate: -50% 0; display: flex; align-items: center; gap: .7rem; padding: .55rem 1.1rem .55rem .8rem; border-radius: .9rem; background: rgba(12, 24, 34, .92); border: 1px solid var(--line); box-shadow: 0 .4rem 1.6rem rgba(4, 12, 18, .28); font-weight: 600; white-space: nowrap; pointer-events: auto; visibility: hidden; opacity: 0; transition: opacity var(--soft-move), visibility 0s .22s; -webkit-tap-highlight-color: transparent; }
+.turn-phone { position: absolute; left: 50%; top: var(--strip, calc(var(--top) + 15.6rem)); translate: -50% 0; display: flex; align-items: center; gap: .7rem; padding: .55rem 1.1rem .55rem .8rem; border-radius: .9rem; background: rgba(12, 24, 34, .92); border: 1px solid var(--line); box-shadow: 0 .4rem 1.6rem rgba(4, 12, 18, .28); font-weight: 600; white-space: nowrap; pointer-events: auto; visibility: hidden; opacity: 0; transition: opacity var(--soft-move), visibility 0s .22s; -webkit-tap-highlight-color: transparent; }
 @media (max-height: 37.5em) and (max-width: 40em) {
   /* On a very small phone: below the score lines. */
   .ui:has(.score:not([hidden])) .turn-phone { top: calc(var(--top) + 12.6rem); }

@@ -6,7 +6,8 @@
  * 2. The shadows of moving things, for every second picture, when the processor and not the pixels take the time.
  * 3. The quality level, when all this is not enough.
  *
- * When there is time to spare, the pixels come back. A step up that was too much makes the next try wait twice as long, so
+ * When there is time to spare, the pixels come back, and once also a level: one that was taken away, or the next one on a phone
+ * that began carefully. A step up that was too much makes the next try wait twice as long, so
  * the picture never swings between two sizes.
  */
 import { applyLevel, lowerLevel, raiseLevel, type Quality } from './quality';
@@ -143,9 +144,9 @@ export class Pace {
       this.trial = { from: q.pixelRatio, mean, up: true, age: 0 };
       return this.resize(q.pixelRatio * 1.12);
     }
-    if (this.taken > 0 && this.returns > 0 && !this.fixedLevel && this.calm > 25_000) {
+    if ((q.mayRise || this.taken > 0) && this.returns > 0 && !this.fixedLevel && this.calm > 25_000) {
       this.returns--;
-      this.taken--;
+      if (!q.mayRise) this.taken--;
       this.calm = 0;
       raiseLevel(q);
       this.reset(30);

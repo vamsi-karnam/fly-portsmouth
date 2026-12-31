@@ -33,6 +33,9 @@ The sea surface is at `env.tide`. The Spinnaker Tower stands at x -69.35, z 64.4
 
 - **Pace** (`src/core/pace.ts`) watches the time between pictures. It first takes away pixels, then every second drawing of the
   moving shadows when the processor is the limit, then a quality level, and it gives all of them back when there is time.
+- `src/core/quality.ts` chooses the level for the start from what the browser tells. Safari hides the memory and most processor
+  cores, so a sharp screen stands for a newer iPhone (medium). Computers with 8 threads start at high, phones with 8 GB at medium. A phone
+  that says 4 GB starts at low and goes one level up, once, after a long smooth flight.
 - **Workers** unpack the city files (`src/core/unpack.ts`), build all meshes and ground pictures (`src/world/worker`), sort the
   street network (`src/life/topology.worker.ts`) and paint the map (`src/ui/map-worker.ts`).
 - **One heavy step for each picture.** `src/world/stream.ts` hands the results to the graphics card in small parts, and
