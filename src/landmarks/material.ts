@@ -7,7 +7,7 @@
  */
 import { AdditiveBlending, LineBasicMaterial, MeshLambertMaterial, ShaderMaterial, Vector2, Vector3 } from 'three';
 
-export const MAX_FAR = 56;
+export const MAX_FAR = 72;
 
 /** Values that every landmark shares. The Landmarks system sets them each frame. */
 export const shared = {
