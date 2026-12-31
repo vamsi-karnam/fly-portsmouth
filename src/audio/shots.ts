@@ -14,6 +14,8 @@ export interface ShotOptions {
   readonly dull?: number;
   /** Seconds to wait. The way of the sound through the air comes on top. */
   readonly delay?: number;
+  /** Longest way through the air that counts, seconds. */
+  readonly late?: number;
 }
 
 interface Shot {
@@ -62,7 +64,7 @@ export class Shots {
 
   /** Returns false when nobody could hear it, or when louder sounds need all the room. */
   at(buffer: AudioBuffer, out: AudioNode, x: number, y: number, z: number, o: ShotOptions = {}): boolean {
-    const { gain = 1, rate = 1, full = 4, reach = 120, from = 0, length = buffer.duration - from, dull = 20000, delay = 0 } = o;
+    const { gain = 1, rate = 1, full = 4, reach = 120, from = 0, length = buffer.duration - from, dull = 20000, delay = 0, late = 4 } = o;
     const loud = gain * carry(this.ear.look(x, y, z), full, reach);
     if (loud < 0.002) return false;
     if (this.active.length >= this.most) {
@@ -82,7 +84,7 @@ export class Shots {
     }
     const distance = this.ear.look(x, y, z);
     const now = this.audio.currentTime;
-    const t = now + delay + (distance > 40 ? Math.min(4, distance / 343) : 0);
+    const t = now + delay + (distance > 40 ? Math.min(late, distance / 343) : 0);
     const place = new Place(this.audio, out, this.hrtf);
     place.set(this.ear, loud, now, Math.min(dull, airCutoff(distance)));
     const source = this.source(buffer, place.input, 1, rate, t, from, length);

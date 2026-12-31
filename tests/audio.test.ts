@@ -304,7 +304,8 @@ describe('recipes', () => {
 
   it('exist for every sound that the game can ask for', () => {
     // The list of SoundId. The type check fails when a name is wrong, and this test fails when a name has no sound.
-    const ids: SoundId[] = ['flap', 'gull-cry', 'gull-squawk', 'gull-mew', 'gull-alarm', 'splat', 'gulp', 'crunch', 'splash', 'horn-car', 'horn-van', 'horn-bus', 'horn-lorry', 'horn-ferry', 'horn-ship', 'bike-bell', 'crossing-beep', 'bus-doors', 'dog-bark', 'thunder', 'postcard', 'challenge-start', 'challenge-win', 'challenge-end', 'shutter', 'clock-swish'];
+    const ids: SoundId[] = ['flap', 'gull-cry', 'gull-squawk', 'gull-mew', 'gull-alarm', 'splat', 'gulp', 'crunch', 'splash', 'horn-car', 'horn-van', 'horn-bus', 'horn-lorry', 'horn-ferry', 'horn-ship', 'bike-bell', 'crossing-beep', 'bus-doors', 'dog-bark', 'thunder', 'postcard', 'challenge-start', 'challenge-win', 'challenge-end', 'shutter', 'clock-swish',
+      'firework-lift', 'firework-burst', 'firework-boom', 'firework-crackle'];
     const text = readFileSync(file('src/core/contracts.ts'), 'utf8');
     const named = [...text.slice(text.indexOf('type SoundId')).split(';')[0]!.matchAll(/'([a-z-]+)'/g)].map((m) => m[1]!);
     expect([...ids].sort()).toEqual(named.sort());

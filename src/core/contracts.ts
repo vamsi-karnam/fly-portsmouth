@@ -247,7 +247,8 @@ export type LineGroup =
 export type SoundId =
   | 'gull-cry' | 'gull-squawk' | 'flap' | 'splat' | 'gulp' | 'splash' | 'horn-car' | 'horn-van' | 'horn-bus'
   | 'horn-ship' | 'bike-bell' | 'crossing-beep' | 'postcard' | 'challenge-start' | 'challenge-win' | 'thunder' | 'shutter'
-  | 'gull-mew' | 'gull-alarm' | 'horn-lorry' | 'horn-ferry' | 'bus-doors' | 'crunch' | 'challenge-end' | 'clock-swish' | 'dog-bark';
+  | 'gull-mew' | 'gull-alarm' | 'horn-lorry' | 'horn-ferry' | 'bus-doors' | 'crunch' | 'challenge-end' | 'clock-swish' | 'dog-bark'
+  | 'firework-lift' | 'firework-burst' | 'firework-boom' | 'firework-crackle';
 
 export interface AudioApi {
   play(id: SoundId, at?: Vector3, gain?: number): void;

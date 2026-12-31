@@ -12,6 +12,12 @@ export interface Effect {
   readonly reach: number;
   /** Largest change of the speed, so that a repeated sound is not a copy. */
   readonly vary?: number;
+  /** Longest way of the sound through the air, seconds. Default 4. */
+  readonly late?: number;
+  /** Made only when somebody asks for it. */
+  readonly rare?: true;
+  /** Part of the fireworks: these have voices of their own, so they never push out a horn. */
+  readonly show?: true;
 }
 
 export const EFFECTS: Partial<Record<SoundId, Effect>> = {
@@ -29,7 +35,11 @@ export const EFFECTS: Partial<Record<SoundId, Effect>> = {
   'crossing-beep': { sound: 'crossing-beep', gain: 0.1, full: 4, reach: 60 },
   'bus-doors': { sound: 'bus-doors', gain: 0.4, full: 5, reach: 70, vary: 0.04 },
   'dog-bark': { sound: 'dog-bark', gain: 0.5, full: 5, reach: 160, vary: 0.12 },
-  thunder: { sound: 'thunder', takes: 3, gain: 0.8, full: 400, reach: 9000, vary: 0.08 },
+  thunder: { sound: 'thunder', takes: 3, gain: 0.8, full: 400, reach: 9000, vary: 0.08, rare: true },
+  'firework-lift': { sound: 'firework-lift', takes: 3, gain: 0.55, full: 45, reach: 1500, vary: 0.1, late: 15, rare: true, show: true },
+  'firework-burst': { sound: 'firework-burst', takes: 4, gain: 0.8, full: 90, reach: 5500, vary: 0.12, late: 15, rare: true, show: true },
+  'firework-boom': { sound: 'firework-boom', takes: 2, gain: 0.9, full: 100, reach: 6000, vary: 0.1, late: 15, rare: true, show: true },
+  'firework-crackle': { sound: 'firework-crackle', takes: 2, gain: 0.5, full: 80, reach: 2200, vary: 0.12, late: 15, rare: true, show: true },
   postcard: { sound: 'postcard', gain: 0.5, full: 9, reach: 60 },
   'challenge-start': { sound: 'challenge-start', gain: 0.5, full: 9, reach: 60 },
   'challenge-win': { sound: 'challenge-win', gain: 0.5, full: 9, reach: 60 },
