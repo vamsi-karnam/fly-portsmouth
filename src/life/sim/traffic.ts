@@ -803,14 +803,14 @@ export class Traffic {
     this.wanted = Math.round(most * Math.pow(level, 0.8) * (1 - Math.min(0.55, Math.max(0, this.jam - 0.12) * 1.8)) + (level > 0.02 && this.near.length ? 0.6 : 0));
 
     let count = 0;
+    const reach = busReach(radius);
     for (const v of this.vehicles) {
       const d = Math.hypot(v.pose.x - viewer.x, v.pose.z - viewer.z);
       const lost = v.still > 60 && v.why !== 'signal' && v.why !== 'stop';
       if (!v.held && !v.leaving && (d > radius * 1.18 + 15 || ((v.track.link?.dead || lost) && !viewer.sees(v.pose.x, v.pose.z)) || v.still > 85)) v.leaving = true;
       if (v.info.carrier === 'bus' && !v.held && !v.leaving && !viewer.sees(v.pose.x, v.pose.z)) {
         // A bus that has passed makes room for the next one.
-        const away = (v.pose.x - viewer.x) * Math.sin(v.pose.yaw) - (v.pose.z - viewer.z) * Math.cos(v.pose.yaw);
-        if (v.astray || (d > radius * 0.6 && away > d * 0.5)) v.leaving = true;
+        if (v.astray || (d > reach && !this.comes(v, viewer, reach + 15))) v.leaving = true;
       }
       if (v.leaving) continue;
       count++;
@@ -875,6 +875,15 @@ export class Traffic {
     return Math.min(day ? 4 : 2, Math.max(this.served.length > 3 && hours > 6 && hours < 22 ? 1 : 0, Math.round(sum * (day ? 2 : 1.2))));
   }
 
+  /** True when one of the next streets of a bus is near the player. */
+  private comes({ line, leg }: Vehicle, { x, z }: Viewer, reach: number): boolean {
+    for (let i = 1; line && i < 14; i++) {
+      const k = (leg + i) % line.round.length;
+      if (Math.hypot(line.xs[k]! - x, line.zs[k]! - z) < reach) return true;
+    }
+    return false;
+  }
+
   /** Puts a bus on its route, where it comes to the player soon. */
   private spawnBus(viewer: Viewer, radius: number, c: Conditions, anywhere: boolean): boolean {
     const { rng, served } = this;
@@ -891,7 +900,7 @@ export class Traffic {
         }
         way += this.net.links[round[q]!]!.length;
       }
-      tries.push({ route, at, way: best + near * 3 + rng.next() * 60 });
+      if (near < busReach(radius)) tries.push({ route, at, way: best + near * 3 + rng.next() * 60 });
     }
     tries.sort((a, b) => a.way - b.way);
     for (const { route, at } of tries.slice(0, 6)) {
@@ -1024,6 +1033,9 @@ export class Traffic {
     if (j && !j.connectors) this.net.build(j);
   }
 }
+
+/** A bus is of use to the player when it comes as near as this. */
+const busReach = (radius: number): number => Math.max(radius * 0.6, Math.min(170, radius));
 
 /** Place of a link in the round of a bus, from a place on. -1 = it is not a part of it. */
 function placeIn(round: readonly number[], from: number, link: Link): number {

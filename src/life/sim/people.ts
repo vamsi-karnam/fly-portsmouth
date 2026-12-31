@@ -866,7 +866,12 @@ export class People {
         if (p.road && p.jam >= 0 && this.goRound(p, dt)) {
           wish = 0;
           // The driver waits for this person, and this person for the driver: squeeze past.
-          if ((p.jam += dt) > 3) p.jam = -6;
+          // The other way round is worth a try first.
+          if ((p.jam += dt * 2.5) > 3) {
+            p.jam = -6;
+            p.roundEnd = -p.roundEnd;
+            p.roundSide = -p.roundSide;
+          }
         } else {
           p.jam = p.jam < 0 ? Math.min(0, p.jam + dt) : Math.max(0, p.jam - dt * 0.2);
           if (this.lets(p)) wish = 0;
@@ -1003,7 +1008,7 @@ export class People {
       const { length, width } = v.info;
       const fx = Math.sin(yaw), fz = -Math.cos(yaw);
       const front = length / 2 + 0.8 + v.v * 0.9, room = width / 2 + 0.38;
-      for (const p of this.people) {
+      others: for (const p of this.people) {
         const dx = p.x - x, dz = p.z - z;
         if (dx > front + 1 || dx < -front - 1 || dz > front + 1 || dz < -front - 1) continue;
         const along = dx * fx + dz * fz;
@@ -1011,18 +1016,20 @@ export class People {
         const across = -dx * fz + dz * fx;
         const lack = room - Math.abs(across);
         if (lack <= 0) continue;
-        const k = Math.min(lack, 2.6 * dt), away = across < 0 ? -1 : 1;
+        const bend = wrapAngle(yaw - v.last.yaw) / dt;
+        // Not to the side that the vehicle turns to: it would come after them.
+        const side = Math.abs(bend) > 0.12 && Math.abs(across) < room * 0.7 ? -Math.sign(bend) : across < 0 ? -1 : 1, k = Math.min(side * across < 0 ? 9 : lack, 2.6 * dt);
         // Somebody who waits can stand on the edge of the road already, where a wide junction rounds the corner.
         const onEdge = p.road || this.ways.roadAt(p.x, p.z) >= 0;
         // Straight away from the vehicle, or at an angle when there is no room.
-        for (const turn of AWAY) {
+        for (const turn of AWAY) for (const away of [side, -side]) {
           const c = Math.cos(turn), s = Math.sin(turn);
           const px = p.x + (-fz * away * c + fx * s) * k, pz = p.z + (fx * away * c + fz * s) * k;
           // In a bend a vehicle points at people on the pavement. They never step out into the road for that.
           if (!this.footing.free(px, pz, TOUCH) || (!onEdge && this.ways.roadAt(px, pz) >= 0)) continue;
           p.x = px;
           p.z = pz;
-          break;
+          continue others;
         }
       }
     }
