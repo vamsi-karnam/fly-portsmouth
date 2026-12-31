@@ -27,8 +27,11 @@ const ring = (y: number, rx: number, rz: number, z = 0, n = 12): V[] =>
     return [Math.cos(a) * rx, y, z + Math.sin(a) * rz] as const;
   });
 
-export function officerShape(): Shape {
-  const s = bodyShape('man', true);
+/** The body under the uniform. */
+export const officerBody = (): Shape => bodyShape('man', true);
+
+/** Puts the uniform on it. */
+export function officerShape(s: Shape): Shape {
   // Vest over the shirt, open at the neck, with a tie, two pockets and a radio on the shoulder.
   s.bone(BONE.torso).ink(DARK).loft([ring(1.415, 0.172, 0.101), ring(1.33, 0.196, 0.126), ring(1.12, 0.171, 0.114), ring(0.985, 0.17, 0.12)], [false, false]);
   s.both((t, side) => void t.bar([0.1 * side, 1.455, 0.05], [0.1 * side, 1.4, -0.105], 0.036, 0.034, 4));
@@ -65,8 +68,9 @@ export class Officer {
   private readonly id: number;
   private readonly place = { x: 0, y: 0, z: 0 };
 
-  constructor() {
-    this.batch = new Batch('officer', 1, [officerShape().build()]);
+  /** "shape" is the finished officerShape(), which the caller makes in steps of its own. */
+  constructor(shape: ReturnType<Shape['build']>) {
+    this.batch = new Batch('officer', 1, [shape]);
     this.id = this.batch.add(0);
     this.batch.colour(this.id, 2, SHIRT, SKIN);
     this.batch.put(this.id, 0, 0, 0, 0, SEED);

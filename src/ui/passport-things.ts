@@ -8,7 +8,7 @@ import {
 } from 'three';
 import type { GameContext } from '../core/contracts';
 import { beforeDoor, DEEP, STATION } from '../landmarks/police-place';
-import { compileApart, IN_PLAY } from '../world/render/warm';
+import type { World } from '../world';
 import { calm, h } from './dom';
 import { fontsHere, fontsReady, PLAIN, DISPLAY } from './fonts';
 import { LIES, RING } from './passport-rule';
@@ -202,6 +202,15 @@ function boardPicture(again: () => void): HTMLCanvasElement {
 
 // ------------------------------------------------------------------
 
+/** The picture for a material. It draws itself again when the fonts are here. */
+function paint(draw: (again: () => void) => HTMLCanvasElement): CanvasTexture {
+  const map: CanvasTexture = new CanvasTexture(draw(() => (map.needsUpdate = true)));
+  map.colorSpace = SRGBColorSpace;
+  map.anisotropy = 8;
+  return map;
+}
+const lit = (map: CanvasTexture) => new MeshLambertMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0 });
+
 export class PassportThings {
   readonly root = new Group();
   /** For the beak: the long side across, the pages to the front. */
@@ -218,22 +227,26 @@ export class PassportThings {
   private readonly board: MeshLambertMaterial;
   private strength = 0;
 
-  constructor(ctx: GameContext) {
-    const { world } = ctx;
-    const lit = (picture: (again: () => void) => HTMLCanvasElement) => {
-      const map: CanvasTexture = new CanvasTexture(picture(() => (map.needsUpdate = true)));
-      map.colorSpace = SRGBColorSpace;
-      map.anisotropy = 8;
-      return new MeshLambertMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0 });
-    };
-    this.paper = lit(bookletPicture);
-    this.board = lit(boardPicture);
+  /** One picture at a time, so that the flight goes on smoothly. */
+  static async make(ctx: GameContext, pause: () => Promise<unknown>): Promise<PassportThings> {
+    const booklet = paint(bookletPicture);
+    await pause();
+    const board = paint(boardPicture);
+    await pause();
+    const star = starPicture(), shaft = shaftPicture();
+    await pause();
+    return new PassportThings(ctx, booklet, board, star, shaft);
+  }
+
+  private constructor({ world }: GameContext, booklet: CanvasTexture, board: CanvasTexture, star: CanvasTexture, shaft: CanvasTexture) {
+    this.paper = lit(booklet);
+    this.board = lit(board);
 
     this.lying = new Mesh(fallen(), this.paper);
     this.lying.castShadow = this.lying.receiveShadow = true;
     this.lying.position.set(LIES.x, world.surface(LIES.x, LIES.z).y, LIES.z);
     this.lying.rotation.y = -LIES.turn;
-    this.glint = new Sprite(new SpriteMaterial({ map: starPicture(), transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
+    this.glint = new Sprite(new SpriteMaterial({ map: star, transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
     this.glint.position.set(LIES.x, this.lying.position.y + 0.13, LIES.z);
 
     const shut = closed();
@@ -255,7 +268,7 @@ export class PassportThings {
     this.band = new Mesh(new RingGeometry(RING.radius - 0.14, RING.radius, 72).rotateX(-Math.PI / 2), new MeshBasicMaterial(common));
     this.band.position.y = 0.05;
     this.band.renderOrder = 78;
-    this.shaft = new Mesh(new CylinderGeometry(RING.radius, RING.radius, 7, 48, 1, true).translate(0, 3.5, 0), new MeshBasicMaterial({ ...common, map: shaftPicture(), side: DoubleSide }));
+    this.shaft = new Mesh(new CylinderGeometry(RING.radius, RING.radius, 7, 48, 1, true).translate(0, 3.5, 0), new MeshBasicMaterial({ ...common, map: shaft, side: DoubleSide }));
     this.shaft.renderOrder = 79;
     this.ring.add(this.band, this.shaft);
 
@@ -269,16 +282,12 @@ export class PassportThings {
     this.root.name = 'lost passport';
   }
 
-  /** Makes the shaders in the background, before anything of it is drawn. */
+  /** Compiles the shaders and draws each once, before anything of it comes into view. */
   async ready(ctx: GameContext, more: readonly Object3D[]): Promise<void> {
-    const { renderer, scene, camera } = ctx;
-    const all = new Group().add(...more);
-    await compileApart(renderer, () => {
-      renderer.compile(this.root, camera, scene);
-      renderer.compile(all, camera, scene);
-      all.remove(...more);
-    }, IN_PLAY);
-    scene.add(this.root);
+    const all = new Group().add(this.root, ...more);
+    await (ctx.world as World).prepareToDraw(ctx, all);
+    all.clear();
+    ctx.scene.add(this.root);
   }
 
   /** The pages point ahead and up, so the red cover can be seen from behind. Before the own eyes they lie flat, or they would hide the city. */

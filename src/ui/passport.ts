@@ -31,6 +31,8 @@ interface Parts {
   things: PassportThings;
   officer: Officer;
   Page: typeof PassportPage;
+  /** Seconds that the page stays open. */
+  stay: number;
   Scene: typeof HandoverScene;
 }
 
@@ -48,8 +50,8 @@ export class Passport {
   private jumping = false;
   private page: PassportPage | null = null;
   private play: HandoverScene | null = null;
-  /** Seconds since the page or the scene began. */
-  private shown = 0;
+  /** When the page or the scene began: the real clock, because the city is drawn seldom while it waits. */
+  private began = 0;
   private toldFull = -Infinity;
   /** Seconds that the officer still stands at the door after the scene. */
   private waving = 0;
@@ -67,7 +69,7 @@ export class Passport {
       grab: () => (this.caught = this.lies),
       carryMesh: () => null,
     };
-    this.note.addEventListener('click', () => this.take());
+    this.note.addEventListener('click', () => this.take(true));
     this.skipNote.textContent = ctx.quality.touch ? 'Tap to skip' : 'Any key to skip';
     hud.root.querySelector('.bottom')!.append(this.note);
     root.append(this.skipNote);
@@ -88,6 +90,11 @@ export class Passport {
   /** The page or the scene is on the screen: the keys of the game wait. */
   get busy(): boolean {
     return this.state === 'page' || this.state === 'scene';
+  }
+
+  /** Seconds since the page or the scene began. */
+  private get shown(): number {
+    return (performance.now() - this.began) / 1000;
   }
 
   /** Its words are where the hints would be. */
@@ -112,8 +119,12 @@ export class Passport {
     else if (this.state === 'scene') this.play?.skip();
   }
 
-  /** The snatch key, its button on a gamepad, or a tap on the prompt. Returns true when it was for the passport. */
-  take(): boolean {
+  /**
+   * The snatch key, its button on a gamepad, or a tap on the prompt. Returns true when it was for the passport. In the air the
+   * key is the normal dive when something is in the crosshair. The house often stands in the way of a dive, and then the gull
+   * lands beside the passport.
+   */
+  take(tap = false): boolean {
     const { player, time, paused } = this.ui.ctx;
     if (paused || this.busy) return this.busy;
     if (this.state === 'carried') {
@@ -124,7 +135,7 @@ export class Passport {
       }
       return true;
     }
-    if (!this.words || !this.lies || player.mode !== 'perched') return false;
+    if (!this.lies || (!this.words && !player.lure) || (!tap && player.target)) return false;
     this.free = true;
     if (this.away() <= TOUCH) this.pick();
     else {
@@ -179,7 +190,7 @@ export class Passport {
     ui.challenges.hideCard();
     audio.play('postcard');
     this.state = 'page';
-    this.shown = 0;
+    this.began = performance.now();
     if (!this.parts) return this.carry();
     this.page = new this.parts.Page(calm.matches);
     ui.root.append(this.page.root);
@@ -223,7 +234,7 @@ export class Passport {
       return this.reward();
     }
     this.state = 'scene';
-    this.shown = 0;
+    this.began = performance.now();
     this.waving = 0;
     this.play = new parts.Scene(ui.ctx, parts.officer, { given: parts.things.given, still: calm.matches, done: () => this.reward() });
     player.scene = this.play;
@@ -281,12 +292,16 @@ export class Passport {
         again(() => import('./passport-things')), again(() => import('./passport-page')), again(() => import('./passport-scene')), again(() => import('../life/draw/officer')),
       ]);
       await pause();
-      const things = new a.PassportThings(ctx);
+      const things = await a.PassportThings.make(ctx, pause);
       await pause();
-      const officer = new d.Officer();
+      const body = d.officerBody();
+      await pause();
+      const shape = d.officerShape(body);
+      await pause();
+      const officer = new d.Officer(shape.build());
       await pause();
       await things.ready(ctx, [things.carried, things.given, officer.batch.mesh]);
-      this.parts = { things, Page: b.PassportPage, Scene: c.HandoverScene, officer };
+      this.parts = { things, Page: b.PassportPage, stay: b.STAY, Scene: c.HandoverScene, officer };
     } catch (error) {
       console.warn('The passport did not load', error);
       // The next try when the gull comes back.
@@ -298,9 +313,8 @@ export class Passport {
     const { ui, parts } = this;
     const { ctx, challenges, photo } = ui;
     const { player } = ctx;
-    if (this.busy) this.shown += real;
     if (this.state === 'page') {
-      if (ui.panels.current || this.page!.tick(real)) this.closePage();
+      if (ui.panels.current || this.shown >= this.parts!.stay) this.closePage();
       return;
     }
     if (this.state === 'scene' && ui.panels.current) this.play?.skip();
@@ -355,11 +369,11 @@ export class Passport {
     if (d > 3) this.free = true;
     const sits = player.mode === 'perched';
     player.lure = !sits && seen && d <= DIVE ? this.lure : null;
-    if (sits && d <= TOUCH && (this.jumping || (this.free && this.look.fresh))) return this.pick();
+    if (d <= TOUCH && (this.jumping ? sits : this.free && this.look.fresh)) return this.pick();
     if (sits) this.jumping = false;
     // The words come after a moment and stay while it is in the picture.
-    const on = sits && d <= NEAR && (this.words ? this.look.gone < 1 : this.look.noticed);
-    player.hungry = !on;
+    const on = !this.jumping && d <= NEAR && (this.words ? this.look.gone < 1 : this.look.noticed);
+    player.hungry = !(on && sits);
     this.say(on ? 'Something lies by the door' : null, true);
   }
 

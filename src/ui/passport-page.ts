@@ -37,7 +37,6 @@ const letters = (line: string): HTMLElement => h('span', null, [...line].map((l)
 
 export class PassportPage {
   readonly root: HTMLElement;
-  private time = 0;
 
   constructor(still: boolean) {
     const [first, second] = machineLines();
@@ -55,11 +54,6 @@ export class PassportPage {
           field('Place of birth', PAGE.place), field('Date of issue', PAGE.issued),
           field('Issued by', 'WHOEVER WAS IN'), field('Date of expiry', PAGE.expires)),
         h('p', { class: 'lost-machine', 'aria-hidden': 'true' }, letters(first), letters(second))));
-  }
-
-  /** Returns true when the time is over. */
-  tick(real: number): boolean {
-    return (this.time += real) >= STAY;
   }
 
   close(): void {

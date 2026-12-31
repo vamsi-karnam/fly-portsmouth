@@ -21,9 +21,13 @@ export const RING = { ...beforeDoor(0, 3.9), radius: 1.5 } as const;
 /** The places of the scene: the gull sits on the corner of a planter, the officer stands beside it on the step. */
 export const PERCH = { ...beforeDoor(PLANTER.x + 0.12, DEEP + PLANTER.deep - 0.12), up: PLANTER.high } as const;
 
+/**
+ * The way is 3.4 km. Flown with the keys: 143 to 146 s straight there without a burst, 124 to 126 s with it, and 187 s with
+ * a lot of wandering and a slow landing.
+ */
 export const LOST: Challenge = {
   id: 'passport', name: 'The lost passport', text: 'Somebody has lost a passport on The Hard. Carry it to the police station on Highland Road.',
-  kind: 'deliver', seconds: [360, 260, 215], start: [LIES.x, LIES.z, 4, 1], towards: [RING.x, RING.z],
+  kind: 'deliver', seconds: [300, 200, 155], start: [LIES.x, LIES.z, 4, 1], towards: [RING.x, RING.z],
 };
 
 /** The challenge is in the list and in the numbers only after the first find. */

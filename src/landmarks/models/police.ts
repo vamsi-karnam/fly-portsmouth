@@ -84,8 +84,8 @@ function porch(b: Kit): void {
 
   // The blue lamp of a police station, on a bracket at the right side of the door.
   b.solid(null).at(LAMP.x, LAMP.y, -DEEP, 0, () => {
-    const z = -0.4, low = 0.085, high = 0.125, n = b.hi ? 8 : 5;
-    b.paint(IRON).bar([0, 0.42, 0.02], [0, 0.42, z], 0.035).bar([0, 0.12, 0.02], [0, 0.42, -0.24], 0.022).box(0, 0.05, -0.012, 0.09, 0.46, 0.03);
+    const z = -0.33, low = 0.085, high = 0.125, n = b.hi ? 8 : 5;
+    b.paint(IRON).bar([0, 0.42, 0.02], [0, 0.42, z], 0.035).bar([0, 0.12, 0.02], [0, 0.42, -0.2], 0.022).box(0, 0.05, -0.012, 0.09, 0.46, 0.03);
     b.cyl(0, 0.17, z, high + 0.03, 0.03, n).cyl(0, 0.2, z, high + 0.02, 0.13, n, 0.035).cyl(0, 0.33, z, 0.022, 0.09, 6).cyl(0, -0.17, z, low + 0.012, 0.03, n).cyl(0, -0.2, z, 0.03, 0.03, 6);
     if (b.hi) for (let i = 0; i < 4; i++) {
       const c = Math.cos((i / 4) * Math.PI * 2 + 0.39), s = Math.sin((i / 4) * Math.PI * 2 + 0.39);
@@ -121,4 +121,4 @@ function entrance(b: Kit): void {
   b.light(0xfff0d0, 2).paint(0xfff6e2).box(0, CEILING - 0.07, -0.85, 0.34, 0.09, 0.34).lamp(0, CEILING - 0.1, -0.85, 0.6, 0xffdfa8);
 }
 
-const LAMP = { x: 2.45, y: 1.78 } as const;
+const LAMP = { x: 3.2, y: 1.96 } as const;
