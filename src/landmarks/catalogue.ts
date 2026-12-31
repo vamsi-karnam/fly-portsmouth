@@ -321,4 +321,11 @@ export const CATALOGUE: readonly LandmarkInfo[] = [
     text: 'Big white ferries have left from here for France, Spain and the Channel Islands since 1976. The city itself owns the port.',
     link: 'https://portsmouth-port.co.uk/',
   },
+  {
+    // Opened 1 July 1885 as the change for the short-lived Southsea branch, three platforms, train depot beside the line,
+    // Fratton Park about 500 m to the east: https://en.wikipedia.org/wiki/Fratton_railway_station
+    id: 'fratton-station', name: 'Fratton Station', model: 'fratton-station', kind: 'travel', x: 2412, z: -72, radius: 150,
+    text: 'Open since 1885, first as the change for a short-lived branch to Southsea. Trains sleep in the depot next door. Fratton Park is about 500 metres away.',
+    link: 'https://www.nationalrail.co.uk/stations/fratton/',
+  },
 ];
