@@ -147,6 +147,8 @@ export interface SurfaceProvider {
    * WorldQuery.collide(): moves the position out of the solid, writes the normal and returns true on contact.
    */
   collide?(position: Vector3, radius: number, outNormal: Vector3): boolean;
+  /** True when a vehicle of any height stands in the way of somebody on foot at the height y, with some room around it. */
+  touches?(x: number, z: number, y: number, room: number): boolean;
 }
 
 // ---------------------------------------------------------------- player (src/bird)

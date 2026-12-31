@@ -42,6 +42,8 @@ export class BirdCamera {
   private readonly eyePitch = new Float64Array(2);
   private readonly eyeRoll = new Float64Array(2);
   private free = 3;
+  /** Seconds until the view goes back to the side of a bird that has walked. */
+  private walked = 0;
   /** Height of the roof under a bird that sits on it or flies just above it, if the roof has a wall along its edge. */
   private roof = NaN;
   private baseFov = 62;
@@ -115,7 +117,9 @@ export class BirdCamera {
     const diving = sim.mode === 'swooping';
     // Yaw follows with a soft lag, so the bird leans into the turn before the view does.
     this.yaw[0] = sim.yaw + wrapAngle(this.yaw[0]! - sim.yaw);
-    follow(this.yaw, sim.yaw, air ? (diving ? 0.26 : 0.34) : 0.75, dt);
+    this.walked = Math.abs(sim.walk) > 0.4 || (this.walked > 0 && sim.turnRate) ? 3 : air ? 0 : Math.max(0, this.walked - dt);
+    const walks = this.walked > 0;
+    follow(this.yaw, sim.yaw, air ? (diving ? 0.26 : 0.34) : walks ? 0.5 : 0.75, dt);
     follow(this.pitch, air ? sim.pitch - sim.flight.hover * 0.5 : 0, diving ? 0.2 : 0.42, dt);
     follow(this.aim, clamp(sim.yawRate * 0.13, -0.24, 0.24) * (calm ? 0.4 : 1), 0.45, dt);
 
@@ -127,8 +131,8 @@ export class BirdCamera {
     const show = smooth(0, 1, this.intro);
     // Title screen: a slow half circle around the bird, with the harbour behind it.
     const drift = calm ? 0 : Math.sin(this.time * 0.12) * 0.22;
-    // A bird that sits is seen a little from the side, so its face is in the picture.
-    follow(this.side, air ? 0 : 0.5, 0.8, dt);
+    // A bird that sits is seen a little from the side, so its face is in the picture. One that walks needs the way ahead.
+    follow(this.side, air ? 0 : walks ? 0.1 : 0.5, walks ? 0.6 : 0.8, dt);
     let yaw = this.yaw[0]! + look.yaw + lerp(this.side[0]!, 0.95 + drift, show);
     // In a dive the camera rises more than the bird tips, so the wings are not seen from their edge.
     const pitch = this.pitch[0]!;

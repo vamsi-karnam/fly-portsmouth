@@ -8,9 +8,9 @@ vi.mock('../src/ui/controls', () => ({ gesture: () => ({}), keyCaps: () => ({}),
 
 function screen() {
   const none = { showing: false };
-  const player = { mode: 'flying', wingbeat: 1, roll: 0, clearance: 50, target: null as { kind: string; label: string } | null };
+  const player = { mode: 'flying', wingbeat: 1, roll: 0, speed: 16, clearance: 50, target: null as { kind: string; label: string } | null };
   const hint = vi.fn();
-  const progress = { hints: ['takeoff', 'fly', 'height', 'land', 'mischief', 'ride', 'map', 'posters', 'clock'], posters: [] };
+  const progress = { hints: ['takeoff', 'fly', 'height', 'land', 'mischief', 'ride', 'map', 'posters', 'clock', 'walk'] as string[], posters: [] };
   const ui = {
     ctx: { player, quality: { touch: false }, life: { stats: { people: 0 } } }, store: { settings: { invert: true }, progress, save: () => {} },
     challenges: none, postcards: none, posters: none, passport: none, hud: { telling: false, hint },
@@ -64,5 +64,45 @@ describe('the hint about food', () => {
     run(0.2);
     expect(words()).toBeNull();
     expect(progress.hints).toContain('snatch');
+  });
+});
+
+describe('the hint about walking', () => {
+  it('comes after the first landing, goes when the gull flies on, and ends with the first steps', () => {
+    const { player, progress, run, words } = screen();
+    progress.hints = progress.hints.filter((id) => id !== 'walk');
+    Object.assign(player, { mode: 'perched', speed: 0 });
+    run(8);
+    expect(words()).toBeNull();
+    did('perch');
+    run(0.5);
+    expect(words()).toBe('Walk');
+    player.mode = 'flying';
+    run(1);
+    expect(words()).toBeNull();
+    expect(progress.hints).not.toContain('walk');
+    player.mode = 'perched';
+    run(1);
+    expect(words()).toBe('Walk');
+    player.speed = 1.2;
+    run(0.2);
+    expect(words()).toBeNull();
+    expect(progress.hints).toContain('walk');
+  });
+});
+
+describe('the hints about flying', () => {
+  it('leave the screen when the gull lands, because the same keys walk then, and come back in the air', () => {
+    const { player, progress, run, words } = screen();
+    progress.hints = progress.hints.filter((id) => id !== 'height');
+    run(9);
+    expect(words()).toBe('Down Up');
+    player.mode = 'perched';
+    run(1);
+    expect(words()).toBeNull();
+    expect(progress.hints).not.toContain('height');
+    player.mode = 'flying';
+    run(1);
+    expect(words()).toBe('Down Up');
   });
 });

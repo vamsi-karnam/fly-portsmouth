@@ -5,7 +5,7 @@ import { buildBones, buildGeometry } from './geometry';
 import { gullMaterials, type GullUniforms } from './material';
 import { paintPlumage } from './plumage';
 import {
-  ACTION_SECONDS, airPose, applyAction, C, CHANNELS, groundPose, makeDrive, makePose, waterPose, type Action, type GullDrive, type Pose,
+  ACTION_SECONDS, airPose, applyAction, C, CHANNELS, groundPose, makeDrive, makePose, waterPose, type Action, type GullDrive, type Pose, strideOf,
 } from './pose';
 import { clamp, clamp01, lerp, smooth, wingFeathers } from './shape';
 
@@ -235,7 +235,7 @@ export class Gull {
       this.phase = Math.min(1, this.phase + dt * 2.6);
       if (this.phase >= 1) this.phase = 0;
     }
-    this.stride = (this.stride + dt * (Math.abs(d.walk) / 0.17 + Math.abs(d.turn) * 0.55)) % 1;
+    this.stride = (this.stride + dt * (Math.abs(d.walk) / strideOf(d.walk) + Math.abs(d.turn) * 0.55)) % 1;
     if (d.walk === 0 && d.turn === 0) this.stride *= 1 - ease(8);
 
     this.habits(dt, still && idle, d);

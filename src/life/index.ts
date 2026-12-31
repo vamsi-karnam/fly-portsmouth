@@ -53,6 +53,7 @@ export class Life implements GameSystem, LifeApi {
       const a = this.flotilla?.collide(at, radius, normal) ?? false;
       return (this.fleet?.collide(at, radius, normal) ?? false) || a;
     },
+    touches: (x: number, z: number, y: number, room: number): boolean => this.fleet?.touches(x, z, y, room) ?? false,
   };
   bustle = 0;
   get wanted(): number {

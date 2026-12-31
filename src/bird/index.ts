@@ -209,7 +209,7 @@ export class Bird implements GameSystem, PlayerApi {
     if (!ctx.paused) this.started = true;
     const { sim, input, gull } = this;
     const perched = sim.mode === 'perched' || sim.mode === 'riding' || sim.mode === 'floating';
-    const controls = input.update(real, perched);
+    const controls = input.update(real, perched, sim.afoot);
 
     if (this.debugTarget) {
       this.debugTarget.update(dt, ctx.world, sim.position, sim.yaw);

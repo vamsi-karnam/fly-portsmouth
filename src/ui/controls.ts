@@ -20,7 +20,8 @@ export const KEYBOARD: readonly KeyControl[] = [
   { id: 'turn', keys: [['A', 'D'], ['Left', 'Right']], action: 'Turn' },
   { id: 'down', keys: [['Up']], action: 'Go down (like pushing the stick of an aircraft)', plain: 'Go up' },
   { id: 'up', keys: [['Down']], action: 'Go up', plain: 'Go down' },
-  { id: 'burst', keys: [['Shift']], action: 'Burst of speed' },
+  { id: 'walk', keys: [['Up', 'Down', 'Left', 'Right']], action: 'Walk and turn, when the gull stands on something' },
+  { id: 'burst', keys: [['Shift']], action: 'Burst of speed, in the air and on foot' },
   { id: 'takeoff', keys: [['Space']], action: 'Take off' },
   { id: 'snatch', keys: [['X']], action: 'Swoop and snatch the target in the crosshair' },
   { id: 'view', keys: [['V']], action: 'Change between first person and third person' },
@@ -47,6 +48,7 @@ export const TOUCH: readonly TouchControl[] = [
   { id: 'forward', gesture: 'hold', name: 'Hold', action: 'Fly forward' },
   { id: 'steer', gesture: 'drag', name: 'Hold and drag', action: 'Turn, climb and dive' },
   { id: 'brake', gesture: 'second', name: 'Hold a second finger', action: 'Brake and land' },
+  { id: 'walk', gesture: 'drag', name: 'Drag while the gull stands', action: 'Walk and turn' },
   { id: 'snatch', gesture: 'aim', name: 'Tap the crosshair', action: 'Swoop and snatch' },
   { id: 'view', gesture: 'twice', name: 'Double tap', action: 'Change the view' },
   { id: 'squawk', gesture: 'secondTap', name: 'Tap with a second finger', action: 'Squawk' },
@@ -54,7 +56,7 @@ export const TOUCH: readonly TouchControl[] = [
 ];
 
 export const GAMEPAD: readonly { name: string; action: string }[] = [
-  { name: 'Left stick', action: 'Steer. Push forward to go down, pull back to go up' },
+  { name: 'Left stick', action: 'Steer. Push forward to go down, pull back to go up. On foot: walk' },
   { name: 'Right stick', action: 'Look around' },
   { name: 'Right trigger', action: 'Fly forward' },
   { name: 'Left trigger', action: 'Brake and land' },

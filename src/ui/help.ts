@@ -47,6 +47,7 @@ export function helpPanel(ui: Ui): Panel {
   const tips = h('ul', { class: 'tips' },
     tip('Snatch', 'A ring locks on to food or fish near you. ', ...(touch ? ['Tap it'] : ['Press ', keyCap('X')]), ' and the gull dives, grabs it, eats it and climbs back to its height.'),
     tip('Perch', 'Slow down over a roof, a lamp post or a wall and the gull lands. People may shoo you away.'),
+    tip('Walk', touch ? 'Drag a finger while the gull stands, and it walks: on the ground, on roofs and on cars. Drag further and it runs. Tap to take off.' : 'The arrow keys are its feet as soon as it stands: on the ground, on roofs and on cars. With Shift it runs. W or Space takes off.'),
     tip('Ride', 'Land on the roof of a car, a van or a bus. Drivers have opinions about that.'),
     tip('Mischief', 'A squawk makes people jump. A little present from above makes them run. Quick deeds in a row multiply the points.'),
     tip('Most wanted', 'The bills below your score show how angry the city is with you, from 1 to 5. Behave for a while and they go away.'),

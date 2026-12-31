@@ -20,6 +20,8 @@ interface Hint {
 
 const keys = (id: string) => keyCaps(keyControl(id), true);
 const sitting = (ui: Ui) => ['perched', 'riding', 'floating'].includes(ui.ctx.player.mode);
+/** Words about flying are for the air: on its feet the gull walks with the same keys. */
+const air = (ui: Ui): string | null => (sitting(ui) ? null : 'air');
 /** What the crosshair marks, when it is something to eat. */
 const food = ({ ctx: { player: { target } } }: Ui): string | null => (target && target.kind !== 'thing' ? target.label : null);
 /** The crosshair may lose its food for this long before the hint goes, seconds. */
@@ -34,11 +36,11 @@ const HINTS: readonly Hint[] = [
     show: (touch) => (touch ? [gesture('tap'), 'Tap to take off'] : [keys('forward'), 'Take off']),
   },
   {
-    id: 'fly', after: 1, stay: 11, ready: (ui) => ui.ctx.player.mode === 'flying', done: (ui) => ui.ctx.player.wingbeat > 0.5 && Math.abs(ui.ctx.player.roll) > 0.3,
+    id: 'fly', after: 1, stay: 11, ready: (ui) => ui.ctx.player.mode === 'flying', about: air, done: (ui) => ui.ctx.player.wingbeat > 0.5 && Math.abs(ui.ctx.player.roll) > 0.3,
     show: (touch) => (touch ? [gesture('drag'), 'Hold to fly, drag to steer'] : [keys('forward'), 'Fly', keys('turn'), 'Turn']),
   },
   {
-    id: 'height', after: 8, stay: 11, ready: (ui) => ui.ctx.player.mode === 'flying', done: () => false,
+    id: 'height', after: 8, stay: 11, ready: (ui) => ui.ctx.player.mode === 'flying', about: air, done: () => false,
     show: (touch, ui) => (touch ? [gesture('drag'), 'Drag up to climb, drag down to dive'] : [keys(ui.store.settings.invert ? 'down' : 'up'), 'Down', keys(ui.store.settings.invert ? 'up' : 'down'), 'Up']),
   },
   {
@@ -58,6 +60,12 @@ const HINTS: readonly Hint[] = [
   {
     id: 'ride', after: 0, stay: 7, ready: (ui) => ui.ctx.player.mode === 'riding', done: (ui) => ui.ctx.player.mode !== 'riding',
     show: () => ['You have a lift. See how long you can stay on'],
+  },
+  {
+    // After the first landing, and only while the gull stands: who flies on at once sees it the next time.
+    id: 'walk', after: 5, stay: 9, ready: (ui) => sitting(ui) && seen.has('perch'), about: (ui) => (sitting(ui) ? 'feet' : null),
+    done: ({ ctx: { player } }) => player.mode !== 'riding' && player.speed > 0.5,
+    show: (touch) => (touch ? [gesture('drag'), 'Drag to walk, tap to take off'] : [keys('walk'), 'Walk']),
   },
   {
     id: 'map', after: 50, stay: 8, ready: (ui) => ui.ctx.player.mode === 'flying', done: () => seen.has('map'),

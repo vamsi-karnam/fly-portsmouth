@@ -569,6 +569,153 @@ describe('gull model', () => {
   });
 });
 
+describe('on its feet', () => {
+  /** A bird that has landed at a place, on whatever is there. */
+  const stand = (x: number, y: number, z: number, boxes: Box[] = [], more: Partial<Parameters<typeof rig>[0]> = {}) => {
+    const r = rig({ at: [x, y, z], yaw: 90, world: more.world ?? new TestWorld(boxes), ...more });
+    expect(['perched', 'floating']).toContain(r.sim.mode);
+    return r;
+  };
+  const roof = (top: number, half: number, kind: Box['kind'] = 'roof'): Box => ({ x0: -half, x1: half, z0: -half, z1: half, top, kind });
+
+  it('walks forward and back, turns on the way, runs with the burst key, and does not take off', () => {
+    const { sim, run, log } = stand(0, GROUND, 0);
+    run(4, { walk: 1, climb: -1 });
+    expect(sim.position.x).toBeGreaterThan(4);
+    expect(sim.position.x).toBeLessThan(5);
+    expect(sim.walk).toBeCloseTo(1.2, 1);
+    run(3, { walk: -1, climb: 1 });
+    expect(sim.position.x).toBeLessThan(3);
+    run(2, { walk: 1, turn: 1 });
+    expect(Math.abs(sim.yaw - Math.PI / 2)).toBeGreaterThan(1);
+    const { x, z } = sim.position;
+    run(3, { walk: 1, burst: true });
+    expect(Math.hypot(sim.position.x - x, sim.position.z - z)).toBeGreaterThan(6.5);
+    run(1);
+    expect(sim.walk).toBe(0);
+    expect(sim).toMatchObject({ mode: 'perched' });
+    expect(sim.position.y).toBeCloseTo(GROUND + STAND, 3);
+    expect(log).toEqual([]);
+    run(0.3, { forward: 1 });
+    expect(sim.mode).toBe('flying');
+  });
+
+  it('climbs a kerb and a stair, stops at a wall and slides along it', () => {
+    const stairs: Box[] = [0.15, 0.32, 0.6].map((up, i) => ({ x0: 1 + i * 0.6, x1: 5, z0: -2, z1: 2, top: GROUND + up }));
+    const { sim, run } = stand(0, GROUND, 0, [...stairs, { x0: 4, x1: 6, z0: -9, z1: 9, top: GROUND + 8 }]);
+    run(8, { walk: 1 }, 1 / 60, ({ position: p }) => expect(p.x).toBeLessThan(4 - 0.2));
+    expect(sim.position.x).toBeGreaterThan(3.4);
+    expect(sim.position.y).toBeCloseTo(GROUND + 0.6 + STAND, 2);
+    sim.yaw = Math.PI / 4;
+    run(1.2, { walk: 1 });
+    expect(sim.position.z).toBeLessThan(-0.6);
+    expect(sim.mode).toBe('perched');
+    // Too high for the feet.
+    const low = stand(0, GROUND, 0, [{ x0: 1, x1: 5, z0: -2, z1: 2, top: GROUND + 0.7 }]);
+    low.run(4, { walk: 1 });
+    expect(low.sim.position.x).toBeLessThan(1);
+  });
+
+  it('stops at a deep edge, and hops down from a low one', () => {
+    const high = stand(0, 20, 0, [roof(20, 3)]);
+    high.run(0.1);
+    high.run(8, { walk: 1, burst: true });
+    expect(high.sim.position.x).toBeGreaterThan(2.7);
+    expect(high.sim.position.x).toBeLessThan(3);
+    expect(high.sim.mode).toBe('perched');
+    expect(high.log).toEqual([]);
+
+    const low = stand(0, GROUND + 1.5, 0, [roof(GROUND + 1.5, 1)]);
+    low.run(0.1);
+    low.run(3, { walk: 1, climb: -1 });
+    expect(low.sim.mode).toBe('perched');
+    expect(low.sim.position.x).toBeGreaterThan(1.5);
+    expect(low.sim.position.y).toBeCloseTo(GROUND + STAND, 2);
+    expect(low.log).not.toContain('player:takeoff');
+  });
+
+  it('does not walk over the edge with a key that is still down from the landing', () => {
+    const { sim, run } = rig({ at: [0, GROUND + 1.5, 0], yaw: 90, world: new TestWorld([roof(GROUND + 1.5, 0.6)]) });
+    run(3, { walk: 1 });
+    expect(sim.position.y).toBeCloseTo(GROUND + 1.5 + STAND, 2);
+    run(0.2);
+    run(3, { walk: 1 });
+    expect(sim.position.y).toBeCloseTo(GROUND + STAND, 2);
+  });
+
+  it('walks into the sea from a beach, paddles, and walks out again', () => {
+    class Beach extends TestWorld {
+      override groundHeight = (x: number): number => 1 - x * 0.1;
+      override isWater = (x: number): boolean => x > 10;
+      override surface(x: number): SurfaceHit {
+        return this.isWater(x) ? { y: 0, kind: 'water' } : { y: this.groundHeight(x), kind: 'ground' };
+      }
+      override collide(p: Vector3, r: number, n: Vector3): boolean {
+        const floor = Math.max(0, this.groundHeight(p.x)) + r;
+        if (p.y >= floor) return false;
+        p.y = floor;
+        n.set(0, 1, 0);
+        return true;
+      }
+    }
+    const { sim, run, log } = stand(7, 0.3, 0, [], { world: new Beach() });
+    run(8, { walk: 1 });
+    expect(sim.mode).toBe('floating');
+    expect(sim.position.x).toBeGreaterThan(13);
+    run(12, { walk: -1 });
+    expect(sim.mode).toBe('perched');
+    expect(sim.position.x).toBeLessThan(10);
+    expect(sim.position.y).toBeCloseTo(1 - sim.position.x * 0.1 + STAND, 1);
+    expect(log).toEqual([]);
+    run(0.3, { go: true });
+    expect(sim.mode).toBe('flying');
+  });
+
+  it('walks on the roof of a vehicle that drives, stops at its edge, and hops off when it is parked', () => {
+    let time = () => 0, parked = Infinity;
+    const half = { x: 0.8, z: 1.3 }, middle = () => 300 - 8 * Math.min(time(), parked);
+    const carrier: Carrier = { id: 1, kind: 'car', half, roof: (out) => (out.set(0, GROUND + 1.5, middle()), { yaw: 0, speed: time() < parked ? 8 : 0 }) };
+    const { sim, run } = rig({ at: [0, GROUND + 4, 312], yaw: 0, world: new TestWorld([]), carrier });
+    time = () => sim.time;
+    for (let i = 0; i < 720 && sim.mode !== 'riding'; i++) run(1 / 60, { brake: 0.62, climb: -0.4 });
+    expect(sim.mode).toBe('riding');
+    run(0.3);
+    const start = middle() - sim.position.z;
+    run(0.2, { walk: 1 });
+    expect(sim.walk).toBeGreaterThan(0.5);
+    run(4, { walk: 1 });
+    expect(sim).toMatchObject({ mode: 'riding', walk: 0 });
+    expect(middle() - sim.position.z).toBeGreaterThan(start + 0.2);
+    expect(middle() - sim.position.z).toBeLessThan(half.z + 0.15);
+    expect(sim.position.y).toBeCloseTo(GROUND + 1.5 + STAND, 2);
+    parked = sim.time;
+    run(4, { walk: 1 });
+    expect(sim.mode).toBe('perched');
+    expect(sim.position.y).toBeCloseTo(GROUND + STAND, 2);
+  });
+
+  it('does not walk out of the city, and can always turn back', () => {
+    const { sim, run, log } = stand(-500, GROUND, 0, [], { yaw: 270, world: Object.assign(new TestWorld([]), { boundaryDistance: (x: number) => 560 + x }) });
+    run(30, { walk: 1, burst: true });
+    expect(sim.position.x).toBeGreaterThan(-516);
+    expect(sim.position.x).toBeLessThan(-513);
+    expect(log).toEqual(['player:boundary']);
+    run(3, { walk: -1 });
+    expect(sim.position.x).toBeGreaterThan(-514);
+  });
+
+  it('goes almost the same way at 30 and at 120 frames per second', () => {
+    const ends = [1 / 30, 1 / 120].map((dt) => {
+      const { sim, run } = stand(0, GROUND, 0);
+      run(3, { walk: 1 }, dt);
+      run(1, { walk: 1, turn: 1 }, dt);
+      run(3, { walk: 1, burst: true }, dt);
+      return sim.position.clone();
+    });
+    expect(ends[0]!.distanceTo(ends[1]!)).toBeLessThan(0.3);
+  });
+});
+
 describe('controls', () => {
   /** BirdInput with a stand-in for the page. The key events are real `Event` objects that go through the real listeners. */
   function keyboard() {
@@ -738,6 +885,80 @@ describe('controls', () => {
     expect(settle().forward).toBe(0);
     pause(false);
     expect(settle().forward).toBe(0);
+  });
+
+  it('walks with the arrow keys on the feet, and the burst key alone does not take off', () => {
+    const { input, key } = keyboard();
+    const { sim } = rig({ at: [0, GROUND, 0], yaw: 90, world: new TestWorld([]) });
+    const play = (seconds: number) => {
+      for (let i = 0; i < seconds * 60; i++) sim.update(1 / 60, input.update(1 / 60, sim.mode === 'perched', sim.afoot));
+      return sim.position;
+    };
+    key('keydown', 'ShiftLeft');
+    expect(play(1).x).toBeCloseTo(0, 3);
+    key('keydown', 'ArrowUp');
+    expect(play(3).x).toBeGreaterThan(6);
+    key('keyup', 'ShiftLeft');
+    key('keyup', 'ArrowUp');
+    const { x } = play(1).clone();
+    key('keydown', 'ArrowDown');
+    expect(play(3).x).toBeLessThan(x - 1);
+    key('keyup', 'ArrowDown');
+    key('keydown', 'ArrowRight');
+    const { yaw } = sim;
+    play(0.5);
+    expect(sim.yaw - yaw).toBeGreaterThan(0.5);
+    expect(sim.mode).toBe('perched');
+    key('keydown', 'Space');
+    play(0.2);
+    expect(sim.mode).toBe('flying');
+  });
+
+  it('runs over a low edge and on, with the keys and with a finger: the hop is no take-off', () => {
+    const top = GROUND + 1.5, low: Box = { x0: -1, x1: 1, z0: -1, z1: 1, top, kind: 'roof' };
+    for (const by of ['keys', 'finger'] as const) {
+      let now = 1000;
+      vi.stubGlobal('performance', { now: () => now });
+      const { input, key, finger } = keyboard();
+      const { sim, log } = rig({ at: [0, top, 0], yaw: 90, world: new TestWorld([low]) });
+      const play = (seconds: number) => {
+        for (let i = 0; i < seconds * 60; i++) (now += 1000 / 60), sim.update(1 / 60, input.update(1 / 60, sim.mode === 'perched', sim.afoot));
+      };
+      play(0.1);
+      if (by === 'keys') key('keydown', 'ShiftLeft'), key('keydown', 'ArrowUp');
+      else finger('pointerdown', 200, 600), play(0.05), finger('pointermove', 200, 440);
+      play(4);
+      expect(sim.mode, by).toBe('perched');
+      expect(sim.position.x, by).toBeGreaterThan(4);
+      expect(sim.position.y, by).toBeCloseTo(GROUND + STAND, 2);
+      expect(log, by).not.toContain('player:takeoff');
+    }
+  });
+
+  it('walks with a finger that drags, runs when it goes far, and takes off when it rests', () => {
+    let now = 1000;
+    vi.stubGlobal('performance', { now: () => now });
+    const { input, finger } = keyboard();
+    const play = (ms: number) => {
+      for (let t = 0; t < ms; t += 10) (now += 10), input.update(0.01, true, true);
+      return input.controls;
+    };
+    play(10);
+    finger('pointerdown', 200, 600);
+    play(60);
+    finger('pointermove', 200, 525);
+    expect(play(500)).toMatchObject({ forward: 0, burst: false });
+    expect(input.controls.walk).toBeGreaterThan(0.9);
+    finger('pointermove', 200, 420);
+    expect(play(500).burst).toBe(true);
+    finger('pointermove', 260, 640);
+    expect(play(500).walk).toBeLessThan(-0.2);
+    expect(input.controls.turn).toBeGreaterThan(0.4);
+    finger('pointerup', 260, 640);
+    expect(play(500)).toMatchObject({ walk: 0, turn: 0, forward: 0 });
+    finger('pointerdown', 200, 600);
+    expect(play(300).forward).toBe(0);
+    expect(play(500).forward).toBeGreaterThan(0.7);
   });
 
   it('starts from the tower with each of the main keys', () => {

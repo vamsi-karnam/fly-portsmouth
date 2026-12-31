@@ -30,7 +30,8 @@ gull dives, grabs it, eats it and climbs back to the height where it started. Th
 | `A` `D` or `Left` `Right` | Turn |
 | `Up` | Go down (like pushing the stick of an aircraft) |
 | `Down` | Go up |
-| `Shift` | Burst of speed |
+| `Up` `Down` `Left` `Right` | Walk and turn, when the gull stands on something |
+| `Shift` | Burst of speed, in the air and on foot |
 | `Space` | Take off |
 | `X` | Swoop and snatch the target in the crosshair |
 | `V` | Change between first person and third person |
@@ -53,6 +54,7 @@ The controls are invisible, so the view stays clear.
 | Hold | Fly forward |
 | Hold and drag | Turn, climb and dive |
 | Hold a second finger | Brake and land |
+| Drag while the gull stands | Walk and turn |
 | Tap the crosshair | Swoop and snatch |
 | Double tap | Change the view |
 | Tap with a second finger | Squawk |
@@ -60,7 +62,7 @@ The controls are invisible, so the view stays clear.
 
 ### Gamepad
 
-Left stick to steer (forward is down), right stick to look, right trigger to fly, left trigger to brake, right bumper for a
+Left stick to steer (forward is down) and to walk, right stick to look, right trigger to fly, left trigger to brake, right bumper for a
 burst of speed. The bottom button snatches, the top button changes the view, the left button squawks, and the right button
 you will find out about. Start opens the menu and Select opens the map.
 
@@ -68,6 +70,8 @@ you will find out about. Start opens the menu and Select opens the map.
 
 - Perch on a roof, a lamp post or a moving vehicle, and see how long people put up with you. Stand in the road and the gull
   jumps out of the way of the traffic by itself.
+- Go for a walk. On the ground, a pier, a roof or the top of a moving bus the arrow keys are your feet. The gull climbs kerbs and
+  steps, hops down from a low edge, stops at a deep one, and paddles when it walks into the sea.
 - Collect a postcard from each landmark. Each one has a true story and a link for a real visit.
 - Find yourself. Twelve posters in the city ask "Have you seen Pompey Billy?". Fly up to 3 of them for bronze, 6 for silver
   and all 12 for gold. The list of challenges shows the way. (Nobody answers the phone: the number is one that Ofcom keeps

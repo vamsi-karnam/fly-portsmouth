@@ -412,6 +412,18 @@ export class Fleet {
     for (const v of this.standing) test(v);
     return contact;
   }
+
+  /** Is a vehicle, high or low, in the way of feet at the height y? A roof or a kerb that they can step on is not. */
+  touches(x: number, z: number, y: number, room: number): boolean {
+    const test = (v: View): boolean => {
+      const { height, width, length } = KINDS[v.model], dx = x - v.x, dz = z - v.z;
+      if (width < 1 || (v.vehicle && v.vehicle.shown < 0.4) || Math.abs(dx) + Math.abs(dz) > length + 3) return false;
+      const s = Math.sin(v.yaw), c = Math.cos(v.yaw);
+      return Math.abs(dx * c + dz * s) < width / 2 + room && Math.abs(-dx * s + dz * c) < length / 2 + room && y > v.y - 1 && y < v.y + height - 0.4;
+    };
+    for (const v of this.views.values()) if (test(v)) return true;
+    return this.standing.some(test);
+  }
 }
 
 const level = (now: Detail, far: number, near: number): Detail => {

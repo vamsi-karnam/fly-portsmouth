@@ -14,6 +14,7 @@ import { STAND, SWIM } from './gull/rest';
 import { clamp, clamp01, lerp, smooth } from './gull/shape';
 import { LiftField } from './lift';
 import { hermite, Swoop } from './swoop';
+import { BACK, Feet, PADDLE, RUN, RUSH, WALK, type Step } from './walk';
 
 export type SimContext = Pick<GameContext, 'world' | 'env' | 'life' | 'events' | 'quality' | 'options' | 'city'>;
 
@@ -39,6 +40,11 @@ const PROBES = [0.3, 0.6, 1] as const;
 const ROOF_REACH = 15;
 const ROOF_STEP = 1.4;
 const ROOF_SIDES = [0, 1.1, -1.1] as const;
+/** A bird that keeps walking against an edge for so long hops down, seconds, when the fall is not deeper than this, metres. */
+const EDGE_WAIT = 0.28;
+const HOP = 2.6;
+/** How far in front of the edge it comes down. The bonnet of a car needs more room than its side. */
+const HOPS = [0.75, 1.3, 1.9] as const;
 /** Below this height a sinking bird lands. */
 const SKIM_BAND = 1.75;
 
@@ -129,6 +135,15 @@ export class BirdSim {
   private walkUntil = 0;
   private nextWalk = 0;
   private lastLaunch = -9;
+  /** Speed of the feet that the player asks for, m/s, with a short start and stop. Negative = backwards. */
+  private pace = 0;
+  /** Seconds of walking against an edge. */
+  private brink = 0;
+  /** The walking key was up since the bird came here. A key that is still down from the landing does not lead over the next edge. */
+  private fresh = false;
+  /** A hop from an edge: the arrow keys do not end it. */
+  private hopping = false;
+  private readonly feet: Feet;
   private speedBefore = CRUISE;
 
   /** Landing curve: start, start tangent, seat, end tangent. */
@@ -152,7 +167,18 @@ export class BirdSim {
   private readonly bumpMessage = { speed: 0 };
   private readonly dodgeMessage: GameEvents['player:dodge'] = { source: null! };
 
-  constructor(private readonly ctx: SimContext) {}
+  constructor(private readonly ctx: SimContext) {
+    this.feet = new Feet(ctx, (x, z) => {
+      const distance = ctx.world.boundaryDistance(x, z);
+      return distance + (this.atSea(x, z, distance) ? SEA_ROOM : 0);
+    });
+  }
+
+  /** On its feet or on the water, also in the middle of a hop: the arrow keys walk. At the start on the tower they still mean "go". */
+  get afoot(): boolean {
+    if (this.mode === 'flying') return this.hopping && this.landing > 0;
+    return (this.mode === 'perched' || this.mode === 'riding' || this.mode === 'floating') && !this.perch.spawn;
+  }
 
   /** Runs the simulation. Large steps are cut into small ones, so slow devices fly the same way. */
   update(dt: number, controls: Controls): void {
@@ -207,7 +233,7 @@ export class BirdSim {
     this.perch.carrier = null;
     this.perch.spawn = false;
     this.landing = 0;
-    this.walk = this.turnRate = this.headwind = 0;
+    this.walk = this.pace = this.turnRate = this.headwind = 0;
     this.lastLaunch = this.time;
     this.lowSince = this.sinkSince = -1;
     this.takeoffMessage.reason = reason;
@@ -252,33 +278,35 @@ export class BirdSim {
     this.perch.spawn = false;
     this.carrying = false;
     this.landing = 0;
-    this.walk = this.turnRate = this.headwind = this.yawRate = this.shock = 0;
+    this.walk = this.pace = this.turnRate = this.headwind = this.yawRate = this.shock = 0;
     this.snatchUntil = -1;
     this.velocity.set(0, 0, 0);
     this.mode = 'perched';
   }
 
   /** To a place on the ground a few metres away: the landing curve without a flight. A gull in the air can do it too. */
-  jump(x: number, z: number): boolean {
+  jump(x: number, z: number, down = false): boolean {
     const air = this.mode === 'flying';
-    if (this.mode !== 'perched' && (!air || this.landing > 0)) return false;
+    if (this.mode !== 'perched' && !(down && this.mode === 'riding') && (!air || this.landing > 0)) return false;
     const p = this.position;
-    const { y, kind, label } = this.ctx.world.surface(x, z, p.y + 1);
+    const { y, kind, label } = this.ctx.world.surface(x, z, down ? p.y - STAND : p.y + 1);
     const dx = x - p.x, dz = z - p.z;
     const way = Math.hypot(dx, dz);
-    if (kind === 'water' || way < 0.05) return false;
+    if ((kind === 'water' && !down) || way < 0.05) return false;
     this.l0.copy(p);
-    this.l1.set(x, y + STAND, z);
-    this.landSeconds = clamp(0.35 + way / 5, 0.5, 1.5);
+    this.l1.set(x, y + (kind === 'water' ? SWIM : STAND), z);
+    this.landSeconds = clamp(0.35 + way / 5 + (down ? (p.y - y) * 0.12 : 0), 0.5, 1.5);
     this.landYaw = Math.atan2(dx, -dz);
-    if (!air) this.velocity.set(dx, 0, dz).multiplyScalar(0.8 / this.landSeconds).setY(2.4);
+    // Down from an edge the bird first goes out over it and then falls.
+    if (!air) this.velocity.set(dx, 0, dz).multiplyScalar((down ? 1.9 : 0.8) / this.landSeconds).setY(down ? 1.6 : 2.4);
     this.target = null;
     this.lm0.copy(this.velocity).multiplyScalar(this.landSeconds);
     this.perch.kind = kind;
     this.perch.label = label;
     this.perch.carrier = this.carrier = null;
     this.perch.spawn = false;
-    this.walk = this.turnRate = 0;
+    this.walk = this.pace = this.turnRate = 0;
+    this.hopping = down;
     this.mode = 'flying';
     this.lastLaunch = this.time;
     this.landing = 1e-4;
@@ -679,6 +707,7 @@ export class BirdSim {
     }
     this.lm0.copy(this.velocity).multiplyScalar(this.landSeconds);
     this.landing = 1e-4;
+    this.hopping = false;
     this.landYaw = NaN;
     perch.spawn = false;
     this.lowSince = this.sinkSince = -1;
@@ -692,6 +721,9 @@ export class BirdSim {
     const cos = Math.cos(roof.yaw), sin = Math.sin(roof.yaw);
     out.x += side * cos - back * sin;
     out.z += side * sin + back * cos;
+    // On a slope one end of a long roof is higher than its middle.
+    const under = this.ctx.life.surfaces.surfaceAt(out.x, out.z, out.y + 0.6);
+    if (under?.carrier?.id === carrier!.id && out.y - under.y < 0.6) out.y = under.y;
     out.y += STAND;
     return roof;
   }
@@ -721,8 +753,8 @@ export class BirdSim {
     this.landing = Math.min(1, this.landing + dt / this.landSeconds);
     hermite(this.l0, this.lm0, this.l1, this.lm1, this.landing, p);
     this.velocity.copy(p).sub(this.before).divideScalar(dt);
-    if (this.landing < 0.8 && this.solid(p, 0.2) && this.n.y < 0.7) {
-      // A wall is in the way: give up and fly on.
+    if (this.landing < 0.8 && !this.hopping && this.solid(p, 0.2) && this.n.y < 0.7) {
+      // A wall is in the way: give up and fly on. The way of a hop was looked at before it began.
       this.abortLanding();
       return;
     }
@@ -732,7 +764,7 @@ export class BirdSim {
     this.pitch += (0.62 * smooth(0.1, 0.7, this.landing) - this.pitch) * (1 - Math.exp(-dt * 7));
     this.clearance = Math.max(0, p.y - this.l1.y + STAND);
     this.lift *= Math.exp(-dt * 3);
-    if ((c.forward > 0.3 || c.climb > 0.3 || c.go) && this.landing < 0.92) {
+    if ((c.forward > 0.3 || (c.climb > 0.3 && !this.hopping) || c.go) && this.landing < 0.92) {
       this.abortLanding();
       return;
     }
@@ -746,6 +778,7 @@ export class BirdSim {
 
   private abortLanding(): void {
     this.landing = 0;
+    this.hopping = false;
     this.velocity.clampLength(6, 30);
     this.flight.resume(this.velocity, this.yaw, this.roll);
     this.lastLaunch = this.time;
@@ -771,6 +804,9 @@ export class BirdSim {
     this.nextPerchCheck = kind === 'water' ? -1 : this.time + 0.4;
     this.nextWalk = this.time + this.rng.range(7, 14);
     this.walkUntil = 0;
+    this.pace = this.brink = 0;
+    this.fresh = this.hopping = false;
+    this.feet.reset();
   }
 
   private stepPerched(dt: number, c: Controls): void {
@@ -791,6 +827,7 @@ export class BirdSim {
     if (Math.abs(this.turnRate) < 0.02) this.turnRate = 0;
     this.yaw = wrapAngle(this.yaw + this.turnRate * dt);
     this.walk = 0;
+    this.hurry(dt, c);
 
     if (perch.carrier) {
       this.before.copy(p);
@@ -805,9 +842,11 @@ export class BirdSim {
       this.yaw = wrapAngle(roof.yaw + perch.yaw);
       this.velocity.set(Math.sin(roof.yaw) * roof.speed, 0, -Math.cos(roof.yaw) * roof.speed);
       this.headwind += (roof.speed - this.headwind) * (1 - Math.exp(-dt * 3));
+      if (this.pace) this.tread(dt, roof);
     } else if (this.mode === 'floating') {
       this.velocity.set(env.wind.x * 0.02, 0, env.wind.z * 0.02);
       p.addScaledVector(this.velocity, dt);
+      if (this.pace && this.paddle(dt)) return;
       if (this.time > this.nextPerchCheck) {
         this.nextPerchCheck = this.time + 0.5;
         const { y, kind, label } = world.surface(p.x, p.z, p.y + 0.6);
@@ -819,10 +858,12 @@ export class BirdSim {
         }
         this.lake = Math.abs(y - env.tide) > 0.05 ? y : NaN;
       }
-      p.y = (Number.isNaN(this.lake) ? env.tide : this.lake) + SWIM + Math.sin(this.time * 1.5) * 0.018 + Math.sin(this.time * 2.3 + 1) * 0.01;
+      const level = (Number.isNaN(this.lake) ? env.tide : this.lake) + SWIM + Math.sin(this.time * 1.5) * 0.018 + Math.sin(this.time * 2.3 + 1) * 0.01;
+      // A bird that walks in from the beach goes down with the ground.
+      p.y = Math.max(level, p.y - dt * 2);
     } else {
       this.velocity.set(0, 0, 0);
-      if (this.time > this.nextPerchCheck) {
+      if (!this.pace && this.time > this.nextPerchCheck) {
         this.nextPerchCheck = this.time + 0.5;
         // Details of the city can arrive after the bird. Follow small changes of the surface, never a large fall.
         const top = perch.spawn ? this.spawnHeight() : world.surface(p.x, p.z, p.y + 0.35).y;
@@ -833,10 +874,119 @@ export class BirdSim {
           return;
         }
       }
-      if (perch.wide && !perch.spawn) this.stroll(dt, c);
+      if (this.pace) this.tread(dt, null);
+      else if (perch.wide && !perch.spawn) this.stroll(dt, c);
     }
-    // On the tower at the start, a push down also means "go": new players try every arrow key.
-    if (c.forward > 0.2 || c.climb > 0.2 || c.go || (perch.spawn && c.climb < -0.2)) this.launch('input');
+    // On the tower at the start each key means "go": new players try every one.
+    if (c.forward > 0.2 || c.go || (perch.spawn && Math.abs(c.climb) > 0.2)) this.launch('input');
+  }
+
+  /** The speed that the player asks for. */
+  private hurry(dt: number, c: Controls): void {
+    const swims = this.mode === 'floating';
+    const most = c.walk < 0 ? BACK : c.burst ? (swims ? RUSH : RUN) : swims ? PADDLE : WALK;
+    const want = this.afoot ? c.walk * most : 0;
+    if (Math.abs(want) < 0.05) this.fresh = true;
+    this.pace += (want - this.pace) * (1 - Math.exp(-dt * 9));
+    if (Math.abs(this.pace) < 0.03 && Math.abs(want) < 0.05) this.pace = 0;
+    // The few steps that it takes by itself come after a rest.
+    if (this.pace) {
+      this.walkUntil = 0;
+      this.nextWalk = Math.max(this.nextWalk, this.time + 7);
+    }
+  }
+
+  /** Walks on the ground, on a roof or on something that drives. `roof` = the movement of the carrier. */
+  private tread(dt: number, roof: { yaw: number; speed: number } | null): void {
+    const { feet, perch } = this, p = this.position;
+    const back = Math.sign(this.pace), dx = Math.sin(this.yaw) * back, dz = -Math.cos(this.yaw) * back;
+    let step = feet.step(p, p.y - STAND, dx, dz, Math.abs(this.pace) * dt);
+    // From a roof the bird steps only onto its neighbour, or onto a platform or a quay when nothing moves.
+    if (roof && step === 'free' && feet.carrier !== perch.carrier && !feet.carrier && roof.speed > 0.4) step = 'edge';
+    if (step !== 'free') {
+      this.stop(step, dt, dx, dz, roof);
+      return;
+    }
+    this.brink = 0;
+    const way = Math.hypot(feet.x - p.x, feet.z - p.z);
+    this.walk = (way / dt) * back;
+    if (feet.carrier) {
+      this.board(feet.carrier, feet.x, feet.z, feet.kind);
+      return;
+    }
+    if (roof) this.moveTo(feet.kind, feet.label);
+    this.velocity.set((feet.x - p.x) / dt, 0, (feet.z - p.z) / dt);
+    p.x = feet.x;
+    p.z = feet.z;
+    p.y += clamp(feet.y + STAND - p.y, -3 * dt, 2.5 * dt);
+    perch.kind = feet.kind;
+    perch.label = feet.label;
+    perch.wide = feet.kind === 'ground' || feet.kind === 'roof';
+  }
+
+  /** The feet cannot go on: a wall, a deep edge, the water or the end of the city. */
+  private stop(step: Step, dt: number, dx: number, dz: number, roof: { speed: number } | null): void {
+    const { feet } = this, p = this.position, foot = p.y - STAND;
+    if (step === 'water') {
+      // In from the beach. The pace stays.
+      p.x = feet.x;
+      p.z = feet.z;
+      this.moveTo('water', feet.label);
+      return;
+    }
+    if (step === 'border' && !this.edgeEvent) {
+      this.edgeEvent = true;
+      this.ctx.events.emit('player:boundary', {});
+    }
+    if (step !== 'edge' || !this.fresh || this.pace < WALK * 0.6 || (roof && roof.speed > 0.4)) {
+      this.brink = 0;
+      return;
+    }
+    this.brink += dt;
+    if (this.brink < EDGE_WAIT) return;
+    this.brink = 0;
+    for (const ahead of HOPS) if (feet.below(p, foot, dx, dz, ahead, HOP) && this.jump(p.x + dx * ahead, p.z + dz * ahead, true)) return;
+  }
+
+  /** Paddles. True when the bird walks out of the water with this step. */
+  private paddle(dt: number): boolean {
+    const { feet } = this, p = this.position;
+    const back = Math.sign(this.pace), dx = Math.sin(this.yaw) * back, dz = -Math.cos(this.yaw) * back;
+    const step = feet.swim(p, p.y - SWIM, dx, dz, Math.abs(this.pace) * dt);
+    if (step === 'border') this.stop(step, dt, dx, dz, null);
+    if (step === 'wall' || step === 'border') return false;
+    this.velocity.set((feet.x - p.x) / dt, 0, (feet.z - p.z) / dt);
+    p.x = feet.x;
+    p.z = feet.z;
+    if (step === 'water') return false;
+    this.moveTo(feet.kind, feet.label);
+    return true;
+  }
+
+  /** On another kind of ground now, in the middle of a walk. */
+  private moveTo(kind: SurfaceKind, label: string | undefined): void {
+    const { pace } = this;
+    this.settle(kind, label, null);
+    this.pace = pace;
+    this.fresh = true;
+  }
+
+  /** Takes a place on a vehicle or a boat: the same one, or the next one that the feet reach. */
+  private board(carrier: Carrier, x: number, z: number, kind: SurfaceKind): void {
+    const { perch } = this;
+    const roof = carrier.roof(this.v2);
+    if (!roof) return;
+    const ox = x - this.v2.x, oz = z - this.v2.z, cos = Math.cos(roof.yaw), sin = Math.sin(roof.yaw);
+    if (carrier !== perch.carrier) {
+      const { pace } = this;
+      this.settle(kind, undefined, carrier);
+      this.pace = pace;
+      this.fresh = true;
+    }
+    perch.side = ox * cos + oz * sin;
+    perch.back = -ox * sin + oz * cos;
+    perch.yaw = wrapAngle(this.yaw - roof.yaw);
+    this.seat(this.position);
   }
 
   /** After a while on open ground the bird takes a few steps by itself. */
@@ -920,7 +1070,7 @@ export class BirdSim {
     this.speedBefore = flying ? clamp(this.flight.airspeed, 13, 30) : 14;
     this.swoop.begin(this.position.y + (flying ? 0 : 4));
     this.carrier = this.perch.carrier = null;
-    this.walk = this.turnRate = this.headwind = 0;
+    this.walk = this.pace = this.turnRate = this.headwind = 0;
     this.mode = 'swooping';
     this.ctx.events.emit('snatch:start', { target });
   }
@@ -979,6 +1129,7 @@ function copyControls(out: Controls, c: Controls): Controls {
   out.brake = c.brake;
   out.turn = c.turn;
   out.climb = c.climb;
+  out.walk = c.walk;
   out.burst = c.burst;
   out.go = c.go;
   out.snatch = c.snatch;

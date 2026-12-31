@@ -3,12 +3,17 @@
  *
  * Touch has no visible buttons: hold to fly, drag from the first touch point to steer and to change the height, a double tap
  * changes the view. A second finger brakes while it stays, squawks with a short tap, and leaves a present with a swipe down.
+ * On the feet a drag walks and turns. A finger that rests in one place takes off, as a tap does.
  */
 import { makeControls, type Controls } from './flight';
 import { clamp, clamp01 } from './gull/shape';
 
 const DEAD_ZONE = 10;
 const HOLD_MS = 130;
+/** On the feet a finger must rest longer before it means "fly", because a drag means "walk". */
+const REST_MS = 380;
+/** A walking finger that goes further than this share of its reach makes the bird run. */
+const HURRY = 1.12;
 const TAP_MS = 230;
 const DOUBLE_TAP_MS = 320;
 /** The brake waits so long, seconds, because a short tap of the second finger is a squawk. */
@@ -38,6 +43,8 @@ interface Finger {
   moved: boolean;
   /** A second finger was there too, so this is no tap. */
   paired: boolean;
+  /** It came down while the bird was on its feet, so it can walk. */
+  walks: boolean;
 }
 
 interface SecondFinger {
@@ -82,6 +89,7 @@ export class BirdInput {
   private wantSquawk = false;
   private wantDrop = false;
   private wantGo = false;
+  private afoot = false;
   private hasPad = false;
   private padButtons = 0;
 
@@ -136,17 +144,22 @@ export class BirdInput {
     return v;
   }
 
-  /** Call once per frame with real seconds. `perched` keeps the mouse view longer. */
-  update(dt: number, perched: boolean): Controls {
+  /**
+   * Call once per frame with real seconds. `perched` keeps the mouse view longer. `afoot`: the bird is on its feet or on the
+   * water and the arrow keys walk.
+   */
+  update(dt: number, perched: boolean, afoot = false): Controls {
     const c = this.controls;
+    this.afoot = afoot;
     const k = (code: string) => (this.keys.has(code) ? 1 : 0);
     let forward = k('KeyW');
     let brake = k('KeyS');
     let turn = Math.min(1, k('KeyD') + k('ArrowRight')) - Math.min(1, k('KeyA') + k('ArrowLeft'));
     // Like the stick of an aircraft: up arrow pushes the nose down, down arrow pulls it up.
     let climb = (k('ArrowDown') - k('ArrowUp')) * (preferences.invert ? 1 : -1);
+    let walk = afoot ? k('ArrowUp') - k('ArrowDown') : 0;
     let burst = k('ShiftLeft') + k('ShiftRight') > 0;
-    if (burst && !brake && climb <= 0) forward = 1;
+    if (burst && !brake && climb <= 0 && !afoot) forward = 1;
 
     const now = performance.now();
     const f = this.first;
@@ -157,8 +170,15 @@ export class BirdInput {
       const paired = s !== null && !s.alone;
       const swipes = paired && s.y - s.y0 > SWIPE / 2 && s.time < SWIPE_MS / 1000;
       const brakes = paired && s.time > BRAKE_AFTER && !swipes;
+      if (!afoot || paired || (!f.moved && now - f.since > REST_MS)) f.walks = false;
+      if (f.walks) {
+        if (f.moved) {
+          turn = axis(f.x - f.ax, reach);
+          walk = -axis(f.y - f.ay, reach);
+          burst = f.ay - f.y > reach * HURRY;
+        }
       // Two fingers that come together are a tap or a brake, so they never start a perched bird.
-      if (paired ? s.inFlight || brakes : f.moved || now - f.since > HOLD_MS) {
+      } else if (paired ? s.inFlight || brakes : f.moved || now - f.since > HOLD_MS) {
         forward = 0.78;
         turn = axis(f.x - f.ax, reach);
         climb = -axis(f.y - f.ay, reach);
@@ -185,6 +205,7 @@ export class BirdInput {
         turn = clamp(turn + stick(0), -1, 1);
         // Stick forward is down, as in most flying games.
         climb = clamp(climb + stick(1), -1, 1);
+        if (afoot) walk = clamp(walk - stick(1), -1, 1);
         forward = Math.max(forward, trigger(7));
         brake = Math.max(brake, trigger(6));
         burst ||= trigger(5) > 0.5 || trigger(10) > 0.5;
@@ -207,7 +228,7 @@ export class BirdInput {
 
     if (!this.active()) {
       this.release();
-      forward = brake = turn = climb = 0;
+      forward = brake = turn = climb = walk = 0;
       burst = false;
     }
 
@@ -217,8 +238,10 @@ export class BirdInput {
     c.brake += (brake - c.brake) * ramp;
     c.turn += (turn - c.turn) * ramp;
     c.climb += (climb - c.climb) * ramp;
+    c.walk += (walk - c.walk) * ramp;
     if (Math.abs(c.turn) < 0.01 && turn === 0) c.turn = 0;
     if (Math.abs(c.climb) < 0.01 && climb === 0) c.climb = 0;
+    if (Math.abs(c.walk) < 0.01 && walk === 0) c.walk = 0;
     if (c.forward < 0.01 && forward === 0) c.forward = 0;
     if (c.brake < 0.01 && brake === 0) c.brake = 0;
     c.burst = burst;
@@ -226,8 +249,8 @@ export class BirdInput {
     c.snatch = this.wantSnatch;
     this.wantGo = this.wantSnatch = false;
 
-    // The free look returns behind the bird when the mouse rests.
-    if (this.mouse < 0 && now - this.lastLook > (perched ? 6000 : 900)) {
+    // The free look returns behind the bird when the mouse rests, and sooner when it goes somewhere.
+    if (this.mouse < 0 && now - this.lastLook > (perched && !walk ? 6000 : 900)) {
       const back = Math.exp(-dt * 2.4);
       this.lookYaw *= back;
       this.lookPitch *= back;
@@ -259,7 +282,7 @@ export class BirdInput {
     }
     e.preventDefault();
     if (!this.first) {
-      this.first = { id: e.pointerId, ax: e.clientX, ay: e.clientY, x: e.clientX, y: e.clientY, since: timeOf(e), moved: false, paired: false };
+      this.first = { id: e.pointerId, ax: e.clientX, ay: e.clientY, x: e.clientX, y: e.clientY, since: timeOf(e), moved: false, paired: false, walks: this.afoot };
       capture(e);
     } else if ((!this.second || this.second.alone) && e.pointerId !== this.first.id) {
       const now = timeOf(e);

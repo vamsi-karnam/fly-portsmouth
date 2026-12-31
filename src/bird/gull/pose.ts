@@ -115,6 +115,9 @@ export function airPose(p: Pose, d: GullDrive, phase: number, time: number): voi
   p[C.legUp] = 0.018 * (1 - feet);
 }
 
+/** How far two steps go, metres: short and slow by itself, long when the player hurries it. */
+export const strideOf = (walk: number): number => lerp(0.17, 0.44, clamp01((Math.abs(walk) - 0.34) / 1.7));
+
 /** Standing or walking. `alert` 0 = relaxed with a short neck, 1 = tall. `stride` is the walk cycle, 0 to 1. */
 export function groundPose(p: Pose, d: GullDrive, alert: number, stride: number, time: number): void {
   p.fill(0);
@@ -135,7 +138,8 @@ export function groundPose(p: Pose, d: GullDrive, alert: number, stride: number,
   }
   const level = -p[C.bodyPitch]!;
   const step = clamp01((Math.abs(d.walk) + Math.abs(d.turn) * 0.12) / 0.16);
-  const swing = 0.42 * clamp01(Math.abs(d.walk) / 0.3) * Math.sign(d.walk || 1);
+  const hurry = clamp01((Math.abs(d.walk) - 0.34) / 1.1);
+  const swing = (0.42 * clamp01(Math.abs(d.walk) / 0.3) + 0.4 * hurry) * Math.sign(d.walk || 1);
   for (const [i, o] of [C.hipL, C.hipR].entries()) {
     const q = (stride + i * 0.5) % 1;
     // The foot stays on the ground for 60 % of the cycle, then lifts and swings forward.
@@ -150,7 +154,8 @@ export function groundPose(p: Pose, d: GullDrive, alert: number, stride: number,
   p[C.bodyYaw] = Math.cos(stride * Math.PI * 2) * 0.05 * step;
   p[C.headR] = -p[C.bodyRoll]!;
   p[C.headY] = -p[C.bodyYaw]!;
-  p[C.bodyY]! -= 0.006 * step;
+  // Long steps bring the hips nearer to the ground.
+  p[C.bodyY]! -= 0.006 * step + 0.016 * hurry;
   p[C.web] = 1;
 }
 

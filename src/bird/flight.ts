@@ -15,14 +15,16 @@ export interface Controls {
   turn: number;
   /** -1 down, 1 up. */
   climb: number;
+  /** On the feet: -1 back, 1 forward. */
+  walk: number;
   burst: boolean;
-  /** Take off (space bar). Forward and up do the same. */
+  /** Take off (space bar). Forward does the same. */
   go: boolean;
   /** Snatch the target. True for one update only. */
   snatch: boolean;
 }
 
-export const makeControls = (): Controls => ({ forward: 0, brake: 0, turn: 0, climb: 0, burst: false, go: false, snatch: false });
+export const makeControls = (): Controls => ({ forward: 0, brake: 0, turn: 0, climb: 0, walk: 0, burst: false, go: false, snatch: false });
 
 export const CRUISE = 16;
 export const FAST = 28;
