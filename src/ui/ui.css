@@ -73,26 +73,28 @@
 
 /* ---------------------------------------------------------------- start screen */
 
-.title { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: calc(var(--top) + 4vmin) calc(var(--right) + 5vmin) calc(var(--bottom) + 3vmin) calc(var(--left) + 5vmin); transition: opacity var(--soft-move), transform var(--soft-move); }
+.title { --wide: calc(100vw - var(--left) - var(--right) - 10vmin); position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: calc(var(--top) + 4vmin) calc(var(--right) + 5vmin) calc(var(--bottom) + 3vmin) calc(var(--left) + 5vmin); transition: opacity var(--soft-move), transform var(--soft-move); }
 .title::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgba(8, 18, 26, .72), rgba(8, 18, 26, .42) 34%, transparent 58%); }
 .title.leaving { opacity: 0; transform: translateX(-2rem); }
-.title h1 { display: flex; align-items: flex-end; gap: .22em; font-size: clamp(2.5rem, 1.2rem + 7.2vmin, 7rem); font-weight: 680; line-height: .96; letter-spacing: -.028em; text-shadow: 0 .04em .5em rgba(4, 12, 18, .4); }
-.title h1 > span:last-child > span { display: block; }
+/* The name and the line below it stay on one line: on a narrow screen the letters are as large as the width allows. */
+.title h1 { display: flex; align-items: flex-end; gap: .22em; white-space: nowrap; font-size: min(clamp(2.5rem, 1.2rem + 7.2vmin, 7rem), var(--wide) / 9); font-weight: 680; line-height: .96; letter-spacing: -.028em; text-shadow: 0 .04em .5em rgba(4, 12, 18, .4); }
 .gull-mark { width: 1.5em; height: 1.5em; margin: 0 0 -.02em -.1em; }
 .gull-mark svg { width: 100%; height: 100%; }
-.title .tagline { margin-top: .9rem; font-size: clamp(1.05rem, .7rem + 1.1vmin, 1.7rem); color: #e8f0f4; text-shadow: 0 .05em .5em rgba(4, 12, 18, .6); max-width: 24em; text-wrap: balance; }
+.title .tagline { margin-top: .9rem; font-size: min(clamp(1.05rem, .7rem + 1.1vmin, 1.7rem), var(--wide) / 23.4); color: #e8f0f4; text-shadow: 0 .05em .5em rgba(4, 12, 18, .6); white-space: nowrap; }
 .title-bottom { display: grid; justify-items: start; gap: .95rem; max-width: min(31rem, 100%); }
 .title-bottom > * { pointer-events: auto; }
 .title-now { display: grid; justify-items: inherit; gap: .1rem; }
 .ui .dark-line { min-height: 1.9rem; padding: 0; border: 0; background: none; color: var(--bill); font-weight: 600; text-align: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .2em; text-shadow: 0 .05em .5em rgba(4, 12, 18, .8); cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.conditions { font-weight: 550; text-wrap: balance; text-shadow: 0 .05em .5em rgba(4, 12, 18, .7); }
+.conditions { font-weight: 550; white-space: nowrap; text-shadow: 0 .05em .5em rgba(4, 12, 18, .7); }
 .conditions.live::before, .clock-state.live::before { content: ''; display: inline-block; flex: none; margin-right: .55rem; width: .55rem; height: .55rem; border-radius: 50%; background: var(--bill); box-shadow: 0 0 0 .2rem rgba(242, 182, 50, .28); transform: translateY(-.05rem); }
 .ui .title-controls { display: grid; grid-template-columns: repeat(3, max-content); gap: .55rem 1.8rem; padding: .8rem 1rem; border-radius: var(--radius); background: var(--glass); border: 1px solid var(--line); }
 .title-controls li { display: flex; align-items: center; gap: .5rem; }
-.credit { text-wrap: balance; font-size: .85rem; color: #dbe5ea; text-shadow: 0 .05em .4em rgba(4, 12, 18, .8); }
+.credit > span { display: inline-block; white-space: nowrap; }
+.credit { font-size: .85rem; color: #dbe5ea; text-shadow: 0 .05em .4em rgba(4, 12, 18, .8); }
 .ui :is(.credit, .small-credit) a { color: inherit; }
 .ui .title-touch .title-controls { display: flex; gap: .4rem; padding: .7rem .5rem; justify-self: stretch; }
-.title-touch .title-controls li { flex: 1 1 0; flex-direction: column; gap: .15rem; text-align: center; text-wrap: balance; font-size: .85rem; line-height: 1.25; }
+.title-touch .title-controls li:not(:nth-child(2)) { white-space: nowrap; }
+.title-touch .title-controls li { flex: 1 1 auto; flex-direction: column; gap: .15rem; text-align: center; text-wrap: balance; font-size: .85rem; line-height: 1.25; }
 .ui.on-title .in-play { display: none; }
 
 @media (max-aspect-ratio: 23/20) {
@@ -113,9 +115,8 @@
 }
 @media (max-height: 30em) {
   .title { padding-top: calc(var(--top) + .4rem); padding-bottom: var(--bottom); }
-  .title h1 { font-size: 2.3rem; }
-  .title h1 > span:last-child > span { display: inline; }
-  .title .tagline { margin-top: .4rem; font-size: 1rem; }
+  .title h1 { font-size: min(2.3rem, var(--wide) / 9); }
+  .title .tagline { margin-top: .4rem; font-size: min(1rem, var(--wide) / 23.4); }
   .title-bottom { gap: .5rem; }
   .ui .title-touch .title-controls { padding: .3rem; }
   .title-touch .gesture { width: 2.3rem; height: 2.3rem; }
@@ -162,9 +163,10 @@
 .bottom { position: absolute; left: var(--left); right: var(--right); bottom: calc(var(--bottom) + 1vmin); display: grid; justify-items: center; align-items: end; }
 /* One place for both: a message covers the hint, and the hint comes back after it. */
 .bottom > * { grid-area: 1 / 1; }
-.toast, .hint { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .4rem .6rem; max-width: 100%; padding: .55rem 1.1rem; border-radius: .9rem; font-weight: 550; text-align: center; opacity: 0; transform: translateY(.6rem); transition: opacity var(--soft-move), transform var(--soft-move); }
+.toast, .hint { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .4rem .6rem; max-width: 100%; padding: .55rem min(1.1rem, 3.2vw); border-radius: .9rem; font-size: min(1rem, 3.9vw); font-weight: 550; text-align: center; opacity: 0; transform: translateY(.6rem); transition: opacity var(--soft-move), transform var(--soft-move); }
 .toast:not(.on), .hint:not(.on) { visibility: hidden; transition: opacity var(--soft-move), transform var(--soft-move), visibility 0s .22s; }
 .toast.on, .hint.on { opacity: 1; transform: none; }
+.sentences > span { display: inline-block; }
 /* The crosshair is at the lower edge: the words make room for it. */
 .bottom { transition: transform var(--soft-move); }
 #ui:has(.aim-on.aim-low) .bottom { transform: translateY(-8.75rem); }
@@ -219,7 +221,7 @@
 /* ---------------------------------------------------------------- clock */
 
 /* The open clock lies on these. Text that shines through the glass is hard to read. */
-.clock-open :is(.column, .hint, .new-card.on) { visibility: hidden; }
+.clock-open :is(.column, .hint, .new-card.on, .turn-phone) { visibility: hidden; }
 
 .clock-panel { position: absolute; z-index: 1; top: calc(var(--top) + var(--size) + .6rem); right: var(--right); width: min(22rem, calc(100vw - var(--left) - var(--right))); padding: .7rem 1rem .9rem; display: grid; gap: .65rem; pointer-events: auto; background: var(--glass-deep); }
 .clock-panel:not([hidden]) { animation: panel var(--soft-move); }
@@ -234,6 +236,7 @@
 .clock-panel .button-row { display: grid; grid-template-columns: repeat(4, 1fr); }
 .clock-panel .button-row .button { padding: .3rem .2rem; font-size: .92rem; }
 .clock-weather { padding-top: .55rem; border-top: 1px solid var(--line); font-size: .92rem; }
+.clock-sky { white-space: pre; }
 .small-credit { font-size: .8rem; color: var(--soft); }
 
 .ui input[type='range'] { -webkit-appearance: none; appearance: none; width: 100%; height: 2.5rem; margin: 0; background: transparent; cursor: pointer; touch-action: none; }
@@ -261,7 +264,8 @@
 
 .controls { width: 100%; border-collapse: collapse; }
 .controls th, .controls td { padding: .42rem 0; border-bottom: 1px solid rgba(255, 255, 255, .1); vertical-align: middle; text-align: left; }
-.controls th { font-weight: 600; padding-right: 1rem; width: 12.5rem; }
+.controls th { font-weight: 600; padding-right: 1.2rem; min-width: 12.5rem; white-space: nowrap; }
+.controls td { width: 100%; }
 .with-gesture { display: flex; align-items: center; gap: .6rem; }
 .tabs { display: flex; gap: .3rem; padding: .25rem; margin-bottom: .8rem; border-radius: .85rem; background: rgba(255, 255, 255, .08); }
 .tabs button { flex: 1; min-height: 2.4rem; border: 0; border-radius: .65rem; background: transparent; font-weight: 600; cursor: pointer; color: var(--soft); }
@@ -558,7 +562,13 @@
   .panel-body { padding-left: 1.1rem; padding-right: 1.1rem; }
   .panel > header { padding-left: 1.1rem; }
   .tips li { grid-template-columns: 1fr; gap: 0; }
-  .controls th { width: 54%; padding-right: .7rem; }
+  .controls th { min-width: 0; padding-right: .7rem; }
+  /* The gesture and its name on one line, what it does on the next. */
+  .controls-touch :is(tr, th, td) { display: block; width: auto; }
+  .controls-touch tr { padding: .42rem 0; border-bottom: 1px solid rgba(255, 255, 255, .1); }
+  .controls-touch :is(th, td) { padding: 0; border: 0; }
+  .controls-touch td { margin: -.75rem 0 0 3rem; color: var(--soft); }
+  .controls-touch .with-gesture { align-items: flex-start; }
   .controls .gesture { width: 2.4rem; height: 2.4rem; }
   .challenge-list li { grid-template-columns: 2.6rem minmax(0, 1fr); gap: .5rem .8rem; }
   .challenge-list .button { grid-column: 2; justify-self: start; }

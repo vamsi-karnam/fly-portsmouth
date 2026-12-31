@@ -45,7 +45,7 @@ export interface TouchControl {
 export const TOUCH: readonly TouchControl[] = [
   { id: 'takeoff', gesture: 'tap', name: 'Tap', action: 'Take off' },
   { id: 'forward', gesture: 'hold', name: 'Hold', action: 'Fly forward' },
-  { id: 'steer', gesture: 'drag', name: 'Drag while you hold', action: 'Left and right to turn, up to go up, down to go down' },
+  { id: 'steer', gesture: 'drag', name: 'Hold and drag', action: 'Turn, climb and dive' },
   { id: 'brake', gesture: 'second', name: 'Hold a second finger', action: 'Brake and land' },
   { id: 'snatch', gesture: 'aim', name: 'Tap the crosshair', action: 'Swoop and snatch' },
   { id: 'view', gesture: 'twice', name: 'Double tap', action: 'Change the view' },
