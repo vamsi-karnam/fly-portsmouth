@@ -23,9 +23,21 @@ const preview = (site = process.env.SITE_URL || process.env.RENDER_EXTERNAL_URL)
   },
 });
 
+/** The minifier leaves strings alone, so the comments and the indents of the shaders would go to every visitor: some 29 KB. */
+const slimShaders = (): Plugin => ({
+  name: 'slim-shaders',
+  apply: 'build',
+  enforce: 'pre',
+  transform(code, id) {
+    if (!id.endsWith('.ts') || !code.includes('/* glsl */')) return null;
+    const slim = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '').replace(/\s*\n\s*/g, '\n');
+    return { code: code.replace(/(\/\* glsl \*\/ `)([^`]*)/g, (_, mark: string, text: string) => mark + slim(text)), map: null };
+  },
+});
+
 export default defineConfig({
   base: './',
-  plugins: [preview()],
+  plugins: [preview(), slimShaders()],
   build: {
     target: 'es2022',
     assetsInlineLimit: 0,
@@ -33,7 +45,7 @@ export default defineConfig({
     // The minified code has no licence comments, so the full texts go into a file of their own.
     license: { fileName: 'third-party-licences.md' },
   },
-  worker: { format: 'es' },
+  worker: { format: 'es', plugins: () => [slimShaders()] },
   // The ignored folder data/ can hold old experiments.
   test: { include: ['tests/**/*.test.ts'], testTimeout: 30_000, hookTimeout: 60_000 },
   server: {

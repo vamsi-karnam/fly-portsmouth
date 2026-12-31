@@ -25,6 +25,8 @@ export interface Building {
   chunk: number;
   /** Edge that faces the street, or -1. Found on demand. */
   front: number;
+  /** The house of a rear wing. It stands before its wings in the list. */
+  main: Building | null;
 }
 
 const key = (cx: number, cz: number) => (cx + 4096) * 8192 + (cz + 4096);
@@ -38,6 +40,7 @@ export class RegionIndex {
 
   constructor(readonly region: RegionData) {
     const { start, xs, zs } = region.rings;
+    let main: Building | null = null;
     for (let index = 0; index < region.count; index++) {
       const ring = ringOf(xs, zs, start[index]!, start[index + 1]!);
       const area = Math.abs(signedArea(ring));
@@ -55,8 +58,10 @@ export class RegionIndex {
         region, index, ring, area, base: region.base[index]!, eaves: Math.max(1.8, region.eaves[index]!), rise: roof === ROOF.flat ? 0 : rise, roof,
         type: region.type[index]!, flags: region.flags[index]!, wall: region.wall[index]!, roofColour: region.roofColour[index]!,
         part: makePart(ring, roof, region.ridge[index]!, roof === ROOF.flat ? 0 : rise, leanOf(region.flags[index]!)),
-        seed: Math.imul(Math.round(ring[0]! * 7 + ring[1]! * 13), 2654435761) >>> 24, chunk: key(cx, cz), front: -2,
+        seed: Math.imul(Math.round(ring[0]! * 7 + ring[1]! * 13), 2654435761) >>> 24, chunk: key(cx, cz), front: -2, main: null,
       };
+      if (b.flags & BUILDING_FLAG.wing) b.main = main;
+      else main = b;
       this.buildings.push(b);
       const list = this.byChunk.get(b.chunk);
       if (list) list.push(b);

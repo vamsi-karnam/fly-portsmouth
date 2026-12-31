@@ -183,6 +183,7 @@ export class Life implements GameSystem, LifeApi {
     yield;
     const parking = new Parking(net, heights);
     yield* parking.prepare(ground);
+    parking.yards = world.streamer.chunks;
     this.parking = parking;
     const footing = new CityFooting(roads, world);
     this.footing = footing;

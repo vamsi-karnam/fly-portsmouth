@@ -36,7 +36,7 @@ const HINTS: readonly Hint[] = [
     show: (touch, ui) => (touch ? [gesture('drag'), 'Drag up to climb, drag down to dive'] : [keys(ui.store.settings.invert ? 'down' : 'up'), 'Down', keys(ui.store.settings.invert ? 'up' : 'down'), 'Up']),
   },
   {
-    id: 'snatch', after: 0, stay: 9, ready: (ui) => ui.ctx.player.target !== null, done: () => seen.has('snatch'),
+    id: 'snatch', after: 0, stay: 9, ready: (ui) => ui.ctx.player.target !== null && ui.ctx.player.target.kind !== 'thing', done: () => seen.has('snatch'),
     show: (touch, ui) => [touch ? gesture('aim') : keys('snatch'), `Swoop and grab the ${ui.ctx.player.target?.label ?? 'food'}`],
   },
   {

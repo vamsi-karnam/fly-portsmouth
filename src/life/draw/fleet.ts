@@ -14,7 +14,9 @@ import { LAMP } from './material';
 import { apply, box, pushOut } from './solid';
 import { lampPlaces, parkedScooter, vehicleModel, type Detail, type ModelKind } from './vehicle-shapes';
 
-const MOST_PARKED = 620;
+const MOST_PARKED = 860;
+/** So many of them in car parks. Large ones would leave no car for the streets around them. */
+const MOST_IN_PARKS = 300;
 const MODELS: ModelKind[] = ['hatch', 'saloon', 'suv', 'estate', 'taxi', 'van', 'ambulance', 'lorry', 'artic', 'trailer', 'bus', 'doubledecker', 'motorcycle', 'bicycle', 'escooter', 'ebike'];
 const DETAILS = [0, 1, 2] as const;
 const PARKED: ModelKind[] = ['hatch', 'saloon', 'suv', 'estate', 'van', 'bus', 'doubledecker'];
@@ -277,14 +279,14 @@ export class Fleet {
    */
   park(parking: Parking, x: number, z: number, radius: number, streets: number, parks: number): boolean {
     if (!parking.ready) return false;
-    if (Math.hypot(x - this.rowsAt.x, z - this.rowsAt.z) > 30 || this.rowsAt.y !== radius) {
+    if (Math.hypot(x - this.rowsAt.x, z - this.rowsAt.z) > 30 || this.rowsAt.y !== radius || ((this.frame & 31) === 0 && parking.news())) {
       this.rowsAt.set(x, radius, z);
       parking.near(x, z, radius, this.list);
       const far = (r: Row) => Math.hypot(r.x - x, r.z - z) - r.radius;
       this.list.sort((p, q) => far(p) - far(q));
       this.wanted.clear();
       this.next = 0;
-      this.sum = 0;
+      this.sum = this.inParks = 0;
     }
     for (let made = 0; made < 3 && this.next < this.list.length; ) {
       const row = this.list[this.next++]!;
@@ -294,8 +296,11 @@ export class Fleet {
         this.next = this.list.length;
         break;
       }
-      this.sum += cars.length;
-      this.wanted.add(row);
+      if (!row.ring || this.inParks < MOST_IN_PARKS) {
+        this.sum += cars.length;
+        if (row.ring) this.inParks += cars.length;
+        this.wanted.add(row);
+      }
       if (this.next === this.list.length || (this.next & 15) === 0) this.fit();
     }
     if (this.next < this.list.length) return false;
@@ -305,6 +310,7 @@ export class Fleet {
   private readonly wanted = new Set<Row>();
   private next = 0;
   private sum = 0;
+  private inParks = 0;
 
   /** Removes the rows that are not wanted now, then shows the new ones. */
   private fit(): void {

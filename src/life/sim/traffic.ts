@@ -598,7 +598,8 @@ export class Traffic {
       if (wide && c.turns && rear < h.track.length - 1 && c.beside.includes(h.track)) return !(v.refused = true);
       const k = c.conflicts.find((o) => o.other === h.track);
       if (!k || k.diverge || (!k.narrow && !wide)) continue;
-      if (rear < (wide ? k.otherWideTo : k.otherTo) + 0.6) return !(v.refused = true);
+      // The tail of a long one swings out behind the bend.
+      if (rear < (wide ? k.otherWideTo + 2.4 : k.otherTo + 0.6)) return !(v.refused = true);
     }
     // Do not stop inside the junction: the other side must have room.
     const exit = c.to!;

@@ -72,7 +72,10 @@ function building(out: FacadeBuffer, b: Building, index: RegionIndex, streets: S
     if (flags & WALL.front && (style === STYLE.shop || b.flags & BUILDING_FLAG.shopfront)) flags |= WALL.shopfront;
     if (i === front && b.flags & BUILDING_FLAG.bay) flags |= WALL.bay;
     if (b.type === BUILDING.terrace) flags |= WALL.terrace;
-    const division = blind ? { units: 0, floors: 1 } : divideFacade(style, b.type, length, b.eaves);
+    // A rear wing has the kitchen door and its windows on the yard side and at the end, and none to the garden next door.
+    const party = b.main !== null && house && overlooks(b.main, ax, az, nx, nz);
+    if (b.main && house && !party) flags |= WALL.rear;
+    const division = blind || party ? { units: 0, floors: 1 } : divideFacade(style, b.type, length, b.eaves);
     out.face(nx, 0, nz).size(length, b.eaves);
     out.look(blind ? STYLE.blind : style, b.seed, division.units, division.floors, flags, lamp, finish, seed2, rgb, tone);
     out.quad(
@@ -104,6 +107,18 @@ function building(out: FacadeBuffer, b: Building, index: RegionIndex, streets: S
   const wing = (b.flags & BUILDING_FLAG.wing) !== 0;
   if (!simple && house && !wing && b.area > 28) chimneys(out, b, parts[0]!, eaves, lod, rgb, tone, seed2);
   if (lod === 0 && house && b.rise > 1.9 && seed2 % 9 === 0 && front >= 0) dormer(out, b, parts[0]!, eaves, frontNormal, rgb, tone, seed2);
+}
+
+/** True when a wall of a rear wing stands on the border of the plot. */
+function overlooks(main: Building, ax: number, az: number, nx: number, nz: number): boolean {
+  const p = main.ring;
+  let far = -Infinity, near = Infinity;
+  for (let i = 0; i < p.length; i += 2) {
+    const d = (p[i]! - ax) * nx + (p[i + 1]! - az) * nz;
+    far = Math.max(far, d);
+    near = Math.min(near, d);
+  }
+  return far > -0.1 && far < 0.7 && near < -2;
 }
 
 interface WallFrame {

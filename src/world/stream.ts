@@ -84,6 +84,8 @@ const SPARSE = { low: 2000, medium: 2800, high: 6500 } as const;
 const FINE = 110;
 /** Lamp posts, benches and bins throw shadows up to this distance, metres. Further away the shadows are too thin to see. */
 const THIN_SHADOW = { low: 0, medium: 40, high: 90 } as const;
+/** The tops of garden walls, sheds and bushes are drawn up to this distance from their chunk, metres. */
+const GARDEN = { low: 10, medium: 40, high: 80 } as const;
 /** Bytes that may go to the graphics card in one frame. */
 const FRAME_BYTES = 2.6e6;
 /** Bytes of index lists that may be written in one frame. */
@@ -254,9 +256,8 @@ export class Streamer {
         // Keep a finer level a little longer, so a bird on the border does not load it again and again.
         if (layer.have > want && c.distance < (list[layer.have - 1] ?? 0) * 1.15 + 40) want = layer.have;
         if (name !== 'buildings' && !this.overview) continue;
-        if (name !== 'ground' && !region?.told) {
-          if (name === 'buildings' || region?.exists) continue;
-        }
+        // The ground waits too: its picture has the gardens, and they come from the houses.
+        if (!region?.told && (name === 'buildings' || region?.exists)) continue;
         // After the start or a jump the small picture of the ground comes first. It is ready ten times sooner.
         if (name === 'ground' && !layer.have && want > 1) want = 1;
         if (want === layer.asked) continue;
@@ -531,10 +532,12 @@ export class Streamer {
         const mesh = new Mesh(solidGeometry(m.props, this.sphere(c, m.props, 20)), this.solid);
         mesh.castShadow = mesh.receiveShadow = true;
         mesh.name = `props ${c.cx}_${c.cz}`;
+        const { fine } = m.props, end = m.props.index.length;
+        if (end > fine) hideFine(mesh, 0, fine, end, CHUNK_SIZE / 2 + GARDEN[this.ctx.quality.level]);
         meshes.push(mesh);
       }
       this.swap(c, 'detail', 1, meshes, []);
-      c.detail = { heads: m.heads, flags: m.flags, bulbs: m.bulbs };
+      c.detail = { heads: m.heads, flags: m.flags, bulbs: m.bulbs, drives: m.drives };
       this.onDetail(c, true);
     });
   }

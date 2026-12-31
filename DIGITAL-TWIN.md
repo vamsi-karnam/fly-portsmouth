@@ -36,6 +36,8 @@ The third column uses six words:
 | Number of people on foot | Rules based on places, hour and weather | Modelled |
 | Gosport, Hayling and Isle of Wight boats, hovercraft | Timetables of the operators | Published |
 | Large ferries to France, Spain and the Channel Islands | A typical January week | Published, simplified |
+| Trains: which ones run, where they call and when | Timetable of the railway, 13 December 2026 to 15 May 2027 | Published |
+| Trains: platforms, number of cars, seconds between the stations | Working notices where they fit, rules where they do not | Published, and modelled |
 | Naval ships, cargo ships, tugs, fishing boats, yachts | Typical habits of the harbour | Invented |
 | Yachts in the marinas | Mapped pontoons, filled by rule | Modelled |
 | Birds and fish | Typical places and seasons | Modelled |
@@ -63,9 +65,11 @@ The third column uses six words:
 
 **What is estimated.** Nobody checked single houses. The type of a building, its colour, windows, doors and shop front follow rules: map tags first, then size, height, neighbours, nearby shops and district. Dark roofs are dark because the laser saw less light come back. Old Portsmouth, the Owen villas, the white sea front and the red Victorian terraces have their own colours.
 
+**Gardens and yards** are estimates too. A fixed rule derives the plots, walls, fences, hedges, sheds, drives and the cars on them from the building outlines, the streets and the land use, so each house always has the same garden. The fences of works yards, playgrounds and small courts, and the containers, skips and pallets beside the works, are made in the same way. None of them is surveyed, and they do not show real property boundaries. The gull flies through garden walls and fences.
+
 **What is changed on purpose.** Some streets behind the sea walls are lower than the highest tide. They are raised to at least 2.7 metres above map zero, so that the game does not flood them. Businesses have no names, so the game shows no real brands.
 
-**Where to look:** [city/README.md](city/README.md), [terrain.py](tools/citydata/terrain.py), [footprints.py](tools/citydata/footprints.py), [roofs.py](tools/citydata/roofs.py), [classify.py](tools/citydata/classify.py), [trees.py](tools/citydata/trees.py), [outside.py](tools/citydata/outside.py), [far.py](tools/citydata/far.py)
+**Where to look:** [city/README.md](city/README.md), [terrain.py](tools/citydata/terrain.py), [footprints.py](tools/citydata/footprints.py), [roofs.py](tools/citydata/roofs.py), [classify.py](tools/citydata/classify.py), [trees.py](tools/citydata/trees.py), [outside.py](tools/citydata/outside.py), [far.py](tools/citydata/far.py), [plots.ts](src/world/build/plots.ts)
 
 ## Time, sun and moon
 
@@ -215,9 +219,21 @@ Side streets have more bicycles and scooters and no lorries or buses. This part 
 
 **Parked cars** fill 74 % of the street spaces by day and 94 % at night. Car parks work the other way: 20 % at night and 70 % by day. These shares are estimates.
 
-**What is simplified.** No car has a destination: at each junction it picks a road, and busy roads are more likely. Buses do not follow real routes. There are no live jams, roadworks or closures. Trains do not run.
+**What is simplified.** No car has a destination: at each junction it picks a road, and busy roads are more likely. Buses do not follow real routes. There are no live jams, roadworks or closures.
 
 **Where to look:** [roads.py](tools/citydata/roads.py), [demand.ts](src/life/sim/demand.ts), [kinds.ts](src/life/sim/kinds.ts), [traffic.ts](src/life/sim/traffic.ts), [network.ts](src/life/sim/network.ts), [parking.ts](src/life/sim/parking.ts), [quality.ts](src/core/quality.ts)
+
+## Trains and stations
+
+**The times are real.** The trains follow the published timetable for 13 December 2026 to 15 May 2027 (table 18, all three operators), with separate days for Monday to Friday, Saturday and Sunday. The position of every train is worked out from the clock alone. So the 12:55 from Portsmouth Harbour calls at Portsmouth & Southsea at 13:00, Fratton at 13:04, Hilsea at 13:08 and Cosham at 13:13, every weekday, for every player. A normal weekday has 470 trains, with the empty ones.
+
+**Around Christmas** the Saturday service runs from 29 to 31 December, as published. That there are no trains on 25 and 26 December, the Saturday service on 28 December and Sunday trains on other bank holidays are assumptions. The extra late trains of New Year's Eve are missing.
+
+**What is estimated.** The number of cars and many platforms come from working notices for autumn 2026. Where these do not fit, the game chooses: on Sundays 32 trains have a different length, and a good half of the weekday platforms at the Harbour are chosen. The seconds and the running speeds are estimates, and some trains wait a little longer at a station so that another can pass. Empty trains that bring stock to the terminal platforms are invented. The trains have general colours and no names. Delays, cancellations and engineering works are not shown, so please do not use the game to catch a train.
+
+**The lines and platforms** follow OpenStreetMap, and their heights follow the survey of the ground. Canopies, shelters, lamps and signs are simplified. At the level crossing in Cosham High Street the lamps flash, the barriers close about 40 seconds before a train and the cars wait; the real barriers stay down for longer. There is no horn. People always use the footbridge.
+
+**Where to look:** [src/rail/](src/rail), [tools/rail/](tools/rail), [stations.ts](src/landmarks/models/stations.ts), [railway.ts](src/world/build/railway.ts)
 
 ## Traffic signals
 
@@ -366,12 +382,15 @@ The trained hawk that comes for a very naughty gull is a joke. So is the name of
 
 ## Landmarks and lights
 
-The game has 44 landmarks, each with a postcard, a fact and a link to an official or informative page. The facts were checked on 30 December 2026. The models are made by hand in code, with positions and outlines from the map and heights from the survey.
+The game has 56 landmarks, each with a postcard, a fact and a link to an official or informative page. The facts were checked on 30 and 31 December 2026. The models are made by hand in code, with positions and outlines from the map and heights from the survey.
 
 - **The Spinnaker Tower** is 170 metres high. Its shape follows the three-dimensional parts that mappers measured. At night the game always lights it in purple.
 - **The Guildhall** changes its colours after dark, as its real lamps can. The game goes through purple, magenta, blue, teal and amber in just under seven minutes. The order and the timing are invented.
 - **HMS Victory** is shown with her full masts and rigging. The real ship is under repair until 2033: she has been under scaffolding since 2021, and her masts came down in 2026.
 - **The grey ships in the naval base** show only the general shape of their kind. They are not real ships, and the game does not know which ships are in port.
+- **Fratton, Cosham and the north** have models of their own: St Mary's Church, the Carnegie Library, the old gaol, Fratton Station, Lakeside North Harbour, Queen Alexandra Hospital, St Philip's Church, Wymering Manor, Hilsea Lido, the Mountbatten Centre, Great Salterns Mansion and Port Solent. Outlines and heights are real, and the main materials follow photographs. Window grids, small ornaments, the colour strips of the hospital and the height of the gaol's outer wall are estimates. The newest emergency department of the hospital is not shown.
+- **Portchester Castle** stands across the water, just outside the area of the game. You can see it and collect its postcard, but you cannot land on it.
+- **The supermarkets** stand where real ones stand, with their real outlines and heights. Their fronts are simplified, and they carry no names on purpose.
 - **The police station at 259 Highland Road** is open in the game. The real one was built in 1932 as the office of the Eastney bus and tram depot, was a police station from 1994 to 2016, and is now flats. Its stone porch follows a photograph; the sign, the blue lamp and the officer are invented. The local team works from the fire station in Somers Road.
 
 **Where to look:** [catalogue.ts](src/landmarks/catalogue.ts), [models/](src/landmarks/models), [glow.ts](src/landmarks/glow.ts), [hues.ts](src/landmarks/hues.ts)
@@ -451,8 +470,9 @@ In short, these things are invented or missing:
 | Laser survey | 2022, and 2020 for trees | Rebuild when a new edition appears. Newer buildings have a usual height for their type. |
 | Traffic counts | 2025 | Change the year in [download_counts.py](tools/citydata/download_counts.py) and rebuild |
 | Boat timetables | Read on 30 December 2026 | Edit the tables in [timetable.ts](src/life/sim/timetable.ts) by hand. This is the part that ages fastest. |
+| Train timetable | Valid from 13 December 2026 to 15 May 2027 | Build the table again from the next printed one with [tools/rail](tools/rail) |
 | Average weather | 2016 to 2025 | Edit the table in [climate.ts](src/env/climate.ts) |
-| Landmark facts | 30 December 2026 | Edit [catalogue.ts](src/landmarks/catalogue.ts) |
+| Landmark facts | 30 and 31 December 2026 | Edit [catalogue.ts](src/landmarks/catalogue.ts) |
 | Dates of the fireworks | Known for 2022 to 2026 | Edit the table in [calendar.ts](src/festive/calendar.ts) when the council announces a new date |
 
 The commands for a rebuild of the city are in [city/README.md](city/README.md#how-to-build-it-again). A rebuild needs Python, about 5 GB of disk space and up to half an hour. If you improve the map in [OpenStreetMap](https://www.openstreetmap.org/), your change can reach the game with the next rebuild, and every other user of the map gets it too.
@@ -461,6 +481,6 @@ Local knowledge is very welcome. If a street, a boat or an accent is wrong, plea
 
 ## Sources and licences
 
-The main sources are OpenStreetMap contributors, the Environment Agency, the Department for Transport, Open-Meteo, the Copernicus Climate Change Service and the timetables of the boat operators. The full list, with the required credits and licences, is in [DATA-LICENCES.md](DATA-LICENCES.md). The sound credits are in [CREDITS.md](public/audio/CREDITS.md).
+The main sources are OpenStreetMap contributors, the Environment Agency, the Department for Transport, Open-Meteo, the Copernicus Climate Change Service and the timetables of the boat and train operators. The full list, with the required credits and licences, is in [DATA-LICENCES.md](DATA-LICENCES.md). The sound credits are in [CREDITS.md](public/audio/CREDITS.md).
 
 This project is not official. No organisation that it shows or names has made, approved or supported it.

@@ -28,7 +28,7 @@ export interface Tasks {
   buildings: { args: { cx: number; cz: number; lod: 0 | 1 }; result: FacadeMesh };
   /** step 0 lets the worker choose: fine beside quay walls, coarse on open ground. */
   ground: { args: { cx: number; cz: number; size: number; step: number }; result: GroundChunk & { structures: SolidMesh } };
-  detail: { args: { cx: number; cz: number }; result: { markings: MarkingMesh; props: SolidMesh; heads: SignalHeads; flags: Float32Array; bulbs: Float32Array } };
+  detail: { args: { cx: number; cz: number }; result: { markings: MarkingMesh; props: SolidMesh; heads: SignalHeads; flags: Float32Array; bulbs: Float32Array; drives: Float32Array } };
 }
 
 export type TaskName = keyof Tasks;

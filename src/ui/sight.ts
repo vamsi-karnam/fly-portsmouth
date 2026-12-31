@@ -15,6 +15,9 @@ const SEA_ROOM = 50;
  */
 export const sightRadius = (l: LandmarkInfo, boundaryDistance: number): number => l.radius + Math.max(0, -boundaryDistance - SEA_ROOM);
 
+/** "Storehouse" for "Storehouse 10 clock tower": the houses of a row and the parts of a house belong together. */
+const family = (label: string): string => label.replace(/ \d.*$/, '');
+
 export class Target {
   readonly radius: number;
   /** Lowest and highest point. */
@@ -23,11 +26,11 @@ export class Target {
   /** How much higher than the gull the camera must be for a good picture, metres. */
   lift = 0;
   private readonly at = new Vector3();
-  /** Name of the solid in the middle. The rest of a long ship or a wide roof with this name is never in its own way. */
+  /** Name of the solid in the middle. The rest of a long ship, a wide roof or a row of houses with this name is never in its own way. */
   private own: string | undefined;
   private readonly surface = (x: number, z: number): number => {
     const { y, label } = this.world.surface(x, z);
-    return label !== undefined && label === this.own ? -Infinity : y;
+    return label !== undefined && this.own !== undefined && family(label) === this.own ? -Infinity : y;
   };
 
   constructor(readonly l: LandmarkInfo, private readonly world: WorldQuery) {
@@ -43,7 +46,7 @@ export class Target {
     this.y0 = Math.max(world.groundHeight(l.x, l.z), tide);
     const top = world.surface(l.x, l.z);
     this.y1 = Math.max(this.y0 + 6, top.y);
-    this.own = top.label;
+    this.own = top.label === undefined ? undefined : family(top.label);
     const s = this.screen(camera);
     return { id: l.id, distance, radius, sx: s.x, sy: s.y, ahead: s.z < 1, clear: () => this.clear(camera), picture: () => this.possible(camera) };
   }

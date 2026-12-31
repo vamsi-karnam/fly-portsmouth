@@ -302,7 +302,7 @@ export class Network {
   /** Decides on which sides of a street cars are parked, from the width and a stable random value. */
   private parking(e: number, cls: number, width: number, lanesA: number, lanesB: number, flags: number, length: number, id: number): { parkLeft: boolean; parkRight: boolean; single: boolean } {
     const none = { parkLeft: false, parkRight: false, single: false };
-    if (length < 36 || flags & (ROAD_FLAG.bridge | ROAD_FLAG.roundabout | ROAD_FLAG.busOnly)) return none;
+    if (length < 36 || flags & (ROAD_FLAG.bridge | ROAD_FLAG.ramp | ROAD_FLAG.roundabout | ROAD_FLAG.busOnly)) return none;
     const { roads } = this;
     const r = hash2(roads.name[e]! || e, 31), side = hash2(id, 7) < 0.5;
     const lanes = lanesA + lanesB;
@@ -311,8 +311,8 @@ export class Network {
       if (lanes === 1) return free >= 2.5 ? { parkLeft: true, parkRight: true, single: false } : width >= 4.4 ? { parkLeft: side, parkRight: !side, single: false } : none;
       if (lanes > 2) return none;
       if (free >= 4.6) return { parkLeft: true, parkRight: true, single: false };
-      if (free >= 2.5 && r < 0.62) return { parkLeft: true, parkRight: true, single: true };
-      return width >= 5.6 && r < 0.92 ? { parkLeft: side, parkRight: !side, single: false } : none;
+      if (free >= 2.5 && r < 0.78) return { parkLeft: true, parkRight: true, single: true };
+      return width >= 5.6 && r < 0.96 ? { parkLeft: side, parkRight: !side, single: false } : none;
     }
     // Main streets: only where the world paints no double yellow lines (the same rule as in markings.ts).
     if (cls >= ROAD.primary && lanes <= 2 && width >= 6.9 && hash2(roads.name[e]! || e, 5) >= 0.72) return { parkLeft: side, parkRight: !side, single: false };

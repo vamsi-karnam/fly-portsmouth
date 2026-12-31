@@ -11,9 +11,12 @@ Portsmouth.
 | [Environment Agency LiDAR Composite 2022 and National LiDAR Programme 2020](https://environment.data.gov.uk/survey), © Environment Agency copyright and/or database right 2022. All rights reserved. | Heights of the ground, roofs and trees, brightness of roofs, outlines of houses that are missing in the map | [OGL v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) |
 | [Department for Transport, road traffic statistics 2025](https://roadtraffic.dft.gov.uk/) | Number and types of vehicles | [OGL v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) |
 | Published timetables, read on 30 December 2026: [Gosport Ferry](https://gosportferry.co.uk/ferry-service/timetables/), [Wightlink](https://www.wightlink.co.uk/plan-your-journey/timetables), [Hayling Ferry](https://www.haylingferry.net/), the hovercraft to Ryde ([National Express](https://timetables.nationalexpress.com/)) and the ferries to France, Spain and the Channel Islands ([Direct Ferries](https://www.directferries.com/)) | Times of the boats | Facts only |
+| Published train timetable: [table 18, "Fareham and Havant to Portsmouth"](https://www.southwesternrailway.com/-/media/files/plan-my-journey/timetables/december-2026/ptt18-december-2026.pdf), 13 December 2026 to 15 May 2027, of South Western Railway, with its page on [Christmas travel](https://www.southwesternrailway.com/plan-my-journey/christmas-travel) and its carriage working notices for September to December 2026 | Times of the trains, their lengths and platforms. No text, layout, logo or picture was copied | Facts only |
 
 The files in `city/` are a database derived from OpenStreetMap and are under the ODbL 1.0, see [city/LICENSE.md](city/LICENSE.md).
-`src/landmarks/footprints.json` contains OpenStreetMap identifiers and is under the ODbL 1.0 too.
+`src/landmarks/footprints.json` contains outlines and identifiers from OpenStreetMap and is under the ODbL 1.0 too.
+Photographs and web pages were used only to learn how the places look and to check facts. The models of the landmarks, trains
+and stations are made in code.
 
 ## Live data that the browser asks for
 
