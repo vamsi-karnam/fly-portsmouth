@@ -1,8 +1,25 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Pace } from '../src/core/pace';
-import { applyLevel, type Quality, type QualityLevel } from '../src/core/quality';
+import { applyLevel, chooseLevel, type Quality, type QualityLevel } from '../src/core/quality';
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe('level for the start', () => {
+  const level = (touch: boolean, memory: number | undefined, cores: number, ratio: number, short: number) => chooseLevel({ touch, memory, cores, ratio, short });
+  it('fits the devices that people use', () => {
+    // Safari hides the memory and says 4 cores at most.
+    expect(level(true, undefined, 4, 3, 393).level).toBe('medium'); // iPhone 16
+    expect(level(true, undefined, 2, 2, 375).level).toBe('low'); // iPhone SE
+    expect(level(true, undefined, 4, 2, 820).level).toBe('medium'); // iPad
+    expect(level(true, 8, 9, 2.625, 412).level).toBe('medium'); // Pixel 8
+    expect(level(true, 8, 8, 2.8, 384).level).toBe('medium'); // Galaxy A with 8 GB
+    expect(level(true, 4, 8, 2.8, 384)).toEqual({ level: 'low', mayRise: true }); // Galaxy A with 6 GB
+    expect(level(true, 2, 8, 2, 360)).toEqual({ level: 'low', mayRise: false });
+    expect(level(false, 8, 12, 1, 1080).level).toBe('high'); // laptop
+    expect(level(false, 8, 4, 1, 768).level).toBe('medium');
+    expect(level(false, undefined, 8, 2, 900).level).toBe('high'); // Safari and Firefox on a computer
+  });
+});
 
 interface Machine {
   /** Millions of pixels on the page at ratio 1, and the ratio of the screen. */
@@ -13,6 +30,7 @@ interface Machine {
   refresh: number;
   level?: QualityLevel;
   fixedLevel?: boolean;
+  mayRise?: boolean;
   /** Share of the work that each lower level needs. */
   relief?: number;
 }
@@ -22,6 +40,7 @@ function run(m: Machine, seconds: number, change?: (t: number) => Partial<Machin
   vi.stubGlobal('devicePixelRatio', m.screen);
   const q = { touch: false } as Quality;
   applyLevel(q, m.level ?? 'high');
+  q.mayRise = m.mayRise ?? false;
   const pace = new Pace(q, m.fixedLevel);
   const log: { t: number; ratio: number; level: string }[] = [];
   let t = 0, late = 0, shown = 0;
@@ -117,6 +136,15 @@ describe('the pace of the pictures', () => {
     expect(r.log.some((x) => x.level !== 'high')).toBe(true);
     expect(r.q.pixelRatio).toBe(1);
     expect(r.log.filter((x) => x.t > 15).length).toBeGreaterThan(0);
+  });
+
+  it('goes one level up on a phone that began carefully, and only once when that is too much', () => {
+    const phone = { page: 0.38, screen: 2.6, refresh: 16.7, level: 'low' as const, code: 6 };
+    expect(run({ ...phone, fixed: 1, pixel: 6, mayRise: true }, 120).log.map((x) => x.level)).toEqual(['medium']);
+    expect(run({ ...phone, fixed: 1, pixel: 6 }, 120).log).toEqual([]);
+    const weak = run({ ...phone, fixed: 1, pixel: 6, mayRise: true }, 400, (t) => (t > 60_000 ? { fixed: 45 } : {}));
+    expect(weak.q.level).toBe('low');
+    expect(weak.log.filter((x) => x.level === 'medium' && x.t > 100)).toEqual([]);
   });
 
   it('ignores single long stops', () => {

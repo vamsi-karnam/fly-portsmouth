@@ -63,6 +63,6 @@ export function watchGraphics(renderer: WebGLRenderer, hold: () => void, toast: 
     hold();
     message('The picture stopped', 'Your device took the graphics away. Reload the page to fly on. Your postcards and medals are safe.', reload());
   });
-  addEventListener('offline', () => toast('You are offline. Streets that are not loaded yet can stay empty.'));
+  addEventListener('offline', () => toast('You are offline. New streets can stay empty.'));
   addEventListener('online', () => toast('You are online again.'));
 }

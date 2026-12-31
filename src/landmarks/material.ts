@@ -7,7 +7,7 @@
  */
 import { AdditiveBlending, LineBasicMaterial, MeshLambertMaterial, ShaderMaterial, Vector2, Vector3 } from 'three';
 
-export const MAX_FAR = 56;
+export const MAX_FAR = 72;
 
 /** Values that every landmark shares. The Landmarks system sets them each frame. */
 export const shared = {
@@ -373,7 +373,8 @@ const lamps = (far: boolean) => new ShaderMaterial({
     void main() {
       float d = length(gl_PointCoord - 0.5) * 2.0;
       float a = max(0.0, 1.0 - d);
-      gl_FragColor = vec4(vLamp * (a * a * 0.7 + smoothstep(0.75, 1.0, a) * 1.2) * uLamps, 1.0);
+      // The step to screen colours lifts dark values, so the light must fall quickly or the halo looks like a disc.
+      gl_FragColor = vec4(vLamp * (a * a * a * a * 0.8 + smoothstep(0.75, 1.0, a) * 1.2) * uLamps, 1.0);
       #include <colorspace_fragment>
     }`,
   transparent: true, depthWrite: false, blending: AdditiveBlending,

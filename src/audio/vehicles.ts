@@ -56,6 +56,9 @@ export const MOTORS: Readonly<Record<string, Motor>> = {
   hovercraft: { engine: 'engine-hovercraft', idle: 0.7, pull: 1.7, wheels: 0, low: 0.6, high: 1.12, top: 18, full: 26, reach: 1100 },
   fishing: { engine: 'engine-boat', idle: 0.26, pull: 0.5, wheels: 0.35, rolling: 'wake', low: 0.6, high: 1.2, top: 5, full: 9, reach: 230 },
   patrol: { engine: 'engine-boat', idle: 0.28, pull: 0.62, wheels: 0.6, rolling: 'wake', low: 0.7, high: 1.7, top: 13, full: 10, reach: 300 },
+  /** Hum of the electric motors, and wheels over the joints of the rails. */
+  train: { engine: 'engine-scooter', idle: 0.04, pull: 0.34, wheels: 0.6, rolling: 'rails', low: 0.32, high: 0.9, top: 26, full: 9, reach: 280 },
+  dieseltrain: { engine: 'engine-lorry', idle: 0.42, pull: 0.95, wheels: 0.6, rolling: 'rails', low: 0.62, high: 1.15, top: 26, full: 9, reach: 300 },
   yacht: { engine: '', idle: 0, pull: 0, wheels: 0.32, rolling: 'wake', low: 1, high: 1, top: 5, full: 7, reach: 90 },
 };
 
@@ -228,6 +231,10 @@ export class Vehicles {
       const buffer = this.bank.get('air-brake');
       if (buffer) this.shots.at(buffer, this.out, s.pose.x, s.pose.y + 0.5, s.pose.z, { gain: 0.3, full: 5, reach: 90, delay: 0.35 });
     }
+    if (stands && !v.stood && /train/.test(s.kind)) {
+      const buffer = this.bank.get('bus-doors');
+      if (buffer) this.shots.at(buffer, this.out, s.pose.x, s.pose.y + 1.5, s.pose.z, { gain: 0.3, full: 5, reach: 80, delay: 5 });
+    }
     v.stood = stands || (v.stood && Math.abs(s.v) < 1);
   }
 
@@ -261,6 +268,7 @@ export class Vehicles {
     bestScore.fill(0);
     this.consider(this.ctx.life.vehicles, ear);
     this.consider(this.ctx.life.boats, ear);
+    this.consider(this.ctx.life.trains, ear);
     for (const v of voices) if (v.source && (!best.includes(v.source) || v.source.id !== v.id || !v.running)) v.release(t);
     for (const s of best) {
       if (!s || voices.some((v) => v.source === s)) continue;

@@ -15,6 +15,7 @@ import { checkBrowser, watchBoot, watchGraphics } from './failure';
 import { did, Hints } from './hints';
 import { Hud } from './hud';
 import { Panels, type PanelName } from './panels';
+import { Passport } from './passport';
 import { Photo } from './photo';
 import { Postcards } from './postcards';
 import { Posters } from './posters';
@@ -90,6 +91,7 @@ export class Screens implements GameSystem {
     ui.postcards = new Postcards(ui);
     ui.challenges = new Challenges(ui);
     ui.posters = new Posters(ui);
+    ui.passport = new Passport(ui);
     ui.photo = new Photo(ui);
     this.hints = new Hints(ui);
     root.classList.toggle('touch', ctx.quality.touch);
@@ -141,7 +143,7 @@ export class Screens implements GameSystem {
     events.on('snatch:start', () => did('snatch'));
     events.on('player:squawk', () => did('squawk'));
     events.on('player:dropping', () => did('dropping'));
-    events.on('snatch:contact', ({ target, success }) => ui.hud.deed(success ? target.kind : 'miss'));
+    events.on('snatch:contact', ({ target, success }) => target.kind !== 'thing' && ui.hud.deed(success ? target.kind : 'miss'));
     events.on('life:splat', ({ on }) => ui.hud.deed(on));
     events.on('life:startled', ({ count }) => count > 0 && ui.hud.deed('startled', Math.min(8, count)));
     events.on('life:ride', ({ carrier, seconds }) => {
@@ -177,7 +179,7 @@ export class Screens implements GameSystem {
     setTimeout(() => {
       if (ui.ctx.paused || player.target || player.mode === 'swooping' || player.mode === 'returning' || ui.ctx.time - this.toldReach < TELL_AGAIN) return;
       this.toldReach = ui.ctx.time;
-      ui.hud.toast(ui.challenges.run?.c.kind === 'snatch' ? 'Nothing in reach yet. Follow the arrow to the next snack.' : 'Nothing in reach. Fly low over people or fish until a ring locks on.', 4);
+      ui.hud.toast(ui.challenges.run?.c.kind === 'snatch' ? 'Nothing in reach yet. Follow the arrow to the next snack.' : 'No ring, no snack. Fly low over people or fish.', 4);
     }, 600);
   }
 
@@ -188,7 +190,7 @@ export class Screens implements GameSystem {
     // The flight goes on, so a button of the screen that still has the focus must not keep its ring.
     const button = document.activeElement;
     if (ui.started && FLIGHT_KEYS.test(e.code) && button instanceof HTMLElement && ui.hud.root.contains(button)) button.blur();
-    if (e.code === 'KeyX' && !e.repeat && !ui.panels.current && !ui.photo.active && !e.ctrlKey && !e.metaKey) this.emptyBeak();
+    if (e.code === 'KeyX' && !e.repeat && !ui.panels.current && !ui.photo.active && !e.ctrlKey && !e.metaKey && !ui.passport.take()) this.emptyBeak();
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return;
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -230,6 +232,7 @@ export class Screens implements GameSystem {
     this.padBits = bits;
     if (!fresh) return;
     const { ui } = this;
+    if (ui.passport.busy && !ui.panels.current) return ui.passport.skip();
     const { current } = ui.panels;
     const pressed = (i: number) => (fresh & (1 << i)) !== 0;
     if (!ui.started && !current) {
@@ -240,7 +243,7 @@ export class Screens implements GameSystem {
       if (pressed(1)) ui.photo.close();
       return;
     }
-    if (pressed(0) && !current) this.emptyBeak();
+    if (pressed(0) && !current && !ui.passport.take()) this.emptyBeak();
     if (pressed(9)) current ? ui.panels.close(true) : ui.ctx.events.emit('ui:open', { panel: 'menu' });
     else if (pressed(8)) current === 'map' ? ui.panels.close(true) : ui.ctx.events.emit('ui:open', { panel: 'map' });
     else if (!current) return;
@@ -323,9 +326,10 @@ export class Screens implements GameSystem {
     if (!ui.started) return;
     ui.photo.update(real);
     ui.challenges.update(dt);
+    ui.passport.update(dt, real);
     ui.posters.update(dt);
     ui.postcards.update(dt);
-    this.bubbles.update(dt, ctx.camera, ui.store.settings.bubbles && !ui.photo.active);
+    this.bubbles.update(dt, ctx.camera, ui.store.settings.bubbles && !ui.photo.active, ui.passport.busy ? 8 : undefined);
     this.hints.update(ctx.paused ? 0 : dt);
     this.findArea(dt, ctx);
   }

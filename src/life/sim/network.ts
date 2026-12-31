@@ -739,7 +739,7 @@ export class Network {
 
   heightAt(chain: Chain, at: number, x: number, z: number): number {
     const p = this.piece(chain, at);
-    if (!(this.roads.flags[p.edge]! & ROAD_FLAG.bridge)) return this.ground.height(x, z);
+    if (!(this.roads.flags[p.edge]! & (ROAD_FLAG.bridge | ROAD_FLAG.ramp))) return this.ground.height(x, z);
     const on = clamp(at - p.from, 0, p.length);
     return this.ground.road(p.edge, p.reversed ? p.length - on : on);
   }
@@ -820,7 +820,7 @@ export class Network {
       line = roundCorners(raw, 4, 9);
     }
     const path = resample(line, 0.8);
-    const deck = via.some((v) => v.chain.pieces.some((p) => this.roads.flags[p.edge]! & ROAD_FLAG.bridge)) || this.onBridge(from.link!) || this.onBridge(to.link!);
+    const deck = via.some((v) => v.chain.pieces.some((p) => this.roads.flags[p.edge]! & (ROAD_FLAG.bridge | ROAD_FLAG.ramp))) || this.onBridge(from.link!) || this.onBridge(to.link!);
     for (let i = 0; i < path.count; i++) {
       path.ys[i] = deck ? a.y + ((b.y - a.y) * i) / (path.count - 1) : this.ground.height(path.xs[i]!, path.zs[i]!);
     }
@@ -831,7 +831,7 @@ export class Network {
   }
 
   private onBridge(link: Link): boolean {
-    return link.chain.pieces.some((p) => (this.roads.flags[p.edge]! & ROAD_FLAG.bridge) !== 0);
+    return link.chain.pieces.some((p) => (this.roads.flags[p.edge]! & (ROAD_FLAG.bridge | ROAD_FLAG.ramp)) !== 0);
   }
 
   private findConflicts(all: Track[]): void {

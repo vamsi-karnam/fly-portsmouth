@@ -6,7 +6,7 @@ and no account. The browser reads live weather (Open-Meteo) and the sea level (E
 ## Systems
 
 `src/main.ts` creates one `GameContext` and calls each system in a fixed order every frame:
-environment, life, bird, world, landmarks, audio, screens. Systems talk through the context
+environment, life, bird, world, landmarks, decor and events, audio, screens. Systems talk through the context
 (`src/core/contracts.ts`) and the typed event bus (`src/core/events.ts`), never through each other's classes.
 
 | Folder | Content |
@@ -15,10 +15,11 @@ environment, life, bird, world, landmarks, audio, screens. Systems talk through 
 | `src/env` | Portsmouth clock, sun, moon, tide model, live weather, averaged weather |
 | `src/world` | Terrain, ground, buildings, trees, street furniture, water, sky, light, weather effects, collision queries |
 | `src/landmarks` | Hand-made landmark models |
+| `src/festive` | Christmas decorations and the Bonfire Night display. A small calendar decides, and the rest loads only in season |
 | `src/bird` | Gull model and animation, flight, camera, keyboard and touch input, swoop, crosshair |
 | `src/life` | Traffic, signals, people, food, fish, boats, reactions |
 | `src/audio` | Sound mix, effects, voices |
-| `src/ui` | Title, HUD, map, clock, menu, sources, postcards, challenges, posters of Pompey Billy, photo mode |
+| `src/ui` | Title, HUD, map, clock, menu, sources, postcards, challenges, posters of Pompey Billy, the lost passport, photo mode |
 | `tools/citydata` | Python build of the city files from open data |
 | `tools/qa` | Screenshot and test tools |
 | `city` | Built city data (ODbL). See `docs/data-format.md` |
@@ -28,11 +29,30 @@ environment, life, bird, world, landmarks, audio, screens. Systems talk through 
 Metres. `x` east, `y` up above Ordnance Datum, `z` south. Yaw 0 looks north, positive turns to the east.
 The sea surface is at `env.tide`. The Spinnaker Tower stands at x -69.35, z 64.43, and the gull starts on its top platform at y 170.5 (`SPAWN`).
 
+## How the speed is kept
+
+- **Pace** (`src/core/pace.ts`) watches the time between pictures. It first takes away pixels, then every second drawing of the
+  moving shadows when the processor is the limit, then a quality level, and it gives all of them back when there is time.
+- `src/core/quality.ts` chooses the level for the start from what the browser tells. Safari hides the memory and most processor
+  cores, so a sharp screen stands for a newer iPhone (medium). Computers with 8 threads start at high, phones with 8 GB at medium. A phone
+  that says 4 GB starts at low and goes one level up, once, after a long smooth flight.
+- **Workers** unpack the city files (`src/core/unpack.ts`), build all meshes and ground pictures (`src/world/worker`), sort the
+  street network (`src/life/topology.worker.ts`) and paint the map (`src/ui/map-worker.ts`).
+- **One heavy step for each picture.** `src/world/stream.ts` hands the results to the graphics card in small parts, and
+  large ground pictures in pieces of one megabyte.
+- **No first time during the flight.** A driver needs up to a quarter of a second for the first drawing with a new shader.
+  `src/world/render/warm.ts` compiles all of them and draws each one once while the title screen is up. A part that arrives later
+  calls `World.prepareToDraw()` before it joins the scene.
+- **Memory.** Arrays leave the main memory as soon as the graphics card has them. A function that lives as long as a mesh keeps
+  everything alive that stands around it, so such functions are made outside of the methods that hold the arrays.
+- **Trees** are chosen in squares of 125 m, the nearest first. Close ones are models, the others are pictures of the same models.
+- **The map** copies its last picture when it moves, and paints only the new strips (`src/ui/map-sheet.ts`).
+
 ## Budgets
 
 | Item | Limit |
 |---|---|
-| First visit, all files | 5 MB, about 40 requests |
+| First visit, all files | 4.5 MB as files, about 3 MB over the network |
 | Code (gzip) | 350 KB with Three.js, landmarks loaded later |
 | Draw calls | 250 on medium, 150 on low |
 | Triangles in view | 1.2 million on high, 350,000 on low |

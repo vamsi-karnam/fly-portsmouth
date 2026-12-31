@@ -6,6 +6,7 @@ import { GROUND, ROAD, ROAD_FLAG, type GroundData, type PlaceData, type RoadData
 import { hash2 } from '../../core/rng';
 import { isMotor, StreetIndex } from './city-index';
 import { bilinear, bilinearRow, triangleHeight, type HeightGrid } from './heights';
+import { levelTracks, liftRamps } from './railway';
 import { fillPolygon, stampLight, stampSegment, stampSigned, type Grid, type Rings } from './raster';
 import { groundColour, NATURAL, roadTone } from './ground-colours';
 
@@ -151,7 +152,9 @@ export function prepare(base: BaseData): Prepared {
   const walls = wallLines(base.ground, areas);
   const { coast, land, bed } = shapeCoast(base, areas, walls, openCoast(base.ground));
   const grid: HeightGrid = { ...terrain, h: land };
+  levelTracks(base.roads, grid);
   const deck = deckHeights(base.roads, grid);
+  liftRamps(base.roads, grid, deck);
   const lamps = placeLamps(base.roads, grid, coast, deck);
   return { land, bed, coast, deck, lamps };
 }
@@ -295,11 +298,11 @@ export function deckHeights(roads: RoadData, ground: HeightGrid): Float32Array {
     }
     for (const [n, [s, w]] of sum) if (!fixed.has(n)) height.set(n, s / w);
   }
-  // Roads and railways that pass below, on a coarse grid.
+  // Roads that pass below, on a coarse grid. Railways: see liftRamps().
   const below = new Map<number, number[]>();
   const cell = (x: number, z: number) => (Math.floor(x / 20) + 4096) * 8192 + Math.floor(z / 20) + 4096;
   for (let e = 0; e < roads.count; e++) {
-    if (isDeck(e) || !(isMotor(roads.cls[e]!) || roads.cls[e] === ROAD.rail)) continue;
+    if (isDeck(e) || !isMotor(roads.cls[e]!)) continue;
     for (let k = start[e]!; k < start[e + 1]! - 1; k++) {
       const l = Math.hypot(xs[k + 1]! - xs[k]!, zs[k + 1]! - zs[k]!);
       const n = Math.max(1, Math.ceil(l / 6));

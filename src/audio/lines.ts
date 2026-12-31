@@ -59,6 +59,8 @@ export const REACH: Record<LineGroup, { reach: number; gain: number; rank: numbe
   fisher: { reach: 35, gain: 0.92, rank: 1 },
   tourist: { reach: 28, gain: 0.85, rank: 0 },
   wanted: { reach: 45, gain: 1, rank: 1 },
+  // One person at the end of a challenge: nobody may talk over it.
+  praise: { reach: 30, gain: 1, rank: 3 },
 };
 
 /** Where a person finds more words when the own group has only one line. */

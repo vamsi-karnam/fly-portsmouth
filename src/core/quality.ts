@@ -24,9 +24,11 @@ export interface Quality {
   waterDetail: 0 | 1 | 2;
   /** The processor is too slow for this level. Moving shadows are then drawn for every second picture. See src/core/pace.ts. */
   sparing: boolean;
+  /** The level is a careful guess for this device: after a long smooth flight the game may go one level up, once. */
+  mayRise: boolean;
 }
 
-const PRESETS: Record<QualityLevel, Omit<Quality, 'level' | 'touch' | 'pixelRatio' | 'pixelRatioLow' | 'pixelRatioHigh' | 'sparing'>> = {
+const PRESETS: Record<QualityLevel, Omit<Quality, 'level' | 'touch' | 'pixelRatio' | 'pixelRatioLow' | 'pixelRatioHigh' | 'sparing' | 'mayRise'>> = {
   low: {
     detailDistance: 450, viewDistance: 3500, shadows: false, shadowMapSize: 0, groundTexture: 512,
     maxPeople: 26, maxVehicles: 18, maxTrees: 1500, lifeRadius: 170, waterDetail: 0,
@@ -51,7 +53,7 @@ const PIXELS: Record<QualityLevel, { high: number; low: number; lowNormal: numbe
 };
 
 export function applyLevel(quality: Quality, level: QualityLevel): void {
-  Object.assign(quality, PRESETS[level], { level, pixelRatioHigh: 0, sparing: false });
+  Object.assign(quality, PRESETS[level], { level, pixelRatioHigh: 0, sparing: false, mayRise: false });
   fitScreen(quality);
 }
 
@@ -79,13 +81,38 @@ export function raiseLevel(quality: Quality): boolean {
   return true;
 }
 
+/** What a browser tells about its device. */
+export interface Device {
+  touch: boolean;
+  /** Gigabytes, rounded down to 1, 2, 4 or 8. Safari and Firefox do not tell it. */
+  memory?: number;
+  cores: number;
+  /** Pixels of the screen for one pixel of the page, and the shorter side of the screen in pixels of the page. */
+  ratio: number;
+  short: number;
+}
+
+/** The level for the start. src/core/pace.ts corrects it when the pictures come too slowly. */
+export function chooseLevel({ touch, memory, cores, ratio, short }: Device): { level: QualityLevel; mayRise: boolean } {
+  if (!touch) return { level: (memory ?? 8) >= 8 && cores >= 8 ? 'high' : 'medium', mayRise: false };
+  if (memory !== undefined) {
+    if (memory >= 8 && cores >= 6) return { level: 'medium', mayRise: false };
+    // A phone with 6 GB says 4. Many of them are quick enough for more, and a few are not.
+    return { level: 'low', mayRise: memory >= 4 && cores >= 8 };
+  }
+  // Safari never tells more than 4 cores on an iPhone, so the screen has to say how new it is: three pixels for one since 2017,
+  // apart from the cheaper models of the first years. Tablets are quick, and their large screen shows what is missing.
+  return { level: ratio >= 2.9 || short >= 744 ? 'medium' : 'low', mayRise: false };
+}
+
 export function detectQuality(forced: QualityLevel | null): Quality {
   const touch = matchMedia('(pointer: coarse)').matches;
-  const memory = (navigator as { deviceMemory?: number }).deviceMemory ?? 8;
-  const cores = navigator.hardwareConcurrency || 4;
-  let level: QualityLevel = touch ? (memory >= 6 && cores >= 6 ? 'medium' : 'low') : memory >= 8 && cores >= 8 ? 'high' : 'medium';
-  if (forced) level = forced;
+  const { level, mayRise } = chooseLevel({
+    touch, memory: (navigator as { deviceMemory?: number }).deviceMemory, cores: navigator.hardwareConcurrency || 4,
+    ratio: globalThis.devicePixelRatio || 1, short: Math.min(screen.width, screen.height),
+  });
   const quality = { touch } as Quality;
-  applyLevel(quality, level);
+  applyLevel(quality, forced ?? level);
+  quality.mayRise = !forced && mayRise;
   return quality;
 }

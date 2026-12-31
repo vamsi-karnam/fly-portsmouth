@@ -1,7 +1,8 @@
 /** Jumps of the gull for the map and the challenges, and texts for the way to a place. */
 import type { GameContext } from '../core/contracts';
 import type { LandmarkInfo } from '../landmarks/catalogue';
-import { clamp, distanceText } from './dom';
+import JUMPS from './jumps.json';
+import { clamp, distanceText } from './numbers';
 
 export const WAYS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'] as const;
 
@@ -17,21 +18,51 @@ export function wayText(dx: number, dz: number): string {
 /** What another part asks a panel to show when it opens: a place on the map, a card in the album. The panel takes it. */
 export const wish: { place: LandmarkInfo | null; card: LandmarkInfo | null } = { place: null, card: null };
 
-/** The gull can leave the city boundary by about 200 m over the sea. A part of that, so the edge is wide enough to see from. */
-const SEA_ROOM = 50;
-
 /**
- * Distance from which a landmark counts as seen. The sea forts stand outside the area of the game, so there the distance
- * reaches back to the place where the gull has to turn round.
+ * Places to jump to for each landmark: distance and height above the sea in metres, and the free directions as 16 bits
+ * (bit 0 = the gull stands north of the landmark, then clockwise). tests/jumps.test.ts finds them with the whole city, which
+ * is not loaded yet when the gull jumps, and proves for each of them that the postcard comes.
  */
-export const sightRadius = (l: LandmarkInfo, boundaryDistance: number): number => l.radius + Math.max(0, -boundaryDistance - SEA_ROOM);
+const PLACES: Partial<Record<string, readonly number[]>> = JUMPS;
+
+export interface Jump {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+/** The place `away` metres from a landmark in one of 16 directions, with the landmark ahead. */
+export function placeAt(l: { x: number; z: number }, away: number, y: number, direction: number): Jump {
+  const a = (direction * Math.PI) / 8;
+  return { x: l.x + Math.sin(a) * away, y, z: l.z - Math.cos(a) * away, yaw: a + Math.PI };
+}
+
+/** The known jump that is nearest to the side from which the player comes. */
+export function knownJump(l: { id?: string; x: number; z: number }, from: { x: number; z: number }): Jump | null {
+  const known = PLACES[l.id ?? ''];
+  if (!known) return null;
+  const [away = 0, y = 0, free = 0] = known;
+  const here = (heading(from.x - l.x, from.z - l.z) * 8) / Math.PI;
+  let best = -1;
+  let least = Infinity;
+  for (let i = 0; i < 16; i++) {
+    const turn = Math.abs(((((i - here) % 16) + 24) % 16) - 8);
+    if ((free >> i) & 1 && turn < least) {
+      best = i;
+      least = turn;
+    }
+  }
+  return best < 0 ? null : placeAt(l, away, y, best);
+}
 
 /** Puts the gull in the air a little away from a place, with the place in front of it. */
-export function flyTo(ctx: GameContext, l: { x: number; z: number; radius: number }): void {
+export function flyTo(ctx: GameContext, l: { id?: string; x: number; z: number; radius: number }): void {
   const { world, player } = ctx;
+  const known = knownJump(l, player.position);
+  if (known) return player.teleport(known.x, known.y, known.z, known.yaw);
   const top = world.surface(l.x, l.z).y;
-  const edge = world.boundaryDistance(l.x, l.z);
-  const away = edge < 0 ? -edge + 40 : clamp(l.radius * 0.6, 50, 180);
+  const away = clamp(l.radius * 0.6, 50, 180);
   let best = -Infinity;
   let spot = { x: l.x, y: top + 40, z: l.z + away };
   const here = heading(player.position.x - l.x, player.position.z - l.z);

@@ -1,6 +1,6 @@
 /** Everything that stays on the screen during play: buttons, score, compass, guide arrow, hints, names and short messages. */
 import { Vector3, type PerspectiveCamera } from 'three';
-import { clamp, clockText, distanceText, h, icon, iconButton, replay, setHidden } from './dom';
+import { clamp, clockText, distanceText, h, icon, iconButton, replay, sentences, setHidden } from './dom';
 import { Score, wordsFor, POINTS, type Deed } from './score';
 import { isFree, moveOut, type Rect } from './screen-room';
 import type { Ui } from './ui';
@@ -104,7 +104,7 @@ export class Hud {
 
   /** `title` goes above the text in stronger type. */
   toast(text: string, seconds = 4.5, title = ''): void {
-    this.status.replaceChildren(...(title ? [h('strong', null, title)] : []), text);
+    this.status.replaceChildren(...(title ? [h('strong', null, title)] : []), sentences(text));
     this.status.classList.add('on');
     this.toastLeft = seconds;
   }
@@ -116,7 +116,7 @@ export class Hud {
 
   /** Shows one hint until it is replaced or removed with null. */
   hint(content: (Node | string)[] | null): void {
-    if (content) this.hintBox.replaceChildren(...content);
+    if (content) this.hintBox.replaceChildren(...content.map((c) => (typeof c === 'string' ? sentences(c) : c)));
     this.hintBox.classList.toggle('on', content !== null);
   }
 

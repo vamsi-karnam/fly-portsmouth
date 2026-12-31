@@ -41,7 +41,7 @@ export class CityFooting implements Footing {
 
   private look(edge: number): number {
     const { roads, world } = this;
-    if (roads.flags[edge]! & ROAD_FLAG.bridge) return BRIDGE;
+    if (roads.flags[edge]! & (ROAD_FLAG.bridge | ROAD_FLAG.ramp)) return BRIDGE;
     const { start, xs, zs } = roads.lines;
     let kind = GROUND;
     for (let k = start[edge]!; k + 1 < start[edge + 1]!; k++) {

@@ -162,7 +162,8 @@ export interface Carrier {
 
 export interface SnatchTarget {
   readonly id: number;
-  readonly kind: 'food' | 'fish';
+  /** A "thing" is not eaten: whoever put it there decides what happens after grab(). */
+  readonly kind: 'food' | 'fish' | 'thing';
   /** Name for the screen, for example "chips" or "mackerel". */
   readonly label: string;
   /** Position now. Returns false when the target is gone. */
@@ -171,6 +172,19 @@ export interface SnatchTarget {
   grab(): boolean;
   /** Small mesh to hold in the beak. May be null. */
   carryMesh(): Object3D | null;
+}
+
+/**
+ * A short scene: for some seconds another part of the game leads the gull and the camera, and the keys do nothing. The
+ * scene writes position, yaw and pitch of the player in move(), and the camera in view(), after the bird has set its own.
+ */
+export interface SceneLead {
+  /** What the body of the gull does. "height" is the free air below it, metres. */
+  readonly body: { air: boolean; power: number; flare: number; walk: number; height: number; gazeYaw: number; gazePitch: number };
+  /** A short movement that starts now. The bird sets it back to null. */
+  act: 'snap' | 'eat' | 'call' | 'squawk' | null;
+  move(dt: number): void;
+  view(camera: PerspectiveCamera, real: number): void;
 }
 
 export interface PlayerApi {
@@ -194,6 +208,18 @@ export interface PlayerApi {
   /** The target under the crosshair, or null. */
   target: SnatchTarget | null;
   carrier: Carrier | null;
+  /** Set it to start a scene. With null the player has the gull again, where it stands. */
+  scene: SceneLead | null;
+  /** A thing in the beak that is not food. It stays there until somebody sets null. */
+  load: Object3D | null;
+  /** False: the gull looks for no food now. */
+  hungry: boolean;
+  /** One more target, next to the food of the city. */
+  lure: SnatchTarget | null;
+  /** The tip of the bill. */
+  bill(out: Vector3): Vector3;
+  /** A gull that sits, or flies, lands at a place near by. Returns false when it cannot. */
+  hop(x: number, z: number): boolean;
   /** Makes a perched bird take off, for example when a person shoos it. */
   launch(reason: 'input' | 'shooed' | 'shaken'): void;
   /** Moves the bird at once. Used by the map, the challenges and the tests. */
@@ -214,8 +240,12 @@ export interface LifeApi {
   bustle: number;
   /** 0 to 5: the "Most Wanted Gull" level. */
   wanted: number;
+  /** People at this place fade out, for a short scene. */
+  makeRoom?(x: number, z: number, radius: number): void;
   /** Moving vehicles near the player: for the engine sounds, and the bird gets out of their way. The array may be the live list of the traffic. */
   readonly vehicles?: readonly SoundSource[];
+  /** Trains near the player, each at its nearest point. src/rail fills it. */
+  trains?: readonly SoundSource[];
   /** Moving boats near the player: kind "ferry", "bigferry", "hovercraft", "fishing", "patrol", "yacht" or "ship". */
   readonly boats?: readonly SoundSource[];
 }
@@ -242,7 +272,7 @@ export interface SoundSource {
 
 /** Groups of spoken lines. The text and the takes are in src/audio/lines.ts. */
 export type LineGroup =
-  | 'shoo' | 'snatched' | 'startled' | 'driver' | 'splat' | 'chat' | 'fisher' | 'tourist' | 'wanted';
+  | 'shoo' | 'snatched' | 'startled' | 'driver' | 'splat' | 'chat' | 'fisher' | 'tourist' | 'wanted' | 'praise';
 
 export type SoundId =
   | 'gull-cry' | 'gull-squawk' | 'flap' | 'splat' | 'gulp' | 'splash' | 'horn-car' | 'horn-van' | 'horn-bus'

@@ -57,7 +57,8 @@ export const glowMaterial = new ShaderMaterial({
       float a = max( 0.0, 1.0 - r );
       float core = smoothstep( 0.72, 0.95, a );
       vec3 glow = vLight.rgb * ( a * a * a * 0.55 + a * 0.08 ) + vec3( 1.0, 0.93, 0.8 ) * core * 0.9;
-      gl_FragColor = vec4( mix( glow, vLight.rgb * 0.8, vSmall ) * vLight.a, 1.0 );
+      // A flat point of 3 to 6 pixels is a square, so it loses its corners. A point of 2 pixels keeps all four.
+      gl_FragColor = vec4( mix( glow, vLight.rgb * 0.8 * ( 1.0 - smoothstep( 0.75, 1.05, r ) ), vSmall ) * vLight.a, 1.0 );
     }`,
 });
 

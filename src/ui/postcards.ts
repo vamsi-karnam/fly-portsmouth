@@ -4,9 +4,10 @@ import { CATALOGUE, type LandmarkInfo } from '../landmarks/catalogue';
 import { button, clamp, h, iconButton } from './dom';
 import { visitDate } from './numbers';
 import { postcard } from './postcard';
-import { cropAround, fits, lineFree, Look, shows, staySeconds, type Picture, type Sight } from './postcard-rule';
+import { cropAround, fits, inFrame, Look, staySeconds, WANTED_SECONDS, type Sight } from './postcard-rule';
+import { Target } from './sight';
 import { photograph } from './snapshot';
-import { sightRadius, wish } from './travel';
+import { wish } from './travel';
 import type { Ui } from './ui';
 
 /** Seconds between two looks around. */
@@ -14,24 +15,14 @@ const STEP = 0.25;
 /** The least time before the next card, seconds. */
 const REST = 5;
 const WIDTH = 540;
+/** The place at the end of the arrow counts from here at least, metres. */
+const ASKED = 110;
 /** A landmark whose picture is lower than this share of the screen gets a long lens, for example the forts out at sea. */
 const SMALL = 0.2;
 /** The gull is nearer to the camera than this, metres. */
 const GULL = 9;
-/** Heights above the gull from which the picture can be taken, metres. A wall at the quay is often no longer in the way. */
-const LIFTS = [0, 3, 6];
 /** The layout of a small screen: a small card, and a touch on it opens the large one in the album. */
 const small = matchMedia('(max-width: 56.25em), (max-height: 30em)');
-
-interface Target {
-  l: LandmarkInfo;
-  radius: number;
-  /** Lowest and highest point. */
-  y0: number;
-  y1: number;
-  /** How much higher than the gull the camera must be for a good picture, metres. */
-  lift: number;
-}
 
 export class Postcards {
   readonly root = h('div', { class: 'new-card', role: 'status' });
@@ -71,59 +62,31 @@ export class Postcards {
     this.wait -= dt;
     if (this.wait > 0 || this.rest > 0 || !this.flown || photo.active || challenges.showing || posters.showing) return;
     this.wait = STEP;
-    const id = this.look.step(STEP, this.sights());
+    const sights = this.sights();
+    // Who follows the arrow to a place wants this card, and not the one of the next building.
+    const wanted = sights.find((s) => this.asked(this.targets.get(s.id)!.l) && inFrame(s) && s.clear());
+    const id = wanted ? this.look.step(STEP, [wanted], WANTED_SECONDS) : this.look.step(STEP, sights);
     if (id) this.find(this.targets.get(id)!);
+  }
+
+  /** The arrow of the player leads to this place. */
+  private asked(l: LandmarkInfo): boolean {
+    const { marker } = this.ui.hud;
+    return marker !== null && l.x === marker.x && l.z === marker.z;
   }
 
   private sights(): Sight[] {
     const { ctx, store } = this.ui;
-    const { position } = ctx.player;
     const out: Sight[] = [];
     for (const l of CATALOGUE) {
       if (l.id in store.progress.postcards) continue;
-      const distance = Math.hypot(position.x - l.x, position.z - l.z);
       let t = this.targets.get(l.id);
-      if (!t) this.targets.set(l.id, (t = { l, radius: sightRadius(l, ctx.world.boundaryDistance(l.x, l.z)), y0: 0, y1: 0, lift: 0 }));
-      if (distance > t.radius) continue;
-      t.y0 = Math.max(ctx.world.groundHeight(l.x, l.z), ctx.env.tide);
-      t.y1 = Math.max(t.y0 + 6, ctx.world.surface(l.x, l.z).y);
-      const s = this.screenOf(t);
-      out.push({ id: l.id, distance, radius: t.radius, sx: s.x, sy: s.y, ahead: s.z < 1, clear: () => this.clear(t), picture: () => this.possible(t) });
+      if (!t) this.targets.set(l.id, (t = new Target(l, ctx.world)));
+      // A statue is easy to miss for somebody who does not look for it. With the arrow it counts from further away.
+      const sight = t.look(ctx.player.position, ctx.camera, ctx.env.tide, this.asked(l) ? ASKED : 0);
+      if (sight) out.push(sight);
     }
     return out;
-  }
-
-  private screenOf(t: Target): Vector3 {
-    const { camera } = this.ui.ctx;
-    this.at.set(t.l.x, t.y0 + (t.y1 - t.y0) * 0.55, t.l.z);
-    const behind = this.at.clone().applyMatrix4(camera.matrixWorldInverse).z > -0.5;
-    this.at.project(camera);
-    if (behind) this.at.z = 2;
-    return this.at;
-  }
-
-  private readonly surface = (x: number, z: number): number => this.ui.ctx.world.surface(x, z).y;
-
-  /** Can the player see the landmark at all? */
-  private clear(t: Target): boolean {
-    const { x, y, z } = this.ui.ctx.camera.position;
-    return lineFree([x, y, z], [t.l.x, t.y0 + (t.y1 - t.y0) * 0.7, t.l.z], this.surface);
-  }
-
-  /** Height of the part that the picture shows, metres. Ships are longer than high, so the distance of sight in the catalogue counts too. */
-  private metres(t: Target): number {
-    return Math.max((t.y1 - t.y0) * 1.25 + 15, t.l.radius * 0.32);
-  }
-
-  /** Looks for the lowest camera from which most of the picture is free. */
-  private possible(t: Target): boolean {
-    const { x, y, z } = this.ui.ctx.camera.position;
-    const p: Picture = { middle: [t.l.x, t.y0 + (t.y1 - t.y0) * 0.55, t.l.z], metres: this.metres(t), low: t.y0 };
-    const roof = this.surface(x, z);
-    // Below a bridge or a roof the camera cannot go up.
-    const lift = LIFTS.find((up) => (up === 0 || roof < y + 0.5) && shows(p, [x, y + up, z], this.surface));
-    t.lift = lift ?? 0;
-    return lift !== undefined;
   }
 
   private find(t: Target): void {
@@ -143,11 +106,11 @@ export class Postcards {
   /** A camera for the picture: a part of what the player sees, or a long lens for a place that is small, hidden or too large. */
   private lens(t: Target, camera: PerspectiveCamera, screen: { width: number; height: number }): PerspectiveCamera {
     const { width, height } = screen;
-    const s = this.screenOf(t);
+    const s = t.screen(camera);
     const cx = (s.x * 0.5 + 0.5) * width;
     const cy = (0.5 - s.y * 0.5) * height;
     const focus = height / 2 / Math.tan((camera.fov * Math.PI) / 360);
-    const metres = this.metres(t);
+    const metres = t.metres;
     const size = (metres / camera.position.distanceTo(this.at.set(t.l.x, t.y0, t.l.z))) * focus;
     const tiny = size < height * SMALL;
     const cut = cropAround(width, height, cx, cy, clamp(size, height * 0.32, height));
@@ -161,7 +124,7 @@ export class Postcards {
 
   /** Shows the landmark from here, with so many metres from the lower to the upper edge. */
   private longLens(t: Target, camera: PerspectiveCamera, metres: number): PerspectiveCamera {
-    const aim = this.at.set(t.l.x, t.y0 + (t.y1 - t.y0) * 0.55, t.l.z);
+    const aim = this.at.set(...t.middle);
     const distance = camera.position.distanceTo(aim);
     const lens = new PerspectiveCamera((Math.atan(metres / 2 / distance) * 360) / Math.PI, 1.5, Math.max(GULL, distance * 0.03), camera.far);
     // The near limit of the lens leaves out the gull and the boat that it stands on. From a little higher, a wave is not in the way either.

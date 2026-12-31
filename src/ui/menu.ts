@@ -3,6 +3,7 @@ import { preferences } from '../bird/input';
 import { programme } from '../festive/calendar';
 import { CATALOGUE } from '../landmarks/catalogue';
 import { CHALLENGES } from './challenge-rules';
+import { known } from './passport-rule';
 import { h, icon } from './dom';
 import type { IconName } from './icons';
 import type { Panel, PanelName } from './panels';
@@ -76,15 +77,15 @@ export function menuPanel(ui: Ui): Panel {
 
   /** Short, and about now: on the clock of the game. */
   const decor = () => {
-    if (!settings.decor) return 'Off: the city looks the same all year';
-    return programme(ui.ctx.env.now.getTime()).christmas ? 'Christmas lights are up until 5 January' : 'Fireworks on Bonfire Night, Christmas lights from 18 November';
+    if (!settings.decor) return 'Off all year';
+    return programme(ui.ctx.env.now.getTime()).christmas ? 'Festive until 5 January' : 'Bonfire Night, Christmas';
   };
 
   let sure = false;
   const reset = h('button', { type: 'button', class: 'button button-quiet', onclick: () => {
     if (sure) {
       store.resetProgress();
-      ui.hud.toast('A fresh start. All postcards and posters are out there again.');
+      ui.hud.toast('A fresh start. All postcards and posters are back.');
       update();
       // The message above comes when the menu has closed.
       reset.textContent = 'Done. A fresh start';
@@ -101,7 +102,8 @@ export function menuPanel(ui: Ui): Panel {
     reset.classList.remove('danger');
     settings.distance = preferences.distance;
     note.postcards.textContent = `${Object.keys(store.progress.postcards).filter((id) => CATALOGUE.some((l) => l.id === id)).length} of ${CATALOGUE.length}`;
-    note.challenges.textContent = `${[HUNT, ...CHALLENGES].filter((c) => store.progress.challenges[c.id]?.medal).length} of ${CHALLENGES.length + 1} medals`;
+    const all = [HUNT, ...CHALLENGES, ...known(store.progress)];
+    note.challenges.textContent = `${all.filter((c) => store.progress.challenges[c.id]?.medal).length} of ${all.length} medals`;
     stop.hidden = !ui.challenges.active;
     photo.hidden = !ui.started;
     resume.hidden = !ui.started;
@@ -114,7 +116,7 @@ export function menuPanel(ui: Ui): Panel {
       h('h3', null, 'Settings'),
       toggle('Sound', 'muted'), slider('Volume', 'volume', 0, 1, (v) => `${Math.round(v * 100)} percent`),
       toggle('Speech bubbles', 'bubbles'),
-      toggle('Inverted altitude keys', 'invert', () => (settings.invert ? 'Normal setting: up arrow dives, like an aircraft stick' : 'Up arrow climbs, down arrow dives'), 'only-keys'),
+      toggle('Inverted altitude keys', 'invert', () => (settings.invert ? 'Up arrow dives, like an aircraft stick' : 'Up arrow climbs, down arrow dives'), 'only-keys'),
       slider('Camera distance', 'distance', 0.65, 2.4, (v) => (v < 0.9 ? 'near' : v > 1.5 ? 'far' : 'normal')),
       toggle('Always daylight', 'daylight'),
       toggle('Decor and events', 'decor', decor),
