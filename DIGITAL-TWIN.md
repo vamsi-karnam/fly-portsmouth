@@ -30,6 +30,7 @@ The third column uses six words:
 | Sea level | Portsmouth tide gauge and a tide model fitted to it | Live, and calculated |
 | Waves | Formula driven by the wind | Modelled |
 | Number and mix of vehicles on main roads | Department for Transport counts, 2025 | Published |
+| Buses: routes, end points, hours and intervals of six routes | Timetables of December 2026 | Published, and modelled |
 | Traffic by hour of the day | Typical UK city pattern | Modelled |
 | Traffic signal positions | OpenStreetMap | Measured |
 | Traffic signal timings | None | Invented |
@@ -67,9 +68,11 @@ The third column uses six words:
 
 **Gardens and yards** are estimates too. A fixed rule derives the plots, walls, fences, hedges, sheds, drives and the cars on them from the building outlines, the streets and the land use, so each house always has the same garden. The fences of works yards, playgrounds and small courts, and the containers, skips and pallets beside the works, are made in the same way. A house that stands alone in the middle of town or in a park gets no garden. None of them is surveyed, and they do not show real property boundaries. The gull flies through garden walls and fences.
 
+**Mistakes of the survey.** From the air a raised motorway lane, the ramp of a bridge or a parked lorry looks like a roof. About 80 such shapes stood on a street, and they are taken out. A few streets really run through a building, for example below the student halls in Isambard Brunel Road. There the game puts a gateway into the wall. Its size and its look are guesses.
+
 **What is changed on purpose.** Some streets behind the sea walls are lower than the highest tide. They are raised to at least 2.7 metres above map zero, so that the game does not flood them. Businesses have no names, so the game shows no real brands.
 
-**Where to look:** [city/README.md](city/README.md), [terrain.py](tools/citydata/terrain.py), [footprints.py](tools/citydata/footprints.py), [roofs.py](tools/citydata/roofs.py), [classify.py](tools/citydata/classify.py), [trees.py](tools/citydata/trees.py), [outside.py](tools/citydata/outside.py), [far.py](tools/citydata/far.py), [plots.ts](src/world/build/plots.ts)
+**Where to look:** [city/README.md](city/README.md), [terrain.py](tools/citydata/terrain.py), [footprints.py](tools/citydata/footprints.py), [roofs.py](tools/citydata/roofs.py), [classify.py](tools/citydata/classify.py), [trees.py](tools/citydata/trees.py), [outside.py](tools/citydata/outside.py), [far.py](tools/citydata/far.py), [plots.ts](src/world/build/plots.ts), [misread.ts](src/core/misread.ts), [gateways.ts](src/world/build/gateways.ts)
 
 ## Time, sun and moon
 
@@ -208,20 +211,22 @@ Your device cannot draw a whole city of cars, so vehicles exist only around the 
 | Cars and taxis | 80.0 % | about 79 % |
 | Vans and ambulances | 14.8 % | about 15 % |
 | Lorries | 2.9 % | 2.9 % |
-| Buses | 0.7 % | about 1 % |
+| Buses | 0.7 % | by timetable, not by share: up to 4 near you by day, 2 in the evening |
 | Motorcycles | 0.8 % | 0.8 % |
 | Bicycles | 0.8 % | about 1.1 %, with e-bikes |
 | E-scooters | not counted | 0.4 % |
 
-Side streets have more bicycles and scooters and no lorries or buses. This part is a guess. Rain, cold and darkness keep cyclists at home. At night there are no buses and more taxis. Vehicles have real sizes, such as 10.9 metres for a double-decker bus, and typical British paint colours.
+Side streets have more bicycles and scooters and no lorries or buses. This part is a guess. Rain, cold and darkness keep cyclists at home. Between about 23:42 and 04:30 there are no buses, and there are more taxis. Vehicles have real sizes, such as 10.9 metres for a double-decker bus, and typical British paint colours.
 
 **How they drive.** They keep to the left and follow each other with the Intelligent Driver Model, a well-known formula from traffic research (Treiber, Hennecke and Helbing, 2000). They respect speed limits, one-way streets, bus lanes, signals and zebra crossings.
 
 **Parked cars** fill 74 % of the street spaces by day and 94 % at night. Car parks work the other way: 20 % at night and 70 % by day. These shares are estimates.
 
-**What is simplified.** No car has a destination: at each junction it picks a road, and busy roads are more likely. Buses do not follow real routes. There are no live jams, roadworks or closures.
+**Buses.** Routes 1, 2, 3, 7, 8 and 21 drive on their real streets and show their number and destination. Their end points and intervals come from the timetables of December 2026. The exact streets between the main points are worked out on the OpenStreetMap network, so a detail may differ. The evening intervals of routes 3 and 7 are estimates, and so are the colours and the choice of single or double deck. The game runs about twice as many buses as the timetable by day, because you stay for minutes and not for hours. Other routes are missing, no bus shows where a real one is now, and no company is named. At The Hard Interchange buses stand in five of the ten mapped bays by day and in two at night.
 
-**Where to look:** [roads.py](tools/citydata/roads.py), [demand.ts](src/life/sim/demand.ts), [kinds.ts](src/life/sim/kinds.ts), [traffic.ts](src/life/sim/traffic.ts), [network.ts](src/life/sim/network.ts), [parking.ts](src/life/sim/parking.ts), [quality.ts](src/core/quality.ts)
+**What is simplified.** No car has a destination: at each junction it picks a road, and busy roads are more likely. There are no live jams, roadworks or closures.
+
+**Where to look:** [roads.py](tools/citydata/roads.py), [demand.ts](src/life/sim/demand.ts), [kinds.ts](src/life/sim/kinds.ts), [traffic.ts](src/life/sim/traffic.ts), [network.ts](src/life/sim/network.ts), [routes.ts](src/life/sim/routes.ts), [bends.ts](src/life/sim/bends.ts), [blinds.ts](src/life/draw/blinds.ts), [parking.ts](src/life/sim/parking.ts), [quality.ts](src/core/quality.ts)
 
 ## Trains and stations
 
@@ -284,9 +289,11 @@ The signals stand where OpenStreetMap has them, and they use the British order: 
 
 **What they do.** They walk at 1.2 to 1.55 metres per second; older people walk more slowly and runners faster. They wait at bus stops, queue for food, sit outside pubs, push prams, walk dogs, use wheelchairs and fish from the sea walls. Groups appear on the beach only from 13 °C, and it is full from 21 °C.
 
+**Walls.** Nobody walks through a house. The map draws a path as a thin line, and some lines touch a building. The game looks at the walls beside each path and moves the way of the people aside. Where there is no room, people take another way. They also keep off the railway: at the level crossing in Cosham they use the footbridge.
+
 **What they wear.** The share of people in coats depends on how cold it feels, with wind and darkness included. Above about 15.5 °C hardly anybody wears one, in rain at least 70 % do. Near the naval base about one person in six is a sailor by day, and more at night. On Saturday afternoons many people near Fratton Park wear royal blue. The game has no fixture list, so every Saturday is treated as a match day.
 
-**Where to look:** [demand.ts](src/life/sim/demand.ts), [walkways.ts](src/life/sim/walkways.ts), [people.ts](src/life/sim/people.ts), [spots.ts](src/life/sim/spots.ts), [person.ts](src/life/sim/person.ts)
+**Where to look:** [demand.ts](src/life/sim/demand.ts), [walkways.ts](src/life/sim/walkways.ts), [walls.ts](src/life/sim/walls.ts), [people.ts](src/life/sim/people.ts), [spots.ts](src/life/sim/spots.ts), [person.ts](src/life/sim/person.ts)
 
 ## Boats and ferries
 
@@ -376,7 +383,7 @@ The animals are placed by habit and season. No bird counts or survey data are us
 
 **Your gull** is a herring gull at life size: 62 cm long with a wingspan of 1.42 metres. From October to February it has the streaked head of a winter adult. It flies faster than a real gull, so that the city does not take all day to cross.
 
-The trained hawk that comes for a very naughty gull is a joke. So is the name of your gull, Pompey Billy (Pompey is what everybody here calls the city and its football club), and so are the twelve "Have you seen Pompey Billy?" posters. No such posters hang in the real city. Their telephone number, 01632 960 142, is from the range that [Ofcom keeps for drama](https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbers-for-drama), so it belongs to nobody.
+The trained hawk that comes for a very naughty gull is a joke. It circles in front of you before it dives. So is the name of your gull, Pompey Billy (Pompey is what everybody here calls the city and its football club), and so are the twelve "Have you seen Pompey Billy?" posters. No such posters hang in the real city. Their telephone number, 01632 960 142, is from the range that [Ofcom keeps for drama](https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbers-for-drama), so it belongs to nobody.
 
 **Where to look:** [wildlife.ts](src/life/sim/wildlife.ts), [shoals.ts](src/life/sim/shoals.ts), [town.ts](src/audio/town.ts), [src/bird/](src/bird), [poster-rule.ts](src/ui/poster-rule.ts)
 
@@ -471,6 +478,7 @@ In short, these things are invented or missing:
 | Traffic counts | 2025 | Change the year in [download_counts.py](tools/citydata/download_counts.py) and rebuild |
 | Boat timetables | Read on 30 December 2026 | Edit the tables in [timetable.ts](src/life/sim/timetable.ts) by hand. This is the part that ages fastest. |
 | Train timetable | Valid from 13 December 2026 to 15 May 2027 | Build the table again from the next printed one with [tools/rail](tools/rail) |
+| Bus timetables | Read in December 2026 | Edit the table in [routes.ts](src/life/sim/routes.ts) by hand |
 | Average weather | 2016 to 2025 | Edit the table in [climate.ts](src/env/climate.ts) |
 | Landmark facts | 30 and 31 December 2026 | Edit [catalogue.ts](src/landmarks/catalogue.ts) |
 | Dates of the fireworks | Known for 2022 to 2026 | Edit the table in [calendar.ts](src/festive/calendar.ts) when the council announces a new date |
@@ -481,6 +489,6 @@ Local knowledge is very welcome. If a street, a boat or an accent is wrong, plea
 
 ## Sources and licences
 
-The main sources are OpenStreetMap contributors, the Environment Agency, the Department for Transport, Open-Meteo, the Copernicus Climate Change Service and the timetables of the boat and train operators. The full list, with the required credits and licences, is in [DATA-LICENCES.md](DATA-LICENCES.md). The sound credits are in [CREDITS.md](public/audio/CREDITS.md).
+The main sources are OpenStreetMap contributors, the Environment Agency, the Department for Transport, Open-Meteo, the Copernicus Climate Change Service and the timetables of the boat, train and bus operators. The full list, with the required credits and licences, is in [DATA-LICENCES.md](DATA-LICENCES.md). The sound credits are in [CREDITS.md](public/audio/CREDITS.md).
 
 This project is not official. No organisation that it shows or names has made, approved or supported it.

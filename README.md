@@ -76,7 +76,8 @@ you will find out about. Start opens the menu and Select opens the map.
 - Watch the sun go down over the harbour, then see the Spinnaker Tower turn purple and the Guildhall change its colours.
 - Take a picture with the photo mode, with a postcard frame if you like, and send it to a friend.
 - Meet the Gosport ferry at its published time, and follow the hovercraft towards the Isle of Wight.
-- Ride out of Fratton on the roof of a train. It leaves when the printed timetable says so.
+- Cross the city on the roof of a bus, or ride out of Fratton on the roof of a train. The train leaves when the printed
+  timetable says so.
 - Come at Christmas: from 18 November to 5 January the city has its lights, trees and market. On Bonfire Night there are
   fireworks over Southsea Common. The switch "Decor and events" in the menu turns all of it off.
 - Move the clock and fly at sunrise, or come back in a storm.
@@ -96,6 +97,7 @@ you will find out about. Start opens the menu and Select opens the map.
 | Sun, moon, sunrise and sunset | Calculated for Portsmouth |
 | Gosport ferry, hovercraft, and the boats to the Isle of Wight and Hayling Island | The published timetables, read in December 2026 |
 | Trains | The published timetable for 13 December 2026 to 15 May 2027 |
+| Buses on six routes | Published timetables, read in December 2026; the exact streets are worked out from the map |
 | Christmas lights, Bonfire Night | Public reports, pictures and dates of the real ones |
 | How many vehicles of each type | Department for Transport counts for 2025 |
 
@@ -104,10 +106,10 @@ The city has about 75,000 buildings, 26,000 trees and 881 km of streets, in 1.1 
 Some things are estimates. About 45,600 houses, mostly in the long terraces, have no outline in the open map, so their
 outlines come from the laser survey. Windows, doors, colours and the backs of buildings are a best guess from the type and age of a building. Traffic
 light times are invented. The naval ships, cargo ships, tugs and yachts are typical for the harbour, not real movements.
-Please do not use the game for navigation, or to catch a ferry or a train.
+Please do not use the game for navigation, or to catch a ferry, a train or a bus.
 
 **[DIGITAL-TWIN.md](DIGITAL-TWIN.md) explains everything that comes from real life and how it works:** the clock, sun, tides and
-weather, the number of vehicles and people, the boats and trains, the seasons, the animals and the sounds.
+weather, the number of vehicles and people, the boats, trains and buses, the seasons, the animals and the sounds.
 
 ## Run it on your computer
 

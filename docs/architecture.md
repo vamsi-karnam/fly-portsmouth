@@ -18,7 +18,7 @@ environment, life, bird, world, landmarks, decor and events, audio, screens. Sys
 | `src/festive` | Christmas decorations and the Bonfire Night display. A small calendar decides, and the rest loads only in season |
 | `src/bird` | Gull model and animation, flight, camera, keyboard and touch input, swoop, crosshair |
 | `src/rail` | Tracks, trains by the timetable, level crossing. It loads after the city |
-| `src/life` | Traffic, signals, people, food, fish, boats, reactions |
+| `src/life` | Traffic, six bus routes, signals, people who keep clear of the walls, food, fish, boats, reactions |
 | `src/audio` | Sound mix, effects, voices |
 | `src/ui` | Title, HUD, map, clock, menu, sources, postcards, challenges, posters of Pompey Billy, the lost passport, photo mode |
 | `tools/citydata` | Python build of the city files from open data |

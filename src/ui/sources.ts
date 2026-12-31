@@ -37,7 +37,9 @@ export function sourcesPanel(): Panel {
         link('Hayling Ferry', 'https://www.haylingferry.net/'), ', the hovercraft to Ryde (', link('National Express', 'https://timetables.nationalexpress.com/'),
         ') and the ferries to France, Spain and the Channel Islands (', link('Direct Ferries', 'https://www.directferries.com/'), '), read on 30 December 2026. The times in the game can be out of date.'), h('p', { class: 'licence' }, 'Facts only')),
       source('Train timetable', 'https://www.southwesternrailway.com/plan-my-journey/timetables', 'Facts only',
-        'The published times of all trains between Portsmouth, Fareham and Havant from 13 December 2026 to 15 May 2027. Delays and changes are not shown.')),
+        'The published times of all trains between Portsmouth, Fareham and Havant from 13 December 2026 to 15 May 2027. Delays and changes are not shown.'),
+      source('Bus timetables', 'https://bustimes.org', 'Facts only',
+        'The numbers, end points and intervals of six bus routes, read in December 2026. The game does not show where a real bus is now.')),
 
     h('h3', null, 'Live values'),
     h('ul', null,
@@ -66,7 +68,7 @@ export function sourcesPanel(): Panel {
       h('li', null, 'Building types, colours, windows and shop fronts follow rules and are estimates.'),
       h('li', null, 'Of about 26,000 trees, about 3,500 are mapped. The others come from the survey.'),
       h('li', null, 'The times of the traffic lights are invented.'),
-      h('li', null, 'The ferries to Gosport, Hayling Island and the Isle of Wight and the hovercraft follow their published timetables. The large ferries follow one typical week. The trains follow their published timetable; many platforms and the number of cars are estimates. All other ships and boats suit the harbour, but are not real movements.'),
+      h('li', null, 'The ferries to Gosport, Hayling Island and the Isle of Wight and the hovercraft follow their published timetables. The large ferries follow one typical week. The trains follow their published timetable; many platforms and the number of cars are estimates. The buses follow six real routes and their usual intervals. All other ships and boats suit the harbour, but are not real movements.'),
       h('li', null, 'Live values can be late or missing. Please do not use the game for navigation.')),
 
     h('h3', null, 'Not official'),
