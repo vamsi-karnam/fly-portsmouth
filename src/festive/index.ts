@@ -2,7 +2,7 @@
  * Decor and events: the Christmas decorations and the Bonfire Night display. This file is the only part that every player loads.
  * It looks at the calendar and the setting "Decor and events", and fetches the rest only when there is something to see.
  */
-import { again } from '../core/again';
+import { again, LATER } from '../core/again';
 import type { GameContext, GameSystem } from '../core/contracts';
 import { programme, type Programme } from './calendar';
 
@@ -25,6 +25,8 @@ interface Slot {
   part: FestivePart | null;
   state: 'none' | 'loading' | 'ready' | 'failed';
   shown: boolean;
+  /** Not before this time (performance.now), after a connection that was away for longer. */
+  from?: number;
 }
 
 /** Milliseconds of game time between two looks at the calendar. */
@@ -54,7 +56,7 @@ export class Festive implements GameSystem {
     for (const slot of this.slots) {
       const wanted = festive.on && slot.wanted(this.now);
       // The city comes first: nothing loads before the ground and the first buildings are there.
-      if (wanted && slot.state === 'none' && ctx.world.ready && !ctx.paused) void this.fetch(slot, ctx);
+      if (wanted && slot.state === 'none' && ctx.world.ready && !ctx.paused && performance.now() >= (slot.from ?? 0)) void this.fetch(slot, ctx);
       if (slot.part && slot.state === 'ready' && wanted !== slot.shown) slot.part.show((slot.shown = wanted), ctx);
       if (slot.shown) slot.part!.update(dt, ctx, this.now);
     }
@@ -63,8 +65,17 @@ export class Festive implements GameSystem {
   private async fetch(slot: Slot, ctx: GameContext): Promise<void> {
     slot.state = 'loading';
     try {
-      slot.part = await again(() => slot.load());
-      await slot.part.init(ctx);
+      const part = await again(() => slot.load()).catch((error: unknown) => {
+        console.warn('Decor and events did not arrive', error);
+        return null;
+      });
+      if (!part) {
+        slot.from = performance.now() + LATER * 1000;
+        slot.state = 'none';
+        return;
+      }
+      slot.part = part;
+      await part.init(ctx);
       slot.state = 'ready';
     } catch (error) {
       // The game is complete without it.

@@ -12,11 +12,13 @@ import type { Ui } from './ui';
 
 /** Seconds between two looks around. */
 const STEP = 0.25;
-/** The least time before the next card, seconds. */
-const REST = 5;
+/** The least time before the next card, seconds. The place that the player looks for may push another card away sooner. */
+const REST = 5, REST_SOUGHT = 1.5;
 const WIDTH = 540;
 /** The place at the end of the arrow counts from here at least, metres. */
 const ASKED = 110;
+/** The arrow goes away just before the place. For this time the place still counts as the one that the player looks for, seconds. */
+const SOUGHT = 25;
 /** A landmark whose picture is lower than this share of the screen gets a long lens, for example the forts out at sea. */
 const SMALL = 0.2;
 /** The gull is nearer to the camera than this, metres. */
@@ -34,6 +36,8 @@ export class Postcards {
   private rest = 0;
   private stay = 0;
   private flown = false;
+  private sought: { x: number; z: number } | null = null;
+  private soughtFor = 0;
   private readonly at = new Vector3();
   private card: LandmarkInfo | null = null;
 
@@ -56,24 +60,31 @@ export class Postcards {
       this.stay -= dt;
       if (this.stay <= 0) this.hide();
     }
+    const { marker } = this.ui.hud;
+    if (marker) {
+      this.sought = marker;
+      this.soughtFor = SOUGHT;
+    } else if (this.sought && (this.soughtFor -= dt) <= 0) this.sought = null;
     // The first card comes in the air and not on the start place.
     this.flown ||= ctx.player.mode !== 'perched';
     this.rest -= dt;
     this.wait -= dt;
-    if (this.wait > 0 || this.rest > 0 || !this.flown || photo.active || challenges.showing || posters.showing) return;
+    if (this.wait > 0 || this.rest > REST - REST_SOUGHT || !this.flown || photo.active || challenges.showing || posters.showing) return;
     this.wait = STEP;
     const sights = this.sights();
     // Who follows the arrow to a place wants this card, and not the one of the next building.
     const wanted = sights.find((s) => this.asked(this.targets.get(s.id)!.l));
     const arrived = wanted !== undefined && wanted.distance < ARRIVED && ctx.player.position.y < this.targets.get(wanted.id)!.y1 + ARRIVED;
-    const id = wanted && (arrived || inFrame(wanted)) && wanted.clear() ? this.look.step(STEP, [wanted], WANTED_SECONDS, arrived) : this.look.step(STEP, sights);
+    const near = wanted && (arrived || inFrame(wanted)) && wanted.clear() ? wanted : null;
+    if (!near && this.rest > 0) return;
+    const id = near ? this.look.step(STEP, [near], WANTED_SECONDS, arrived) : this.look.step(STEP, sights);
     if (id) this.find(this.targets.get(id)!);
   }
 
-  /** The arrow of the player leads to this place. */
+  /** The arrow of the player leads to this place, or did so a moment ago. */
   private asked(l: LandmarkInfo): boolean {
-    const { marker } = this.ui.hud;
-    return marker !== null && l.x === marker.x && l.z === marker.z;
+    const { sought } = this;
+    return sought !== null && l.x === sought.x && l.z === sought.z;
   }
 
   private sights(): Sight[] {

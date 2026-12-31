@@ -5,7 +5,7 @@
  * of a landmark takes over, and the shader hides that landmark in the far mesh.
  */
 import { BufferGeometry, Float32BufferAttribute, Group, LineSegments, Mesh, Points } from 'three';
-import { again } from '../core/again';
+import { again, LATER } from '../core/again';
 import type { GameContext, GameSystem, WorldQuery } from '../core/contracts';
 import type { Solid } from '../world/query';
 import { SquareGlow, TowerGlow } from './glow';
@@ -129,8 +129,6 @@ function warmUp(): Group {
   return group;
 }
 
-/** Milliseconds between two rounds of tries. */
-const LATER = 30_000;
 /** Gives the next picture its turn. */
 const pause = () => new Promise((done) => setTimeout(done, 12));
 
@@ -165,7 +163,7 @@ export class Landmarks implements GameSystem {
     const { models } = await again(() => source.load()).catch((error: unknown) => {
       // The connection was away for longer. The group stays on the list.
       this.waiting.push(source);
-      this.rest = LATER;
+      this.rest = LATER * 1000;
       throw error;
     });
     const kits: { kit: Kit; id: number; x: number; z: number }[] = [];
