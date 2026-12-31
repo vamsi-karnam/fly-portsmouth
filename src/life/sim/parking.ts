@@ -2,7 +2,7 @@
  * Parked cars: rows along the residential streets and in the car parks. A stable random value decides about each
  * space, so the same car stands at the same place after a flight around the city. No rendering here.
  */
-import { GROUND, type GroundData } from '../../core/city';
+import { GROUND, ROAD, ROAD_FLAG, type GroundData } from '../../core/city';
 import { hash2 } from '../../core/rng';
 import { tightBox } from '../../world/build/markings';
 import { KINDS, PAINTS, type VehicleKind } from './kinds';
@@ -33,11 +33,24 @@ export interface Row {
   readonly chain: Chain | null;
   readonly ring: Float32Array | null;
   readonly holes: Float32Array[];
+  /** Places on the drives of houses: x, z and heading of each. */
+  readonly drives?: readonly number[];
+}
+
+/** A square of the city, with the drives beside its houses once its gardens are there. See src/world/build/plots.ts. */
+export interface Yards {
+  readonly detail: { readonly drives: Float32Array } | null;
 }
 
 export class Parking {
+  yards: readonly Yards[] = [];
+  private readonly yardRows = new WeakMap<Float32Array, Row[]>();
+  private known = 0;
+
   private readonly cells = new Map<number, Row[]>();
   private readonly joints: Uint8Array;
+  /** Squares of 4 m with a railway, a bridge or a ramp. Nobody parks on, below or against them. */
+  private readonly closed = new Set<number>();
   private ids = 1_000_000;
   ready = false;
 
@@ -51,6 +64,20 @@ export class Parking {
     for (let e = 0; e < roads.count; e++) {
       this.joints[roads.a[e]!]!++;
       this.joints[roads.b[e]!]!++;
+    }
+    yield;
+    const at = roads.lines;
+    let done = 0;
+    for (let e = 0; e < roads.count; e++) {
+      if (roads.flags[e]! & ROAD_FLAG.tunnel || !(roads.cls[e] === ROAD.rail || roads.flags[e]! & (ROAD_FLAG.bridge | ROAD_FLAG.ramp))) continue;
+      if ((++done & 31) === 0) yield;
+      const room = roads.width[e]! / 2 + 3;
+      for (let k = at.start[e]!; k < at.start[e + 1]! - 1; k++) {
+        const dx = at.xs[k + 1]! - at.xs[k]!, dz = at.zs[k + 1]! - at.zs[k]!, l = Math.hypot(dx, dz) || 1;
+        for (let s = -2; s < l + 5; s += 3) {
+          for (let o = -room; o <= room; o += 2) this.closed.add(squareOf(at.xs[k]! + (dx * Math.min(s, l + 2) - dz * o) / l, at.zs[k]! + (dz * Math.min(s, l + 2) + dx * o) / l));
+        }
+      }
     }
     yield;
     let n = 0;
@@ -101,7 +128,36 @@ export class Parking {
         for (const row of this.cells.get((cx + 512) * 1024 + cz + 512) ?? []) if (Math.hypot(row.x - x, row.z - z) < radius + row.radius) out.push(row);
       }
     }
+    for (const { detail } of this.yards) {
+      if (!detail) continue;
+      let rows = this.yardRows.get(detail.drives);
+      if (!rows) this.yardRows.set(detail.drives, (rows = this.split(detail.drives)));
+      for (const row of rows) if (Math.hypot(row.x - x, row.z - z) < radius + row.radius) out.push(row);
+    }
     return out;
+  }
+
+  /** True once after the drives near the player have changed. */
+  news(): boolean {
+    let n = 0;
+    for (const y of this.yards) if (y.detail) n += y.detail.drives.length + 1;
+    const changed = n !== this.known;
+    this.known = n;
+    return changed;
+  }
+
+  /** The drives of a square as rows of one small area each. */
+  private split(drives: Float32Array): Row[] {
+    const cells = new Map<number, number[]>();
+    for (let i = 0; i < drives.length; i += 3) {
+      const key = cellOf(drives[i]!, drives[i + 1]!);
+      const list = cells.get(key);
+      if (list) list.push(drives[i]!, drives[i + 1]!, drives[i + 2]!);
+      else cells.set(key, [drives[i]!, drives[i + 1]!, drives[i + 2]!]);
+    }
+    return Array.from(cells, ([key, list]) => ({
+      id: -key, x: ((key >> 10) - 511.5) * CELL, z: ((key & 1023) - 511.5) * CELL, radius: CELL * 0.7, cars: null, chain: null, ring: null, holes: [], drives: list,
+    }));
   }
 
   /** Cars of a row. "full" is the share of the spaces that are taken now. */
@@ -109,6 +165,7 @@ export class Parking {
     if (row.cars) return row.cars;
     const cars: Parked[] = (row.cars = []);
     if (row.chain) this.street(row.chain, streets, cars);
+    else if (row.drives) this.drive(row.drives, cars);
     else this.park(row, parks, cars);
     return cars;
   }
@@ -163,6 +220,16 @@ export class Parking {
     }
   }
 
+  /** At most drives stands one car, day and night. */
+  private drive(at: readonly number[], out: Parked[]): void {
+    for (let i = 0; i < at.length; i += 3) {
+      const [x, z, yaw] = [at[i]!, at[i + 1]!, at[i + 2]!];
+      const seed = Math.round(x * 8) * 31 + Math.round(z * 8), r = hash2(seed, 1);
+      if (r > 0.68) continue;
+      this.car(out, r < 0.32 ? 'hatch' : r < 0.5 ? 'suv' : r < 0.58 ? 'saloon' : r < 0.65 ? 'estate' : 'van', x, z, yaw + (hash2(seed, 2) < 0.6 ? Math.PI : 0) + (hash2(seed, 3) - 0.5) * 0.05, seed);
+    }
+  }
+
   private park(row: Row, full: number, out: Parked[]): void {
     // The same bays that the world paints: see parkingBays() in src/world/build/markings.ts.
     const ring = row.ring!;
@@ -194,6 +261,7 @@ export class Parking {
   private car(out: Parked[], kind: VehicleKind, x: number, z: number, yaw: number, seed: number): void {
     const half = KINDS[kind].wheelbase / 2;
     const dx = Math.sin(yaw) * half, dz = -Math.cos(yaw) * half;
+    if ([-1.4, 0, 1.4].some((o) => this.closed.has(squareOf(x + dx * o, z + dz * o)))) return;
     const front = this.ground.height(x + dx, z + dz), back = this.ground.height(x - dx, z - dz);
     if (Math.abs(front - back) > 0.6) return;
     let pick = hash2(seed, 77) * 100;
@@ -206,6 +274,8 @@ export class Parking {
     out.push({ id: this.ids++, kind, paint, seed: hash2(seed, 3), x, y: (front + back) / 2, z, yaw, pitch: Math.atan2(front - back, half * 2) });
   }
 }
+
+const squareOf = (x: number, z: number): number => (Math.floor(x / 4) + 8192) * 16384 + Math.floor(z / 4) + 8192;
 
 function ringArea(r: ArrayLike<number>): number {
   let sum = 0;

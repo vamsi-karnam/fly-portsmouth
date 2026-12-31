@@ -5,9 +5,14 @@ export interface SolidMesh {
   normal: Int8Array;
   colour: Uint8Array;
   index: Uint32Array;
+  /** From here on the list holds the smallest things. They are drawn only from close by. */
+  fine: number;
   yMin: number;
   yMax: number;
 }
+
+/** Surfaces that the material draws by itself, as small values in the place of the glow. No lamp is that weak. */
+export const PATTERN = { none: 0, brick: 1, boards: 2, leaves: 3, felt: 4 } as const;
 
 export class SolidBuffer {
   count = 0;
@@ -46,6 +51,22 @@ export class SolidBuffer {
     return this;
   }
 
+  /** Bricks, boards or leaves on the next shapes. */
+  pattern(kind: number): this {
+    this.c[3] = kind;
+    return this;
+  }
+
+  get triangles(): number {
+    return this.used / 3;
+  }
+
+  /** The shapes from here on are small things for the closest range. */
+  startFine(): void {
+    this.fine = this.used;
+  }
+  private fine = -1;
+
   vertex(x: number, y: number, z: number, nx: number, ny: number, nz: number): number {
     const k = this.count++;
     if (k * 3 >= this.position.length) this.grow();
@@ -55,11 +76,11 @@ export class SolidBuffer {
     this.position[k * 3] = px;
     this.position[k * 3 + 1] = py;
     this.position[k * 3 + 2] = pz;
-    const l = 127 / (Math.hypot(nx, ny, nz) || 1);
+    const l = 127 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
     this.normal[k * 4] = (nx * this.cos - nz * this.sin) * l;
     this.normal[k * 4 + 1] = ny * l;
     this.normal[k * 4 + 2] = (nx * this.sin + nz * this.cos) * l;
-    this.colour.set(this.c, k * 4);
+    for (let i = 0; i < 4; i++) this.colour[k * 4 + i] = this.c[i]!;
     if (py < this.yMin) this.yMin = py;
     if (py > this.yMax) this.yMax = py;
     return k;
@@ -163,7 +184,7 @@ export class SolidBuffer {
     const n = this.count;
     return {
       position: this.position.slice(0, n * 3), normal: this.normal.slice(0, n * 4), colour: this.colour.slice(0, n * 4),
-      index: this.index.slice(0, this.used), yMin: n ? this.yMin : 0, yMax: n ? this.yMax : 0,
+      index: this.index.slice(0, this.used), fine: this.fine < 0 ? this.used : this.fine, yMin: n ? this.yMin : 0, yMax: n ? this.yMax : 0,
     };
   }
 }
