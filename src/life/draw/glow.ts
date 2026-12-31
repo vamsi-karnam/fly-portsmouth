@@ -1,7 +1,7 @@
 /** Glow of vehicle lamps in the dark: one draw call of points. */
 import { AdditiveBlending, BufferAttribute, BufferGeometry, DynamicDrawUsage, Points, ShaderMaterial } from 'three';
 import { fogForShaders } from '../../world/atmosphere';
-import { pointLeast, pointScale } from '../../world/render/glow';
+import { pointFine, pointLeast, pointScale } from '../../world/render/glow';
 
 export class LampGlow {
   readonly points: Points<BufferGeometry, ShaderMaterial>;
@@ -17,9 +17,9 @@ export class LampGlow {
     g.setAttribute('aLight', this.light);
     const m = new ShaderMaterial({
       transparent: true, depthWrite: false, blending: AdditiveBlending, toneMapped: false,
-      uniforms: { uScale: pointScale, uLeast: pointLeast, wFogShape: fogForShaders.wFogShape },
+      uniforms: { uScale: pointScale, uLeast: pointLeast, uFine: pointFine, wFogShape: fogForShaders.wFogShape },
       vertexShader: /* glsl */ `
-        uniform float uScale; uniform float uLeast; uniform vec4 wFogShape;
+        uniform float uScale; uniform float uLeast; uniform float uFine; uniform vec4 wFogShape;
         attribute vec4 position4; attribute vec4 aLight;
         varying vec4 vLight; varying float vSmall;
         void main() {
@@ -30,7 +30,7 @@ export class LampGlow {
           gl_Position = projectionMatrix * view;
           float size = aLight.w * uScale / far;
           gl_PointSize = clamp( size, uLeast, 128.0 );
-          vSmall = smoothstep( 6.0, 2.5, gl_PointSize );
+          vSmall = smoothstep( 6.0, 2.5, gl_PointSize / uFine );
           vec2 eye = normalize( cameraPosition.xz - position4.xz );
           float front = position4.w > 8.0 ? 1.0 : smoothstep( - 0.1, 0.75, dot( eye, vec2( sin( position4.w ), - cos( position4.w ) ) ) );
           vLight = vec4( aLight.rgb, front * min( 1.0, pow( size / uLeast, 0.5 ) ) * exp( - far * wFogShape.x * 0.8 ) * smoothstep( 1.0, 7.0, far ) );

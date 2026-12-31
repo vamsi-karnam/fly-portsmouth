@@ -7,10 +7,13 @@ import { LAMP_STRIDE, type LampList } from '../build/prepare';
 export const pointScale = { value: 600 };
 /** Smallest point on the screen, in pixels of the canvas. */
 export const pointLeast = { value: 1.8 };
+/** Pixels of the canvas for one pixel of the finished picture: more than 1 when a picture is drawn large and then made smaller. */
+export const pointFine = { value: 1 };
 
 const PARS = /* glsl */ `
 uniform float uScale;
 uniform float uLeast;
+uniform float uFine;
 uniform float uLamps;
 uniform float uTime;
 uniform vec4 wFogShape;
@@ -26,12 +29,12 @@ float place( vec3 at, float metres, float bias ) {
   gl_Position = projectionMatrix * view;
   float size = metres * uScale / far;
   gl_PointSize = clamp( size, uLeast, 160.0 );
-  vSmall = smoothstep( 6.0, 2.5, gl_PointSize );
+  vSmall = smoothstep( 6.0, 2.5, gl_PointSize / uFine );
   return min( 1.0, pow( size / uLeast, 0.55 ) ) * exp( - far * wFogShape.x * 0.8 );
 }
 `;
 
-const uniforms = { uScale: pointScale, uLeast: pointLeast, uLamps: shared.uLamps, uTime: shared.uTime, wFogShape: fogForShaders.wFogShape };
+const uniforms = { uScale: pointScale, uLeast: pointLeast, uFine: pointFine, uLamps: shared.uLamps, uTime: shared.uTime, wFogShape: fogForShaders.wFogShape };
 
 export const glowMaterial = new ShaderMaterial({
   uniforms, transparent: true, depthWrite: false, blending: AdditiveBlending, toneMapped: false,

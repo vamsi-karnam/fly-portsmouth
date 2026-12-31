@@ -333,17 +333,18 @@ export const nearMaterial = patch(new MeshLambertMaterial({ vertexColors: true }
 export const farMaterial = patch(new MeshLambertMaterial({ vertexColors: true }), true);
 export const ropeMaterial = new LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.7, depthWrite: false });
 
-/** Size of one metre on the screen at one metre distance, and how fast mist hides a lamp. */
-export const lampView = { uScale: { value: 600 }, uHaze: { value: 0 } };
+/** Size of one metre on the screen at one metre distance, how fast mist hides a lamp, and canvas pixels for one pixel of the finished picture. */
+export const lampView = { uScale: { value: 600 }, uHaze: { value: 0 }, uFine: { value: 1 } };
 
 /** Lamps: soft round lights with a size in metres and never smaller than two pixels. */
 const lamps = (far: boolean) => new ShaderMaterial({
-  uniforms: { uLamps: shared.uLamps, uScale: lampView.uScale, uHaze: lampView.uHaze, uFar: shared.uFar },
+  uniforms: { uLamps: shared.uLamps, uScale: lampView.uScale, uHaze: lampView.uHaze, uFine: lampView.uFine, uFar: shared.uFar },
   defines: far ? { FAR_MESH: '' } : {},
   vertexShader: /* glsl */ `
     attribute vec4 lamp;
     uniform float uScale;
     uniform float uHaze;
+    uniform float uFine;
     #ifdef FAR_MESH
     attribute float owner;
     uniform vec2 uFar[${MAX_FAR}];
@@ -359,8 +360,8 @@ const lamps = (far: boolean) => new ShaderMaterial({
       gl_Position = projectionMatrix * mv;
       float distance = max(1.0, -mv.z);
       float size = lamp.w * uScale / distance;
-      gl_PointSize = clamp(size, 2.0, 220.0);
-      vLamp = lamp.rgb * min(1.0, 0.35 + size * 0.25) * exp(-distance * uHaze);
+      gl_PointSize = clamp(size, 2.0 * uFine, 220.0);
+      vLamp = lamp.rgb * min(1.0, 0.35 + size / uFine * 0.25) * exp(-distance * uHaze);
       #ifdef FAR_MESH
       // The detailed model brings its own lamps.
       if (state.x < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);

@@ -1,12 +1,11 @@
 /** Finds the landmarks that the player looks at, takes the picture and shows the new postcard. */
 import { PerspectiveCamera, Vector3 } from 'three';
 import { CATALOGUE, type LandmarkInfo } from '../landmarks/catalogue';
-import { lampView } from '../landmarks/material';
-import { pointScale } from '../world/render/glow';
 import { button, clamp, h, iconButton } from './dom';
 import { visitDate } from './numbers';
 import { postcard } from './postcard';
 import { cropAround, fits, lineFree, Look, shows, staySeconds, type Picture, type Sight } from './postcard-rule';
+import { photograph } from './snapshot';
 import { sightRadius, wish } from './travel';
 import type { Ui } from './ui';
 
@@ -133,61 +132,43 @@ export class Postcards {
     store.progress.postcards[t.l.id] = date;
     store.save();
     this.rest = REST;
-    // This runs directly after the picture of this frame is drawn. A frame later the drawing buffer is empty.
-    queueMicrotask(() => {
-      const picture = this.snap(t);
+    const { camera, renderer, scene } = ctx;
+    void photograph(renderer, scene, this.lens(t, camera, renderer.domElement), WIDTH, (WIDTH * 2) / 3, 0.78).then((picture) => {
       if (picture) store.keepPicture(t.l.id, picture);
       this.show(t.l, date, picture);
       ctx.events.emit('postcard:found', { id: t.l.id });
     });
   }
 
-  private snap(t: Target): string | null {
-    const { camera, renderer, scene } = this.ui.ctx;
-    const source = renderer.domElement;
+  /** A camera for the picture: a part of what the player sees, or a long lens for a place that is small, hidden or too large. */
+  private lens(t: Target, camera: PerspectiveCamera, screen: { width: number; height: number }): PerspectiveCamera {
+    const { width, height } = screen;
     const s = this.screenOf(t);
-    const cx = (s.x * 0.5 + 0.5) * source.width;
-    const cy = (0.5 - s.y * 0.5) * source.height;
-    const focus = source.height / 2 / Math.tan((camera.fov * Math.PI) / 360);
+    const cx = (s.x * 0.5 + 0.5) * width;
+    const cy = (0.5 - s.y * 0.5) * height;
+    const focus = height / 2 / Math.tan((camera.fov * Math.PI) / 360);
     const metres = this.metres(t);
     const size = (metres / camera.position.distanceTo(this.at.set(t.l.x, t.y0, t.l.z))) * focus;
-    const tiny = size < source.height * SMALL;
-    const cut = cropAround(source.width, source.height, cx, cy, clamp(size, source.height * 0.32, source.height));
+    const tiny = size < height * SMALL;
+    const cut = cropAround(width, height, cx, cy, clamp(size, height * 0.32, height));
     // A place at the edge, or one that is too large for an upright phone, gets a picture of its own too.
-    const lens = tiny || t.lift > 0 || !fits(cut, cx, cy, size);
-    const c = lens ? cropAround(source.width, source.height, source.width / 2, source.height / 2, source.height) : cut;
-    const out = h('canvas', { width: WIDTH, height: (WIDTH * 2) / 3 });
-    try {
-      // On an upright phone the picture is only a part of the height of the screen.
-      if (lens) this.longLens(t, (metres * (tiny ? 0.65 : 1) * source.height) / c.h);
-      const g = out.getContext('2d')!;
-      g.imageSmoothingQuality = 'high';
-      g.drawImage(source, c.x, c.y, c.w, c.h, 0, 0, out.width, out.height);
-      return out.toDataURL('image/jpeg', 0.78);
-    } catch {
-      return null;
-    } finally {
-      // The browser has not shown this frame yet, so the player never sees the other picture.
-      if (lens) renderer.render(scene, camera);
-    }
+    if (tiny || t.lift > 0 || !fits(cut, cx, cy, size)) return this.longLens(t, camera, metres * (tiny ? 0.65 : 1));
+    const part = camera.clone();
+    part.setViewOffset(width, height, cut.x, cut.y, cut.w, cut.h);
+    part.updateMatrixWorld();
+    return part;
   }
 
-  /** Draws the landmark from here with a lens that shows so many metres from the lower to the upper edge. */
-  private longLens(t: Target, metres: number): void {
-    const { camera, renderer, scene } = this.ui.ctx;
+  /** Shows the landmark from here, with so many metres from the lower to the upper edge. */
+  private longLens(t: Target, camera: PerspectiveCamera, metres: number): PerspectiveCamera {
     const aim = this.at.set(t.l.x, t.y0 + (t.y1 - t.y0) * 0.55, t.l.z);
     const distance = camera.position.distanceTo(aim);
-    const lens = new PerspectiveCamera((Math.atan(metres / 2 / distance) * 360) / Math.PI, camera.aspect, Math.max(GULL, distance * 0.03), camera.far);
+    const lens = new PerspectiveCamera((Math.atan(metres / 2 / distance) * 360) / Math.PI, 1.5, Math.max(GULL, distance * 0.03), camera.far);
     // The near limit of the lens leaves out the gull and the boat that it stands on. From a little higher, a wave is not in the way either.
     lens.position.copy(camera.position).y += Math.max(t.lift, Math.min(4, distance * 0.004));
     lens.lookAt(aim);
     lens.updateMatrixWorld();
-    const before = pointScale.value;
-    const lamps = lampView.uScale.value;
-    pointScale.value = lampView.uScale.value = lens.projectionMatrix.elements[5]! * renderer.domElement.height * 0.5;
-    renderer.render(scene, lens);
-    pointScale.value = before;
-    lampView.uScale.value = lamps;
+    return lens;
   }
 
   private show(l: LandmarkInfo, date: string, picture: string | null): void {
