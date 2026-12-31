@@ -366,7 +366,7 @@ function thinSmoke(list: Fire[]): void {
   let last = -Infinity;
   for (const f of list) {
     if (!f.smoke) continue;
-    if (f.t - last < (f.t > 1080 ? SMOKE_GAP * 0.6 : SMOKE_GAP)) f.smoke = 0;
+    if (f.t - last < (f.t > 1080 ? SMOKE_GAP * 0.8 : SMOKE_GAP)) f.smoke = 0;
     else last = f.t;
   }
 }

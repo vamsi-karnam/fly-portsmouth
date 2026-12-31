@@ -85,7 +85,7 @@ void main() {
   } else {
     float glow = ( exp( - r * 4.1 ) - 0.0166 ) * low;
     // Grain against steps in the dark sky.
-    glow = max( 0.0, glow + ( texture2D( uNoise, gl_FragCoord.xy / 256.0 ).b - 0.5 ) * 0.02 * step( 0.003, glow ) );
+    glow = max( 0.0, glow + ( fract( 52.9829 * fract( dot( gl_FragCoord.xy, vec2( 0.0671, 0.00584 ) ) ) ) - 0.5 ) * 0.02 * step( 0.003, glow ) );
     gl_FragColor = vec4( vHue.rgb * glow, 0.0 );
   }
 }

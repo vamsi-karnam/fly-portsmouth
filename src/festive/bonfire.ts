@@ -178,9 +178,9 @@ export class Bonfire implements FestivePart {
     sea.uniforms.uTide.value = env.tide;
     sea.uniforms.uWind.value.set(this.wind.x, this.wind.z);
     sea.uniforms.uHaze.value = haze * 1.6;
-    sea.uniforms.uLand.value = 0.1 * (1 - 0.8 * near);
+    sea.uniforms.uLand.value = 0.1 * Math.max(0, 1 - 1.25 * near);
     sea.update(this.lamps, level, quiet ? 0 : this.power);
-    this.lawn.mesh.visible = sea.mesh.visible && q !== 'low';
+    this.lawn.mesh.visible = sea.mesh.visible && q !== 'low' && sea.uniforms.uLand.value > 0;
     if (level > 0 && near && this.skyLight && !quiet) this.lightCity(near);
 
     this.fair.visible = away < FAIR_REACH;

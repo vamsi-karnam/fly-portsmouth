@@ -2,7 +2,7 @@
  * People who came to watch: simple figures on the common, all in one draw call. The council plans for about 12,000; this
  * is a small part of them. They look up to the sea, sway a little, and some lift their arms after a large burst.
  */
-import { CylinderGeometry, IcosahedronGeometry, InstancedBufferAttribute, InstancedBufferGeometry, BufferAttribute, BoxGeometry, Color, Mesh, MeshLambertMaterial, type BufferGeometry } from 'three';
+import { CylinderGeometry, InstancedBufferAttribute, InstancedBufferGeometry, BufferAttribute, BoxGeometry, Color, Mesh, MeshLambertMaterial, SphereGeometry, type BufferGeometry } from 'three';
 import { Rng } from '../../core/rng';
 import type { WorldQuery } from '../../core/contracts';
 import { BARRIER, pathAt, STAGE, STALLS } from './ground';
@@ -62,22 +62,23 @@ function figure(): InstancedBufferGeometry {
   const parts: { g: BufferGeometry; what: number; arm: number }[] = [];
   const add = (g: BufferGeometry, what: number, x: number, y: number, z: number, arm = 0, flat = 1): void => {
     g.scale(1, 1, flat).translate(x, y, z);
-    parts.push({ g: g.index ? g.toNonIndexed() : g, what, arm });
+    parts.push({ g, what, arm });
   };
   for (const s of [-1, 1]) {
     add(new CylinderGeometry(0.085, 0.06, 0.82, 5, 1, true), LEGS, s * 0.095, 0.44, 0);
     add(new BoxGeometry(0.1, 0.07, 0.25), LEGS, s * 0.1, 0.035, -0.05);
     add(new CylinderGeometry(0.05, 0.048, 0.6, 5, 1, true), COAT, s * 0.212, 1.12, 0, s);
-    add(new IcosahedronGeometry(0.066, 0), COAT, s * 0.205, 1.42, 0, s);
-    add(new IcosahedronGeometry(0.052, 0), SKIN, s * 0.225, 0.8, 0, s);
+    add(new SphereGeometry(0.066, 5, 3), COAT, s * 0.205, 1.42, 0, s);
+    add(new SphereGeometry(0.052, 4, 3), SKIN, s * 0.225, 0.8, 0, s);
   }
-  add(new CylinderGeometry(0.17, 0.2, 0.66, 8, 1, true), COAT, 0, 1.09, 0, 0, 0.66);
-  add(new CylinderGeometry(0.07, 0.17, 0.1, 8, 1), COAT, 0, 1.47, 0, 0, 0.66);
+  add(new CylinderGeometry(0.17, 0.2, 0.66, 7, 1, true), COAT, 0, 1.09, 0, 0, 0.66);
+  add(new CylinderGeometry(0.07, 0.17, 0.1, 7, 1, true), COAT, 0, 1.47, 0, 0, 0.66);
   // The head looks up a little.
-  add(new IcosahedronGeometry(0.115, 1), SKIN, 0, 1.62, -0.015);
-  add(new IcosahedronGeometry(0.128, 1).scale(1, 0.8, 1), HAIR, 0, 1.672, 0.028);
+  add(new SphereGeometry(0.115, 7, 5), SKIN, 0, 1.62, -0.015);
+  add(new SphereGeometry(0.128, 7, 5).scale(1, 0.8, 1), HAIR, 0, 1.672, 0.028);
   add(new BoxGeometry(0.08, 0.15, 0.012), ITEM, 0.225, 0.72, -0.02, 1);
   const n = parts.reduce((sum, p) => sum + p.g.getAttribute('position').count, 0);
+  const index: number[] = [];
   const position = new Float32Array(n * 3), normal = new Float32Array(n * 3), part = new Float32Array(n * 2);
   let v = 0;
   for (const { g, what, arm } of parts) {
@@ -85,10 +86,12 @@ function figure(): InstancedBufferGeometry {
     position.set(g.getAttribute('position').array, v * 3);
     normal.set(g.getAttribute('normal').array, v * 3);
     for (let i = 0; i < count; i++) part.set([what, arm], (v + i) * 2);
+    for (const i of g.index!.array) index.push(v + i);
     v += count;
     g.dispose();
   }
   const out = new InstancedBufferGeometry();
+  out.setIndex(index);
   out.setAttribute('position', new BufferAttribute(position, 3));
   out.setAttribute('normal', new BufferAttribute(normal, 3));
   out.setAttribute('aPart', new BufferAttribute(part, 2));
