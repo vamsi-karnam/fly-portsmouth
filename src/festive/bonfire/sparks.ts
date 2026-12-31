@@ -193,9 +193,12 @@ void main() {
   vec2 way = run.xy * - seen.z + seen.xy * run.z;
   float speed = length( way );
   way = speed > 1e-3 * far ? way / speed : vec2( 0.0, 1.0 );
-  float px = iBurn.w * sizing * mix( 1.0, 0.6, back ) * uScale / far;
+  // Thin where it leaves the tube, so a fan stands on its rack like a brush.
+  float px = iBurn.w * sizing * mix( 1.0, 0.6, back ) * mix( 1.0, 0.3 + 0.7 * smoothstep( 0.0, 0.4, te ), even ) * uScale / far;
   float wide = clamp( px, uLeast, uLeast * 12.0 );
   bright *= pow( min( 1.0, px / uLeast ), 0.5 ) * exp( - far * uHaze ) * uPower * smoothstep( 1.5, 9.0, far );
+  // A star before the beak is wide. It must not turn the picture white.
+  bright *= pow( min( 1.0, uLeast * 3.0 / px ), 0.85 );
   if ( bright < 0.004 ) return;
   float cap = step( aStar.z, - 0.5 );
   float edge = aStar.y;

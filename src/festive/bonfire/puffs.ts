@@ -55,6 +55,8 @@ void main() {
   float inside = iKind.x < 0.5 ? smoothstep( 0.1, 1.5, far / iAt.w ) : smoothstep( 2.0, 24.0, far );
   vHue = vec4( iHue.rgb * clear, iHue.a * clear * ( iKind.x < 0.5 ? inside : 1.0 ) );
   if ( iKind.x > 0.5 ) vHue.rgb *= iKind.x > 1.5 ? 1.0 : inside;
+  // What nobody can see costs no pixels.
+  if ( max( max( vHue.r, vHue.g ), max( vHue.b, vHue.a ) ) < 0.004 || iKind.x < 0.5 && vHue.a < 0.004 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
 }
 `;
 
@@ -74,14 +76,14 @@ void main() {
     vec2 p = mat2( c, s, - s, c ) * vAt;
     float n = texture2D( uNoise, p * 0.11 + vKind.y ).r;
     float m = texture2D( uNoise, p * 0.31 - vKind.y * 3.0 + vKind.z * 0.0016 ).g;
-    float cloud = smoothstep( 0.06, 0.75, edge + ( n - 0.5 ) * 0.95 + ( m - 0.5 ) * 0.4 ) * smoothstep( 0.0, 0.3, edge );
+    float cloud = smoothstep( 0.1, 0.8, edge + ( n - 0.5 ) * 1.3 + ( m - 0.5 ) * 0.55 ) * smoothstep( 0.0, 0.4, edge );
     float a = cloud * vHue.a * low;
     gl_FragColor = vec4( vHue.rgb * ( 0.5 + 1.0 * m ) * a, a );
   } else if ( vKind.x < 1.5 ) {
     float glow = mix( edge * edge * ( 0.4 + 0.6 * edge ), 0.35 * edge * edge * edge + 0.95 * exp( - r * r * 22.0 ), vKind.z );
     gl_FragColor = vec4( vHue.rgb * glow, 0.0 );
   } else {
-    float glow = ( exp( - r * 5.5 ) - 0.0041 ) * low;
+    float glow = ( exp( - r * 4.1 ) - 0.0166 ) * low;
     // Grain against steps in the dark sky.
     glow = max( 0.0, glow + ( texture2D( uNoise, gl_FragCoord.xy / 256.0 ).b - 0.5 ) * 0.02 * step( 0.003, glow ) );
     gl_FragColor = vec4( vHue.rgb * glow, 0.0 );
@@ -122,9 +124,9 @@ export class Puffs {
     this.count = 0;
     const { wind, mist, power, dark } = look;
     // Lit air first, then smoke, then the shine of the single bursts.
-    if (look.air > 0) for (const l of lamps) if (l.power > 0.004) {
-      const k = l.power * look.air * (0.62 + 0.5 * mist);
-      this.put(l.x, l.y, l.z, 300 + 160 * mist, l.r * k, l.g * k, l.b * k, 0, AIR, 0, 0);
+    if (look.air > 0) for (const l of lamps) if (l.power > 0.012) {
+      const k = l.power * look.air * (0.62 + 1.7 * mist);
+      this.put(l.x, l.y, l.z, 225 + 165 * mist, l.r * k, l.g * k, l.b * k, 0, AIR, 0, 0);
     }
     if (look.smoke > 0) {
       let k = 0;
@@ -132,7 +134,8 @@ export class Puffs {
         const f = list[i]!;
         if (!f.smoke || (look.smoke < 1 && k++ % Math.round(1 / look.smoke))) continue;
         const age = t - f.t, u = age / SMOKE_LIFE;
-        const thick = Math.min(1, age / 0.9) * (1 - u) ** 1.4 * 0.42;
+        const thick = Math.min(1, age / 3.5) * (1 - u) ** 1.4 * 0.46 - 0.02;
+        if (thick <= 0) continue;
         const x = f.x + wind.x * age, z = f.z + wind.z * age, y = f.y + Math.min(14, age * 0.8) + (f.form === FORM.cone || f.form === FORM.fan ? Math.min(16, age * 5) : 0);
         let { r, g, b } = dark;
         if (look.lit) for (const l of lamps) if (l.power > 0.01) {
@@ -153,8 +156,8 @@ export class Puffs {
       if (ground) continue;
       const late = age / f.life > f.turn ? f.b : f.a;
       const open = (f.speed / f.drag) * (1 - Math.exp(-f.drag * age));
-      const shine = Math.min(1, age / 0.25) * Math.max(0, 1 - age / (f.life * 1.05)) * Math.min(1, f.light * 1.4) * power * (0.13 + 0.3 * mist);
-      if (shine > 0.004) this.put(f.x + wind.x * age * 0.5, f.y - 1.6 * age * age, f.z + wind.z * age * 0.5, (12 + open * 1.25) * (1 + 0.6 * mist), late[0] * shine, late[1] * shine, late[2] * shine, 0, SHINE, 0, 0);
+      const shine = Math.min(1, age / 0.25) * Math.max(0, 1 - age / (f.life * 1.05)) * Math.min(1, f.light * 1.4) * power * (0.13 + 0.7 * mist);
+      if (shine > 0.004) this.put(f.x + wind.x * age * 0.5, f.y - 1.6 * age * age, f.z + wind.z * age * 0.5, (12 + open * 1.25) * (1 + 0.8 * mist), late[0] * shine, late[1] * shine, late[2] * shine, 0, SHINE, 0, 0);
     }
     this.mesh.geometry.instanceCount = this.count;
     this.mesh.visible = this.count > 0;

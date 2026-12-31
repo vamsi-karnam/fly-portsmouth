@@ -65,8 +65,8 @@ export const ALONG = { x: 0.6393, z: 0.769 } as const;
 export const INLAND = { x: 0.769, z: -0.6393 } as const;
 /** The racks and the pots stand here, metres along the promenade from the middle. */
 export const PADS = [-29, -14.5, 0, 14.5, 29] as const;
-/** The site narrows to the north-west, so the row of racks follows the sea wall. */
-export const padInland = (a: number): number => (a < -20 ? 3.5 : a > 20 ? 1.5 : 0);
+/** The sea wall is not quite straight, so the row of racks bends a little. Metres inland. */
+export const padInland = (a: number): number => (a < -20 ? -2.6 : a > 20 ? -1.6 : -4.6);
 
 export const place = (along: number, inland = 0): { x: number; z: number } => ({
   x: SITE.x + ALONG.x * along + INLAND.x * inland, z: SITE.z + ALONG.z * along + INLAND.z * inland,
@@ -110,6 +110,15 @@ const SHELLS: Record<Kind, Partial<Fire>> = {
 
 /** Writes the list. "calm" is for players who want little movement: fewer and slower effects, and nothing that blinks. */
 export function writeProgramme(calm = false): Fire[] {
+  const work = writing(calm);
+  for (;;) {
+    const { done, value } = work.next();
+    if (done) return value;
+  }
+}
+
+/** The same work scene by scene, so that a picture can be drawn between two of them. */
+export function* writing(calm: boolean): Generator<void, Fire[], void> {
   const list: Fire[] = [];
   const rng = new Rng(20261104);
   const add = (fire: Partial<Fire> & Pick<Fire, 't' | 'x' | 'y' | 'z' | 'a'>): void => {
@@ -183,6 +192,7 @@ export function writeProgramme(calm = false): Fire[] {
   shell(57.1, 'willow', 56, 98, H.gold);
   shell(63.5, 'kamuro', 0, 116, H.gold);
 
+  yield;
   // 2. Red and white, one by one and then in pairs.
   for (let t = 77, k = 0; t < 140; t += rng.range(2.1, 3.1), k++) {
     const side = (k % 2 ? 1 : -1) * rng.range(12, 62);
@@ -196,6 +206,7 @@ export function writeProgramme(calm = false): Fire[] {
   for (const i of [0, 2, 4]) mine(142, i, i === 2 ? H.white : H.red, { speed: 56 });
   shell(144.5, 'peony', 0, 112, H.red, { heart: H.white, scale: 1.18 });
 
+  yield;
   // 3. The sea: blue and aqua, silver rings, and low fans that run along the front.
   for (let t = 155, k = 0; t < 214; t += rng.range(2.3, 3.3), k++) {
     const side = rng.range(-66, 66);
@@ -205,6 +216,7 @@ export function writeProgramme(calm = false): Fire[] {
   }
   for (const along of [-50, 0, 50]) shell(218, 'chrys', along, 104 - Math.abs(along) * 0.12, H.silver, { b: H.blue, turn: 0.45 });
 
+  yield;
   // 4. Palms of gold, some with green tips.
   for (let t = 230, k = 0; t < 286; t += rng.range(3.1, 4.2), k++) {
     const side = [0, -48, 40, -22, 60, -64][k % 6]!;
@@ -214,6 +226,7 @@ export function writeProgramme(calm = false): Fire[] {
   }
   for (const along of [-58, 0, 58]) shell(290.5, 'palm', along, 98, H.gold, { b: H.green, turn: 0.6 });
 
+  yield;
   // 5. Everything stays low: roman candles that cross, fans and mines.
   candles(302, 24, 0, [H.lemon, H.pink], 0.38);
   candles(302, 24, 4, [H.lemon, H.pink], -0.38);
@@ -223,6 +236,7 @@ export function writeProgramme(calm = false): Fire[] {
   for (let k = 0; k < 7; k++) mine(331 + k * 3.4, [2, 0, 4][k % 3]!, [H.violet, H.pink, H.aqua][k % 3]!, { speed: 56 });
   for (let i = 0; i < 5; i++) fan(358, i, H.gold, { stars: 5, spread: 0.42, light: 0.25 });
 
+  yield;
   // 6. Rings and hearts of another colour.
   for (let t = 370, k = 0; t < 424; t += rng.range(2.6, 3.5), k++) {
     const side = (k % 2 ? 1 : -1) * rng.range(8, 58), h = high();
@@ -233,6 +247,7 @@ export function writeProgramme(calm = false): Fire[] {
   }
   for (const along of [-46, 0, 46]) shell(428, 'ring', along, 106, along ? H.violet : H.lemon, { heart: H.white });
 
+  yield;
   // 7. Crossettes: each star breaks into a cross.
   for (let t = 440, k = 0; t < 494; t += rng.range(2.4, 3.4), k++) {
     shell(t, 'crossette', rng.range(-60, 60), rng.range(84, 112), [H.silver, H.lemon, H.rose, H.lime][k % 4]!);
@@ -240,18 +255,21 @@ export function writeProgramme(calm = false): Fire[] {
   }
   for (const along of [-40, 40]) shell(497.5, 'crossette', along, 108, H.white, { stars: 56 });
 
+  yield;
   // 8. Golden rain. The longest and slowest scene.
   for (const [t, along, height] of [[509, 0, 118], [516, -52, 108], [522.5, 50, 110], [529, -18, 118], [535.5, 24, 104]] as const) shell(t, 'kamuro', along, height, H.gold);
   for (const [t, gap] of [[543, 40], [551, 62], [559, 30], [567, 56]] as const) for (const s of [-1, 1]) shell(t + s * 0.06, 'kamuro', s * gap, 112, H.gold, { stars: 168, light: 0.6 });
   for (const along of [-66, 0, 66]) shell(576, 'kamuro', along, along ? 106 : 120, H.gold, { light: 0.55 });
   for (let i = 0; i < 5; i++) mine(579.5, i, H.amber, { grain: 0.8, trail: 0.9, light: 0.15 });
 
+  yield;
   // 9. A slow garden of white strobes above violet comets.
   for (let t = 598, k = 0; t < 648; t += rng.range(3.4, 4.6), k++) {
     shell(t, calm ? 'dahlia' : 'strobe', rng.range(-60, 60), high(), k % 3 === 1 ? H.lime : H.white);
     if (k % 2) for (const i of [0, 4]) fan(t + 1.6, i, H.violet, { stars: 5, spread: 0.36, lean: i ? -0.24 : 0.24, step: 0.1, light: 0.25 });
   }
 
+  yield;
   // 10. Dahlias that change their colour.
   const change: readonly (readonly [Hue, Hue])[] = [[H.pink, H.green], [H.blue, H.gold], [H.red, H.aqua], [H.lemon, H.violet]];
   for (let t = 660, k = 0; t < 722; t += rng.range(2.3, 3.2), k++) {
@@ -261,6 +279,7 @@ export function writeProgramme(calm = false): Fire[] {
   }
   for (const along of [-54, 0, 54]) shell(726, 'dahlia', along, 108, H.violet, { b: H.lemon, turn: 0.4 });
 
+  yield;
   // 11. Fans that run from one end to the other and back.
   for (let k = 0; k < 9; k++) {
     const hue = [H.gold, H.red, H.aqua, H.lemon, H.violet][k % 5]!;
@@ -268,6 +287,7 @@ export function writeProgramme(calm = false): Fire[] {
     shell(739 + k * 5.4 + 3.6, k % 3 === 2 ? 'crackle' : 'peony', k % 2 ? -34 : 34, high(), hue, { heart: H.white });
   }
 
+  yield;
   // 12. Crackle.
   for (let t = 800, k = 0; t < 858; t += rng.range(2.6, 3.8), k++) {
     shell(t, 'crackle', rng.range(-58, 58), rng.range(84, 114), k % 3 === 1 ? H.silver : H.gold);
@@ -276,10 +296,12 @@ export function writeProgramme(calm = false): Fire[] {
   }
   for (const along of [-48, 48]) shell(862, 'crackle', along, 110, H.gold, { stars: 120 });
 
+  yield;
   // 13. Deep breath: large silver willows, one at a time.
   for (const [t, along] of [[878, 0], [886, -44], [894, 46], [902, -10]] as const) shell(t, 'willow', along, 118, H.silver, { b: H.gold, turn: 0.55, scale: 1.2, stars: 128 });
   for (const along of [-60, 60]) shell(911, 'willow', along, 112, H.silver, { b: H.gold, turn: 0.5, scale: 1.1 });
 
+  yield;
   // 14. The colours come back, a little faster each time.
   const all = [H.red, H.blue, H.green, H.lemon, H.pink, H.aqua, H.orange, H.violet];
   for (let t = 926, k = 0; t < 1062; k++) {
@@ -294,7 +316,7 @@ export function writeProgramme(calm = false): Fire[] {
   }
   for (const along of [-62, -22, 22, 62]) shell(1066, 'chrys', along, 108, H.silver, { heart: H.red, light: 0.45 });
 
-  finale(calm);
+  yield* finale(calm);
   // Fewer and slower: every second effect, with the light and the sound of what is left.
   const kept = calm ? list.filter((f, i) => f.sound === 'boom' || f.t < 70 || hashed(i) < 0.5) : list;
   if (calm) for (const f of kept) if (f.form !== FORM.one) Object.assign(f, { speed: f.speed * 0.8, drag: f.drag * 0.8, fall: f.fall * 0.8, trick: f.trick === TRICK.split ? f.trick : TRICK.none });
@@ -303,7 +325,8 @@ export function writeProgramme(calm = false): Fire[] {
   return kept;
 
   /** Three waves in the last two minutes. Everything overlaps, so the light stays steady and does not flash. */
-  function finale(quiet: boolean): void {
+  function* finale(quiet: boolean): Generator<void, void, void> {
+    yield;
     const pace = quiet ? 2 : 1;
     const soft = { light: 0.34, dim: 2.8 };
     // First wave: colour from the ground to the top.
@@ -312,6 +335,7 @@ export function writeProgramme(calm = false): Fire[] {
       if (k % 6 === 4) for (const s of [-1, 1]) shell(t + 0.12, 'peony', s * rng.range(40, 84), rng.range(78, 100), all[(k + 1) % 8]!, soft);
       if (k % 5 === 0) for (let i = 0; i < 5; i++) fan(t + i * 0.12, i, all[(k + 3) % 8]!, { stars: 5, spread: 0.42, light: 0.12, dim: 2 });
     }
+    yield;
     // Second wave: palms, crackle and rings above crossing candles.
     for (const [i, lean] of [[0, 0.4], [1, 0.16], [3, -0.16], [4, -0.4]] as const) candles(1114, 42, i, [H.lemon, H.red, H.aqua], lean, 0.7 * pace);
     for (let t = 1116, k = 0; t < 1154; t += rng.range(0.34, 0.58) * pace, k++) {
@@ -320,6 +344,7 @@ export function writeProgramme(calm = false): Fire[] {
       if (k % 5 === 2) for (const s of [-1, 1]) shell(t + 0.1, 'chrys', s * rng.range(36, 84), rng.range(84, 112), all[(k + 4) % 8]!, soft);
       if (k % 7 === 5) for (const i of [0, 2, 4]) mine(t, i, all[k % 8]!, { light: 0.15, dim: 2 });
     }
+    yield;
     // Third wave: a wall of gold that hangs over the sea, with the last colours in front of it.
     for (let t = 1157, k = 0; t < 1188.5; t += rng.range(0.85, 1.2) * pace, k++) {
       shell(t, 'kamuro', [0, -62, 60, -30, 34, -84, 82][k % 7]!, rng.range(100, 124), H.gold, { ...soft, stars: 152 });
@@ -328,6 +353,7 @@ export function writeProgramme(calm = false): Fire[] {
       if (k % 4 === 0) for (let i = 0; i < 5; i++) fan(t + 0.3, i, H.gold, { stars: 5, spread: 0.46, light: 0.12, dim: 2 });
     }
     for (const along of [-80, -40, 0, 40, 80]) shell(1190.2 + Math.abs(along) * 0.002, 'kamuro', along, 118 - Math.abs(along) * 0.12, H.gold, { ...soft, scale: 1.08, stars: 180 });
+    yield;
   }
 }
 

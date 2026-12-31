@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import type { WorldQuery } from '../src/core/contracts';
+import { attendance, Crowd, CROWD, standing } from '../src/festive/bonfire/crowd';
+import { BARRIER, pathAt, STAGE, STALLS } from '../src/festive/bonfire/ground';
 import { glowOf, lightAt, makeLamps } from '../src/festive/bonfire/light';
 import { climb, DISPLAY_SECONDS, firstAfter, LONGEST, SMOKE_LIFE, span, TRICK, writeProgramme } from '../src/festive/bonfire/programme';
 import { MAX_PUFFS } from '../src/festive/bonfire/puffs';
+import { Rhythm, soundsBetween } from '../src/festive/bonfire/sounds';
 import { blocksOf, fill, MAX_BLOCKS } from '../src/festive/bonfire/sparks';
 
 const show = writeProgramme(), quiet = writeProgramme(true);
@@ -110,5 +114,65 @@ describe('Bonfire Night: soft light', () => {
   it('has no strobe for players who want little movement', () => {
     expect(quiet.some((f) => f.trick === TRICK.strobe || f.trick === TRICK.crackle)).toBe(false);
     expect(quiet.length).toBeLessThan(0.75 * show.length);
+  });
+});
+
+describe('Bonfire Night: what is heard', () => {
+  /** Plays the show in frames of a sixtieth of a second. */
+  const play = (from: number, to: number, distance: number, voices: number) => {
+    const rhythm = new Rhythm(), out: { t: number; id: string }[] = [];
+    for (let t = from; t < to; t += 1 / 60) for (const c of rhythm.take(soundsBetween(show, t, t + 1 / 60), t, distance, voices)) out.push({ t, id: c.id });
+    return out;
+  };
+
+  it('gives every burst its sound one time, whatever the frame rate', () => {
+    const count = (step: number) => {
+      let n = 0;
+      for (let i = 0; i < 300 / step; i++) n += soundsBetween(show, i * step, (i + 1) * step).filter((c) => c.id !== 'firework-lift').length;
+      return n;
+    };
+    expect(count(1 / 128)).toBe(count(1 / 32));
+    expect(count(1 / 32)).toBeGreaterThan(60);
+  });
+
+  it('is silent before the first rocket and after the last', () => {
+    expect(soundsBetween(show, -7200, -0.001)).toEqual([]);
+    expect(soundsBetween(show, DISPLAY_SECONDS + 2, 9000)).toEqual([]);
+  });
+
+  it('starts only a few sounds after a jump, and never needs more voices than there are', () => {
+    expect(soundsBetween(show, 0, DISPLAY_SECONDS).length).toBeLessThanOrEqual(4);
+    for (const distance of [80, 700, 1700, 4000]) for (const voices of [10, 20]) {
+      const list = play(1080, 1192, distance, voices);
+      // A voice is taken from the start until the sound is heard and over.
+      const most = Math.max(...list.map((a) => list.filter((b) => b.t <= a.t && a.t < b.t + distance / 343 + 2.6).length));
+      expect(most, `${distance} m, ${voices} voices`).toBeLessThanOrEqual(voices);
+      expect(list.length).toBeGreaterThan(20);
+    }
+  });
+});
+
+describe('Bonfire Night: the evening on the common', () => {
+  it('has a crowd on the grass, clear of the path, the stage and the road', () => {
+    const crowd = standing(CROWD.high);
+    expect(crowd).toHaveLength(600);
+    for (const { along, inland } of crowd) {
+      expect(inland).toBeGreaterThan(BARRIER);
+      expect(Math.abs(inland - pathAt(along))).toBeGreaterThan(2);
+      expect(Math.hypot(along - STAGE.along, inland - STAGE.inland)).toBeGreaterThan(9);
+      expect(STALLS.every((s) => Math.abs(along - s.along) > 2.4 || inland < s.inland - 1.5 || inland > s.inland + 3)).toBe(true);
+    }
+  });
+
+  it('comes before the show, leaves after it, and is smaller on small machines', async () => {
+    expect(attendance(-7200)).toBeLessThan(0.1);
+    expect(attendance(0)).toBe(1);
+    expect(attendance(DISPLAY_SECONDS)).toBe(1);
+    expect(attendance(3600)).toBeLessThan(0.2);
+    expect(CROWD.low).toBeLessThan(CROWD.medium);
+    const crowd = new Crowd();
+    await crowd.gather({ groundHeight: () => 3 } as unknown as WorldQuery, standing(CROWD.high), async () => undefined);
+    expect(crowd.mesh.geometry.instanceCount).toBe(0);
+    expect(crowd.mesh.geometry.getAttribute('iAt').getY(CROWD.high - 1)).toBe(3);
   });
 });
