@@ -9,7 +9,7 @@ import { FLINT, gothic, pane, plant, shopfront, wallLine } from '../town-parts';
  * 486662772, 154063377. Heights: LiDAR surface model. Colours after photographs: brown tiles, red brick, cream walls, black timber.
  */
 const SOL = { x: 600, z: -5030 };
-const TILE = 0x7b553f, BLACK = 0x2a2523, CREAM = 0xe9e1cc, RED = 0x8f4e3c;
+const TILE = 0x6c4a3a, BLACK = 0x2a2523, CREAM = 0xe9e1cc, RED = 0x8f4e3c;
 
 /** White box with louvres and a small roof on a ridge. */
 function lantern(b: Kit, x: number, y: number, z: number, s = 1): void {
