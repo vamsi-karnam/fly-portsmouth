@@ -4,7 +4,7 @@
  */
 import { Rng } from '../../core/rng';
 import { MovingFilter } from '../synth';
-import { level, seamless, silence, TAU, wash, type Samples } from './dsp';
+import { level, ping, pluck, type Samples, seamless, silence, TAU, wash } from './dsp';
 
 interface Motor {
   /** Explosions per second at the normal speed of the loop, and how many cylinders give their own colour. */
@@ -135,6 +135,19 @@ export function tyres(rate: number, wet: boolean): Samples {
     wash(out, rate, rng, 0, 3.4, () => 880, 0.75, (t) => 1 + 0.12 * Math.sin(t * 11));
     wash(out, rate, rng, 0, 3.4, () => 230, 0.8, () => 0.7);
     wash(out, rate, rng, 0, 3.4, () => 2600, 0.6, () => 0.18);
+  }
+  return level(seamless(out, rate, 0.4), -20);
+}
+
+/** Steel wheels: a low roll with a light ring, and the two axles of each bogie over a joint. */
+export function rails(rate: number): Samples {
+  const rng = new Rng(33);
+  const long = 3.2, out = silence(rate, long + 0.4);
+  wash(out, rate, rng, 0, long + 0.4, () => 190, 0.7, (t) => 1 + 0.15 * Math.sin(t * 7));
+  wash(out, rate, rng, 0, long + 0.4, () => 1250, 1.4, () => 0.22);
+  for (let t = 0.05; t < long; t += 0.8) for (const [late, gain] of [[0, 1], [0.12, 0.85], [0.33, 0.7], [0.45, 0.6]] as const) {
+    wash(out, rate, rng, t + late, 0.09, () => 330, 1.1, (u) => 2.6 * gain * pluck(u, 0.002, 0.02));
+    ping(out, rate, t + late, 980, 0.012, 0.35 * gain);
   }
   return level(seamless(out, rate, 0.4), -20);
 }

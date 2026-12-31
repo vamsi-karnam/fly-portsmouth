@@ -18,6 +18,20 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props?: Props |
   return node;
 }
 
+/** Each sentence stays on one line while the box is wide enough: a line can break only between two of them. */
+export const sentences = (text: string): HTMLElement =>
+  h('span', { class: 'sentences' }, ...text.replace(/([.?!]) /g, '$1\n').split('\n').flatMap((s, i) => [i ? ' ' : null, h('span', null, s)]));
+
+/** Puts the first of the texts that fits into the room on one line. The last one gets smaller letters if even that is too long. */
+export function oneLine(node: HTMLElement, room: number, ...texts: string[]): void {
+  node.style.fontSize = '';
+  for (const text of texts) {
+    node.textContent = text;
+    if (node.scrollWidth <= room) return;
+  }
+  node.style.fontSize = `${((parseFloat(getComputedStyle(node).fontSize) * room) / node.scrollWidth).toFixed(2)}px`;
+}
+
 export function icon(name: IconName, className = 'icon'): HTMLElement {
   return h('span', { class: className, 'aria-hidden': 'true', html: ICONS[name] });
 }

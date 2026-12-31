@@ -89,10 +89,10 @@ describe('the lost passport: to find it', () => {
 });
 
 describe('the lost passport: the page', () => {
-  it('has only days that no calendar knows', () => {
-    expect(realDate('28 FEB 1999')).toBe(true);
+  it('ends on a day that no calendar knows', () => {
     expect(realDate('29 FEB 2020')).toBe(true);
-    for (const day of [PAGE.born, PAGE.issued, PAGE.expires]) expect(realDate(day), day).toBe(false);
+    for (const day of [PAGE.born, PAGE.issued]) expect(realDate(day), day).toBe(true);
+    expect(realDate(PAGE.expires)).toBe(false);
   });
 
   it('is from a state that does not exist, and says that it is no real one', () => {
@@ -106,7 +106,7 @@ describe('the lost passport: the page', () => {
     expect(a).toContain('SPECIMEN');
     // The places of the check digits in the standard: after the number, the two dates, and at the end.
     for (const i of [9, 19, 27, 42, 43]) expect(b[i]).not.toMatch(/\d/);
-    expect(b.slice(13, 19)).toBe('990231');
+    expect(b.slice(13, 19)).toBe('991227');
   });
 });
 

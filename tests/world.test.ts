@@ -10,6 +10,7 @@ import { SPAWN } from '../src/core/geo';
 import { Rng } from '../src/core/rng';
 import { atmosphere, updateAtmosphere } from '../src/world/atmosphere';
 import { nearBuildings } from '../src/world/build/buildings';
+import { levelTracks } from '../src/world/build/railway';
 import { RegionIndex, StreetIndex } from '../src/world/build/city-index';
 import { divideFacade, houseWindow, STYLE } from '../src/world/build/facade';
 import { BLOCK, coarse, FAR_XZ, FAR_Y, FAR_Y0, farBuildings, plain } from '../src/world/build/far-buildings';
@@ -427,7 +428,8 @@ describe.skipIf(!hasCity)('the real city', () => {
     let dry = 0;
     for (let k = 0; k < terrain.h.length; k++) if (p.coast[k]! <= -60 && terrain.h[k]! > 2.2) dry++;
     expect(dry, 'dry land that counts as open sea').toBe(0);
-    // Land keeps its measured height everywhere, apart from the strip right behind the walls.
+    // Land keeps its measured height everywhere, apart from the strip right behind the walls and the humps on the railway.
+    levelTracks(roads, terrain);
     let lower = 0;
     for (let k = 0; k < terrain.h.length; k++) if (p.coast[k]! > 0 && p.land[k]! < terrain.h[k]! - 0.01) lower++;
     expect(lower).toBe(0);

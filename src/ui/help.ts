@@ -14,7 +14,7 @@ function table(device: Device, inverted: boolean): HTMLElement {
     device === 'keyboard' ? [...KEYBOARD.map((c) => row(keyCaps(c), actionOf(c, inverted))), row(MOUSE.name, MOUSE.action)]
     : device === 'touch' ? TOUCH.map((c) => row(h('span', { class: 'with-gesture' }, gesture(c.gesture), c.name), c.action))
     : GAMEPAD.map((c) => row(c.name, c.action));
-  return h('table', { class: 'controls' }, h('caption', { class: 'only-read' }, `Controls: ${NAMES[device].toLowerCase()}`), h('tbody', null, ...rows));
+  return h('table', { class: `controls controls-${device}` }, h('caption', { class: 'only-read' }, `Controls: ${NAMES[device].toLowerCase()}`), h('tbody', null, ...rows));
 }
 
 const tip = (title: string, ...text: (Node | string)[]) => h('li', null, h('b', null, title), h('span', null, ...text));

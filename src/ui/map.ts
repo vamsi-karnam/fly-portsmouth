@@ -410,7 +410,8 @@ export function mapPanel(ui: Ui): Panel {
       // Who types a name knows it, so the results show names and not clues.
       const all: Place[] = [
         ...CATALOGUE.map((l) => ({ name: l.name, x: l.x, z: l.z, landmark: l })),
-        ...AREAS.map((a) => ({ name: a.name, x: a.at[0]![0], z: a.at[0]![1] })),
+        // A district with the name of a landmark in it would hide the landmark, for example "Naval Base".
+        ...AREAS.filter((a) => !CATALOGUE.some((l) => l.name === a.name)).map((a) => ({ name: a.name, x: a.at[0]![0], z: a.at[0]![1] })),
         ...names.findStreets((name) => matchRank(query, name) !== null),
       ];
       const best = bestFirst(query, all, x, z).slice(0, MOST);

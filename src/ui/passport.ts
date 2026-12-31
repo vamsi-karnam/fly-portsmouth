@@ -214,7 +214,7 @@ export class Passport {
   private carry(): void {
     this.state = 'carried';
     this.ui.challenges.carry(LOST);
-    this.ui.hud.toast('Take it to the police station on Highland Road. The arrow shows the way.', 7, 'Recover the lost passport');
+    this.ui.hud.toast('Take it to the police in Highland Road. The arrow shows the way.', 7, 'Recover the lost passport');
   }
 
   private arrival(): ReturnType<typeof handover> {

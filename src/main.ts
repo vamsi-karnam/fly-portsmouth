@@ -9,10 +9,12 @@ import { Pace } from './core/pace';
 import { applyLevel, detectQuality, fitScreen } from './core/quality';
 import { Environment } from './env/environment';
 import { Festive } from './festive';
+import { Rail } from './rail';
 import { Screens } from './ui';
 import { graphics } from './ui/failure';
 import { storedQuality } from './ui/store';
 import { World } from './world';
+import { markRamps } from './world/build/railway';
 
 /** Seconds of play before the pace of the pictures counts: the first streets still arrive. */
 const SETTLE = 1.5;
@@ -43,6 +45,7 @@ async function main(): Promise<void> {
   const [{ Life }, { Audio }, { Landmarks }] = await Promise.all([
     again(() => import('./life')), again(() => import('./audio')), again(() => import('./landmarks')), city.loadBase((done, total) => progress((done / total) * 0.6)),
   ]);
+  markRamps(city.roads, city.terrain);
   const events = new EventBus();
   const env = new Environment(options);
   const world = new World(city);
@@ -55,7 +58,7 @@ async function main(): Promise<void> {
   };
   const screens = new Screens();
   // Update order matters: the time and the city move first, then the bird, then what follows the bird.
-  const systems: GameSystem[] = [env, life, player, world, new Landmarks(), new Festive(), audio, screens];
+  const systems: GameSystem[] = [env, life, new Rail(), player, world, new Landmarks(), new Festive(), audio, screens];
 
   const resize = () => {
     renderer.setPixelRatio(quality.pixelRatio);

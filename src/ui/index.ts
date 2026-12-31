@@ -179,7 +179,7 @@ export class Screens implements GameSystem {
     setTimeout(() => {
       if (ui.ctx.paused || player.target || player.mode === 'swooping' || player.mode === 'returning' || ui.ctx.time - this.toldReach < TELL_AGAIN) return;
       this.toldReach = ui.ctx.time;
-      ui.hud.toast(ui.challenges.run?.c.kind === 'snatch' ? 'Nothing in reach yet. Follow the arrow to the next snack.' : 'Nothing in reach. Fly low over people or fish until a ring locks on.', 4);
+      ui.hud.toast(ui.challenges.run?.c.kind === 'snatch' ? 'Nothing in reach yet. Follow the arrow to the next snack.' : 'No ring, no snack. Fly low over people or fish.', 4);
     }, 600);
   }
 

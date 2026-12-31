@@ -376,28 +376,23 @@ function station(b: Kit): void {
     });
     for (let i = 0; i < 5; i++) b.lamp(8.8, 8.4, -18 + i * 9, 5, COOL);
   });
-  // Three curved platforms with canopies.
-  const canopy = (path: P2[], w: number, train: number | null) => {
+  // Roofs of the three curved platforms. The platforms are in stations.ts and the trains in src/rail.
+  const canopy = (path: P2[], w: number) => {
     const p = s(path);
     for (let i = 0; i + 1 < p.length; i++) {
       const [a, c] = [p[i]!, p[i + 1]!];
       const d = Math.hypot(c[0] - a[0], c[1] - a[1]);
       const yaw = (Math.atan2(c[0] - a[0], a[1] - c[1]) * 180) / Math.PI;
       b.at((a[0] + c[0]) / 2, 0, (a[1] + c[1]) / 2, yaw, () => {
-        b.solid(label).paint(0xb7b2a6).box(0, 4.6, 0, w * 0.8, 1.3, d + 1).solid(null);
         b.solid(label).paint(0xd8dad6).gable(0, 9.4, 0, w, 1.4, d + 0.4, 0x7f8886, 0, METAL).solid(null).paint(0xe3e4e0).box(0, 9.1, 0, w, 0.35, d + 0.4);
         if (hi) for (let k = -d / 2 + 3; k < d / 2; k += 8) b.paint(0x35563f).cyl(0, 5.9, k, 0.14, 3.4, 6).bar([-w * 0.42, 9, k], [0, 7.8, k], 0.12).bar([w * 0.42, 9, k], [0, 7.8, k], 0.12);
         for (let k = -d / 2 + 6; k < d / 2; k += 14) b.lamp(0, 8.7, k, 5, 0xfff2d6);
-        if (train !== null && i < p.length - 1) {
-          // Plain train, no operator colours.
-          b.solid('Train').paint(0xd6d9da, RIBBON, 2, 3.4).box(train, 5, 0, 2.7, 3.3, d - 0.6, 0x767c80).solid(null).paint(0x34507a).box(train, 5, 0, 2.76, 0.9, d - 0.6);
-        }
       });
     }
   };
-  canopy([[-103, -82.5], [-62, -95.5], [-20, -108.5], [22, -121.5]], 11, null);
-  canopy([[-103, -66], [-76, -74], [-49, -82], [-22, -90], [4, -97.5], [30, -103], [56, -106], [80, -105.5], [104, -102.5]], 7.4, -6.4);
-  canopy([[-100, -52], [-50, -68.5], [0, -85], [40, -93], [80, -92.5], [115, -86.5]], 9, null);
+  canopy([[-103, -82.5], [-62, -95.5], [-20, -108.5], [22, -121.5]], 11);
+  canopy([[-103, -66], [-76, -74], [-49, -82], [-22, -90], [4, -97.5], [30, -103], [56, -106], [80, -105.5], [104, -102.5]], 7.4);
+  canopy([[-100, -52], [-50, -68.5], [0, -85], [40, -93], [80, -92.5], [115, -86.5]], 9);
   // Hall for the Isle of Wight boats, and floating pontoons.
   b.solid('Ferry terminal').paint(0xd3d6d4, RIBBON, 3, 2.6);
   house(b, -105 - HARD.x, -13 - HARD.z, 168.4, 13.5, 52, 4.9, 7.8, { h: 0.6, hex: 0xa9adab, kind: 'hip' });

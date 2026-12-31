@@ -88,11 +88,12 @@ export function bridges(out: SolidBuffer, roads: RoadData, edges: readonly numbe
   const { start, xs, zs } = roads.lines;
   out.at(0, 0, 0);
   for (const e of edges) {
-    if (!(roads.flags[e]! & ROAD_FLAG.bridge) || Number.isNaN(deck[start[e]!]!)) continue;
+    if (!(roads.flags[e]! & (ROAD_FLAG.bridge | ROAD_FLAG.ramp)) || Number.isNaN(deck[start[e]!]!)) continue;
     const cls = roads.cls[e]!;
     const motor = isMotor(cls);
     const timber = !motor && cls !== ROAD.rail && hash2(e, 3) < 0.35;
     const half = deckHalf(roads, e);
+    const ramp = (roads.flags[e]! & ROAD_FLAG.ramp) !== 0;
     const depth = motor || cls === ROAD.rail ? 0.9 : 0.35;
     const surface = motor ? 0x5e5f62 : timber ? 0x8a7458 : 0x9d978b;
     // One list of cross sections with mitred sides.
@@ -119,8 +120,11 @@ export function bridges(out: SolidBuffer, roads: RoadData, edges: readonly numbe
       L.push([x - nx * half, y + 0.04, z - nz * half]);
       R.push([x + nx * half, y + 0.04, z + nz * half]);
     }
+    const above = (k: number) => Math.max(...[k, k + 1].map((i) => sections[i]![1] - ground(sections[i]![0], sections[i]![2])));
     let s = 0;
     for (let k = 0; k + 1 < sections.length; k++) {
+      // Most of a ramp road lies on the ground.
+      if (ramp && above(k) < 0.12) continue;
       const l0 = L[k]!, l1 = L[k + 1]!, r0 = R[k]!, r1 = R[k + 1]!;
       const low = (p: number[], d: number) => [p[0]!, p[1]! - d, p[2]!];
       const up = (p: number[], d: number) => [p[0]!, p[1]! + d, p[2]!];
@@ -130,7 +134,11 @@ export function bridges(out: SolidBuffer, roads: RoadData, edges: readonly numbe
       out.quad(r0, low(r0, depth), low(r1, depth), r1);
       out.quad(l1, low(l1, depth), low(l0, depth), l0);
       const length = Math.hypot(l1[0]! - l0[0]!, l1[2]! - l0[2]!);
-      if (motor || cls === ROAD.rail) {
+      if (ramp && above(k) < 0.5) {
+        // No railing at the foot of a ramp.
+      } else if (cls === ROAD.rail) {
+        // The railway draws its own walls (src/rail/bed.ts): one here would stand in the way of the trains.
+      } else if (motor) {
         // Solid parapet, seen from both sides.
         const h = 0.95;
         out.paint(CONCRETE, 0, 1.02);

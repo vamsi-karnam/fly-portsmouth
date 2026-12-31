@@ -244,6 +244,8 @@ export interface LifeApi {
   makeRoom?(x: number, z: number, radius: number): void;
   /** Moving vehicles near the player: for the engine sounds, and the bird gets out of their way. The array may be the live list of the traffic. */
   readonly vehicles?: readonly SoundSource[];
+  /** Trains near the player, each at its nearest point. src/rail fills it. */
+  trains?: readonly SoundSource[];
   /** Moving boats near the player: kind "ferry", "bigferry", "hovercraft", "fishing", "patrol", "yacht" or "ship". */
   readonly boats?: readonly SoundSource[];
 }

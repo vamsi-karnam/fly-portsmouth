@@ -48,6 +48,7 @@ gzip looks for repeated bytes, but the city is numbers. The coder in `src/core/s
   before, a small mixer weighs the guesses, and an arithmetic coder stores only how wrong the mix was.
 - `file.ts` writes the plain file again, byte for byte. The rest of the game does not know that the file was packed.
 - `tools/citydata/squeeze.ts` packs. It runs the same functions, unpacks each result and compares it with the source.
+- `tools/citydata/apply_footprints.ts` frees the plots of new landmark models in the packed files, without a new build.
 
 All files together: 1.63 MB with gzip, 1.07 MB with the coder. Terrain needs about 0.2 s on a laptop, a full region less than
 0.1 s, in workers (`src/core/unpack.ts`). The arithmetic is the same in every browser because it uses only integers, `+ - * /`

@@ -1,7 +1,7 @@
 /** The start screen over the live picture of the gull on the tower. */
 import type { EnvironmentState, GameContext, WeatherKind } from '../core/contracts';
 import { KEYBOARD, keyCap, gesture } from './controls';
-import { button, clamp, clockText, h, icon, link, setHidden } from './dom';
+import { button, clamp, clockText, h, icon, link, oneLine, setHidden } from './dom';
 import type { Ui } from './ui';
 
 export const WEATHER: Record<WeatherKind, string> = {
@@ -18,21 +18,24 @@ const FROM = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west'
 const tideText = (env: EnvironmentState): string =>
   Math.abs(env.tideRate) < 0.12 ? (env.tide > 0.4 ? 'high tide' : 'low tide') : env.tideRate > 0 ? 'tide rising' : 'tide falling';
 
-/** Weather, wind and sea for the clock panel: "10 °C, overcast, 12 mph from the south-west, tide falling". */
+/** Two lines for the clock panel: "10 °C, overcast, tide falling" and "Wind 12 mph from the south-west". */
 export function skyText(env: EnvironmentState): string {
   const mph = Math.round(Math.hypot(env.wind.x, env.wind.z) * 2.237);
   // The vector points to where the air goes; people say where the wind comes from.
   const from = FROM[Math.round((((Math.atan2(-env.wind.x, env.wind.z) / Math.PI) * 4) + 8) % 8) % 8]!;
-  return `${degrees(env.temperatureC)}, ${WEATHER[env.weather]}, ${mph < 2 ? 'no wind' : `${mph} mph from the ${from}`}, ${tideText(env)}`;
+  return `${degrees(env.temperatureC)}, ${WEATHER[env.weather]}, ${tideText(env)}\n${mph < 2 ? 'No wind' : `Wind ${mph} mph from the ${from}`}`;
 }
 
-/** "Live in Portsmouth: 09:42, 10 °C, overcast, tide falling". Says so when the weather is only typical for the month. */
-export function conditions(env: EnvironmentState): { live: boolean; text: string } {
+/**
+ * "Live in Portsmouth: 09:42, 10 °C, overcast, tide falling". Says so when the weather is only typical for the month.
+ * The short text is for a screen where the long one does not fit on one line.
+ */
+export function conditions(env: EnvironmentState): { live: boolean; text: string; short: string } {
   const live = env.source.weather === 'live' || env.source.weather === 'cached';
   const values = `${clockText(env.hours)}, ${degrees(env.temperatureC)}, ${WEATHER[env.weather]}, ${tideText(env)}`;
-  if (live && env.clock.live) return { live: true, text: `Live in Portsmouth: ${values}` };
-  if (env.source.weather === 'typical') return { live: false, text: `Portsmouth, typical for the month: ${values}` };
-  return { live: false, text: `Portsmouth: ${values}` };
+  if (live && env.clock.live) return { live: true, text: `Live in Portsmouth: ${values}`, short: `Live: ${values}` };
+  if (env.source.weather === 'typical') return { live: false, text: `Portsmouth, typical for the month: ${values}`, short: `Typical: ${values}` };
+  return { live: false, text: `Portsmouth: ${values}`, short: values };
 }
 
 /** Where the middle of the gull is without a shift, from the top. Share of the height of a tall screen. */
@@ -62,6 +65,7 @@ export class Title {
   private share = 1;
   private strip = 0.5;
   private note = 0;
+  private said = '';
   private readonly tagline = h('p', { class: 'tagline' }, 'Be a Herring Gull. Steal some chips. See the city.');
 
   constructor(private readonly ui: Ui, onStart: () => void) {
@@ -75,12 +79,12 @@ export class Title {
     this.dark = button('Too dark? Choose Noon in the clock.', () => ui.clock.toggle(true), { class: 'dark-line', hidden: true });
     this.root = h('main', { class: `title${touch ? ' title-touch' : ''}` },
       h('div', { class: 'title-top' },
-        h('h1', null, icon('gull', 'gull-mark'), h('span', null, 'Fly ', h('span', null, 'Portsmouth'))),
+        h('h1', null, icon('gull', 'gull-mark'), h('span', null, 'Fly Portsmouth')),
         this.tagline),
       h('div', { class: 'title-bottom' },
         this.start, h('div', { class: 'title-now' }, this.line, this.dark),
         h('ul', { class: 'title-controls', 'aria-label': 'Controls' }, ...controls),
-        h('p', { class: 'credit' }, 'Map data from ', link('OpenStreetMap', 'https://www.openstreetmap.org/copyright'), '. ', weatherCredit())));
+        h('p', { class: 'credit' }, h('span', null, 'Map data from ', link('OpenStreetMap', 'https://www.openstreetmap.org/copyright'), '.'), ' ', h('span', null, weatherCredit()))));
   }
 
   /** With a keyboard, Enter starts the game at once. A finger needs no focus ring. */
@@ -115,9 +119,12 @@ export class Title {
     const top = this.tagline.getBoundingClientRect().bottom + 6;
     this.root.parentElement?.style.setProperty('--strip', `${top.toFixed(0)}px`);
     this.strip = (top + this.note * 0.55 + this.start.getBoundingClientRect().top) / 2 / innerHeight;
-    const { live, text } = conditions(ctx.env);
-    if (this.line.textContent !== text) this.line.textContent = text;
+    const { live, text, short } = conditions(ctx.env), room = this.root.querySelector('.title-top')!.clientWidth;
     this.line.classList.toggle('live', live);
+    if (this.said !== text + room) {
+      this.said = text + room;
+      oneLine(this.line, room - 2 * parseFloat(getComputedStyle(this.line.parentElement!).paddingLeft), text, short);
+    }
     setHidden(this.dark, ctx.env.daylight > DARK);
   }
 }

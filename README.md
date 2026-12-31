@@ -51,7 +51,7 @@ The controls are invisible, so the view stays clear.
 |---|---|
 | Tap | Take off |
 | Hold | Fly forward |
-| Drag while you hold | Left and right to turn, up to go up, down to go down |
+| Hold and drag | Turn, climb and dive |
 | Hold a second finger | Brake and land |
 | Tap the crosshair | Swoop and snatch |
 | Double tap | Change the view |
