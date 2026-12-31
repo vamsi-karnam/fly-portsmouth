@@ -110,6 +110,7 @@ vec3 surface( vec3 c, float kind ) {
     c *= 1.0 - 0.34 * span( fract( p.x / 1.83 ) * 1.83, 0.0, 0.1, w );
     return c * mix( 1.0, ( 0.78 + 0.44 * tone ) * ( 1.0 - 0.6 * joint ), close );
   }
+  c *= 0.9;
   return mix( c, mix( c * ( 0.82 + 0.36 * tone ), vec3( 0.5, 0.45, 0.39 ), joint * 0.6 ), close );
 }`;
 

@@ -12,7 +12,7 @@ import { hash2 } from '../../core/rng';
 import { findFront, isMotor, type Building, type RegionIndex, type StreetIndex } from './city-index';
 import { FINISH, finishOf, isHouse, STYLE, styleOf } from './facade';
 import type { Area } from './prepare';
-import { fillPolygon, type Grid } from './raster';
+import { fillPolygon } from './raster';
 
 export const EDGE = { brick: 0, fence: 1, hedge: 2, low: 3, rail: 4, mesh: 5 } as const;
 
@@ -71,6 +71,8 @@ export interface Plot {
   seed: number;
   /** Where two plots cover the same ground, the larger number wins. */
   rank: number;
+  /** Ground class behind the house. */
+  own: number;
   back: number;
   front: number;
   /** Depth of the patio, and the side of the garden path: -1, 1, or 0 without a path. */
@@ -224,96 +226,86 @@ export interface PlotSources {
 /** Ground that can be a garden: what the data calls garden, and town ground without another use. */
 const isYard = (type: number): boolean => type === GROUND.garden || type === GROUND.urban;
 
-export class PlotMaker {
-  readonly plots: Plot[] = [];
-  private readonly grid: Grid;
-  private readonly kinds: Uint8Array;
-  private readonly walls: Cells;
-  private readonly ways: Cells;
-  private readonly list: Building[] = [];
-  private readonly wayOf: number[] = [];
-  private readonly markB: Int32Array;
-  private readonly markW: Int32Array;
-  private stamp = 0;
-  private readonly found: number[] = [];
-  private readonly crossings: number[] = [];
-  private readonly wingOf = new Map<Building, Building[]>();
-  /** Plots of the houses, for the question who is next door. */
-  private readonly planned = new Set<Building>();
-
-  constructor(cx: number, cz: number, private readonly s: PlotSources) {
-    const x0 = cx * CHUNK_SIZE - REACH * 2, z0 = cz * CHUNK_SIZE - REACH * 2, side = CHUNK_SIZE + REACH * 4;
-    const x1 = x0 + side, z1 = z0 + side;
-    // Ground classes, one cell for each metre.
-    this.grid = { x0, z0, mpp: 1, w: side, h: side };
-    this.kinds = new Uint8Array(side * side).fill(GROUND.urban);
-    for (const a of s.areas) {
-      if (a.x1 < x0 || a.x0 > x1 || a.z1 < z0 || a.z0 > z1) continue;
-      fillPolygon(this.grid, a.rings, 1, (y, xa, xb, cover) => {
-        for (let x = xa; x <= xb; x++) if (cover[x]! > 0.5) this.kinds[y * side + x] = a.type;
-      });
-    }
-    this.walls = new Cells(x0, z0, side);
-    for (const b of s.buildings) {
-      const p = b.ring;
-      let xa = Infinity, xb = -Infinity, za = Infinity, zb = -Infinity;
-      for (let i = 0; i < p.length; i += 2) {
-        xa = Math.min(xa, p[i]!); xb = Math.max(xb, p[i]!);
-        za = Math.min(za, p[i + 1]!); zb = Math.max(zb, p[i + 1]!);
-      }
-      if (b.main) this.wingOf.set(b.main, [...(this.wingOf.get(b.main) ?? []), b]);
-      if (xb < x0 || xa > x1 || zb < z0 || za > z1) continue;
-      // A small margin, so a line right beside a wall finds it.
-      this.walls.add(this.list.length, xa - 0.4, za - 0.4, xb + 0.4, zb + 0.4);
-      this.list.push(b);
-    }
-    this.markB = new Int32Array(this.list.length);
-    this.ways = new Cells(x0, z0, side);
-    const { start, xs, zs } = s.roads.lines;
-    for (const e of s.edges) {
-      if (s.roads.flags[e]! & ROAD_FLAG.tunnel) continue;
-      const r = wayHalf(s.roads, e) + ROOM;
-      for (let k = start[e]!; k < start[e + 1]! - 1; k++) {
-        const xa = Math.min(xs[k]!, xs[k + 1]!) - r, xb = Math.max(xs[k]!, xs[k + 1]!) + r;
-        const za = Math.min(zs[k]!, zs[k + 1]!) - r, zb = Math.max(zs[k]!, zs[k + 1]!) + r;
-        if (xb < x0 || xa > x1 || zb < z0 || za > z1) continue;
-        this.ways.add(this.wayOf.length / 2, xa, za, xb, zb);
-        this.wayOf.push(k, r);
-      }
-    }
-    this.markW = new Int32Array(this.wayOf.length / 2);
-    this.build(cx * CHUNK_SIZE, cz * CHUNK_SIZE);
+/** The gardens that touch a square of the city. */
+export function makePlots(cx: number, cz: number, { roads, areas, streets, edges, buildings, indexOf }: PlotSources): Plot[] {
+  const plots: Plot[] = [];
+  const list: Building[] = [];
+  const wayOf: number[] = [];
+  let stamp = 0;
+  const found: number[] = [];
+  const crossings: number[] = [];
+  const wingOf = new Map<Building, Building[]>();
+  /** The houses with a plot, for the question who is next door. */
+  const planned = new Set<Building>();
+  const street = new Map<Building, number>();
+  const x0 = cx * CHUNK_SIZE - REACH * 2, z0 = cz * CHUNK_SIZE - REACH * 2, side = CHUNK_SIZE + REACH * 4;
+  const x1 = x0 + side, z1 = z0 + side;
+  // Ground classes, one cell for each metre.
+  const grid = { x0, z0, mpp: 1, w: side, h: side };
+  const kinds = new Uint8Array(side * side).fill(GROUND.urban);
+  for (const a of areas) {
+    if (a.x1 < x0 || a.x0 > x1 || a.z1 < z0 || a.z0 > z1) continue;
+    fillPolygon(grid, a.rings, 1, (y, xa, xb, cover) => {
+      for (let x = xa; x <= xb; x++) if (cover[x]! > 0.5) kinds[y * side + x] = a.type;
+    });
   }
+  const walls = new Cells(x0, z0, side);
+  for (const b of buildings) {
+    const p = b.ring;
+    let xa = Infinity, xb = -Infinity, za = Infinity, zb = -Infinity;
+    for (let i = 0; i < p.length; i += 2) {
+      xa = Math.min(xa, p[i]!); xb = Math.max(xb, p[i]!);
+      za = Math.min(za, p[i + 1]!); zb = Math.max(zb, p[i + 1]!);
+    }
+    if (b.main) wingOf.set(b.main, [...(wingOf.get(b.main) ?? []), b]);
+    if (xb < x0 || xa > x1 || zb < z0 || za > z1) continue;
+    // A small margin, so a line right beside a wall finds it.
+    walls.add(list.length, xa - 0.4, za - 0.4, xb + 0.4, zb + 0.4);
+    list.push(b);
+  }
+  const markB = new Int32Array(list.length);
+  const ways = new Cells(x0, z0, side);
+  const { start, xs, zs } = roads.lines;
+  for (const e of edges) {
+    if (roads.flags[e]! & ROAD_FLAG.tunnel) continue;
+    const r = wayHalf(roads, e) + ROOM;
+    for (let k = start[e]!; k < start[e + 1]! - 1; k++) {
+      const xa = Math.min(xs[k]!, xs[k + 1]!) - r, xb = Math.max(xs[k]!, xs[k + 1]!) + r;
+      const za = Math.min(zs[k]!, zs[k + 1]!) - r, zb = Math.max(zs[k]!, zs[k + 1]!) + r;
+      if (xb < x0 || xa > x1 || zb < z0 || za > z1) continue;
+      ways.add(wayOf.length / 2, xa, za, xb, zb);
+      wayOf.push(k, r);
+    }
+  }
+  const markW = new Int32Array(wayOf.length / 2);
 
   // ---------------------------------------------------------------- questions
 
-  kindAt(x: number, z: number): number {
-    const i = Math.floor(x - this.grid.x0), j = Math.floor(z - this.grid.z0);
-    return i < 0 || j < 0 || i >= this.grid.w || j >= this.grid.h ? GROUND.sea : this.kinds[j * this.grid.w + i]!;
+  function kindAt(x: number, z: number): number {
+    const i = Math.floor(x - grid.x0), j = Math.floor(z - grid.z0);
+    return i < 0 || j < 0 || i >= grid.w || j >= grid.h ? GROUND.sea : kinds[j * grid.w + i]!;
   }
 
   /** Metres from the start to the first way, or Infinity. */
-  private toWay(ax: number, az: number, bx: number, bz: number, length: number): number {
-    const { xs, zs } = this.s.roads.lines;
-    const n = this.ways.along(ax, az, bx, bz, this.markW, ++this.stamp, this.found);
+  function toWay(ax: number, az: number, bx: number, bz: number, length: number): number {
+    const n = ways.along(ax, az, bx, bz, markW, ++stamp, found);
     let best = Infinity;
     for (let i = 0; i < n; i++) {
-      const id = this.found[i]!, k = this.wayOf[id * 2]!;
-      if (capsule(ax, az, bx - ax, bz - az, xs[k]!, zs[k]!, xs[k + 1]!, zs[k + 1]!, this.wayOf[id * 2 + 1]!)) best = Math.min(best, hit.from);
+      const id = found[i]!, k = wayOf[id * 2]!;
+      if (capsule(ax, az, bx - ax, bz - az, xs[k]!, zs[k]!, xs[k + 1]!, zs[k + 1]!, wayOf[id * 2 + 1]!)) best = Math.min(best, hit.from);
     }
     return best * length;
   }
 
-  private readonly wall: { at: number; b: Building | null } = { at: Infinity, b: null };
+  const wall: { at: number; b: Building | null } = { at: Infinity, b: null };
   /** Metres from the start to the first wall that is not part of a rear wing or of the house itself. */
-  private toWall(ax: number, az: number, bx: number, bz: number, length: number, self: Building, wings: boolean): number {
-    const { wall } = this;
+  function toWall(ax: number, az: number, bx: number, bz: number, length: number, self: Building, wings: boolean): number {
     wall.at = Infinity;
     wall.b = null;
-    const n = this.walls.along(ax, az, bx, bz, this.markB, ++this.stamp, this.found);
+    const n = walls.along(ax, az, bx, bz, markB, ++stamp, found);
     const dx = bx - ax, dz = bz - az;
     for (let i = 0; i < n; i++) {
-      const b = this.list[this.found[i]!]!;
+      const b = list[found[i]!]!;
       if (b === self || (!wings && b.flags & BUILDING_FLAG.wing)) continue;
       const p = b.ring;
       for (let k = 0, j = p.length - 2; k < p.length; j = k, k += 2) {
@@ -332,32 +324,34 @@ export class PlotMaker {
   }
 
   /** Metres from the start to ground that cannot be a garden. */
-  private toOther(ax: number, az: number, dx: number, dz: number, length: number, own: number): number {
+  function toOther(ax: number, az: number, dx: number, dz: number, length: number, own: number): number {
     for (let s = 0.5; s < length; s++) {
-      const k = this.kindAt(ax + dx * s, az + dz * s);
+      const k = kindAt(ax + dx * s, az + dz * s);
       if (!isYard(k) && k !== own) return s - 0.5;
     }
     return Infinity;
   }
 
   /** The parts of a line that stand free: outside of ways, of buildings and of plots that win. */
-  private freeParts(ax: number, az: number, bx: number, bz: number, rank: number): Spans {
+  function freeParts(ax: number, az: number, bx: number, bz: number, { rank, own }: Pick<Plot, 'rank' | 'own'>): Spans {
     let spans: Spans = [0, 1];
     const dx = bx - ax, dz = bz - az;
-    const { xs, zs } = this.s.roads.lines;
-    let n = this.ways.along(ax, az, bx, bz, this.markW, ++this.stamp, this.found);
+    let n = ways.along(ax, az, bx, bz, markW, ++stamp, found);
     for (let i = 0; i < n && spans.length; i++) {
-      const id = this.found[i]!, k = this.wayOf[id * 2]!;
-      if (capsule(ax, az, dx, dz, xs[k]!, zs[k]!, xs[k + 1]!, zs[k + 1]!, this.wayOf[id * 2 + 1]! - ROOM * 0.5)) spans = cutSpan(spans, hit.from, hit.to);
+      const id = found[i]!, k = wayOf[id * 2]!;
+      if (capsule(ax, az, dx, dz, xs[k]!, zs[k]!, xs[k + 1]!, zs[k + 1]!, wayOf[id * 2 + 1]! - ROOM * 0.5)) spans = cutSpan(spans, hit.from, hit.to);
     }
     if (!spans.length) return spans;
     // Where the line runs through a building or along its wall. Two lines side by side find both cases.
     const l = Math.hypot(dx, dz) || 1;
+    for (let s = 0; s < l; s++) {
+      const k = kindAt(ax + (dx * (s + 0.5)) / l, az + (dz * (s + 0.5)) / l);
+      if (!isYard(k) && k !== own) spans = cutSpan(spans, s / l, (s + 1) / l);
+    }
     const ox = (-dz / l) * 0.16, oz = (dx / l) * 0.16;
-    n = this.walls.along(ax, az, bx, bz, this.markB, ++this.stamp, this.found);
-    const { crossings } = this;
+    n = walls.along(ax, az, bx, bz, markB, ++stamp, found);
     for (let i = 0; i < n && spans.length; i++) {
-      const p = this.list[this.found[i]!]!.ring;
+      const p = list[found[i]!]!.ring;
       for (const side of SIDES) {
         const sx = ax + ox * side, sz = az + oz * side;
         crossings.length = 0;
@@ -368,14 +362,14 @@ export class PlotMaker {
           const f = c0 / (c0 - c1);
           crossings.push(((px + (qx - px) * f - sx) * dx + (pz + (qz - pz) * f - sz) * dz) / (l * l));
         }
-        if (crossings.length > 2) crossings.sort(ascending);
+        crossings.sort(ascending);
         for (let k = 0; k + 1 < crossings.length; k += 2) if (crossings[k + 1]! > 0 && crossings[k]! < 1) spans = cutSpan(spans, crossings[k]!, crossings[k + 1]!);
       }
     }
     if (!spans.length) return spans;
-    n = this.fields!.along(ax, az, bx, bz, this.markP!, ++this.stamp, this.found);
+    n = fields.along(ax, az, bx, bz, markP, ++stamp, found);
     for (let i = 0; i < n && spans.length; i++) {
-      const q = this.plots[this.found[i]!]!;
+      const q = plots[found[i]!]!;
       if (q.rank <= rank) continue;
       let from = 0, to = 1;
       const a0 = (ax - q.x) * q.tx + (az - q.z) * q.tz, au = dx * q.tx + dz * q.tz;
@@ -395,50 +389,48 @@ export class PlotMaker {
     }
     return spans;
   }
-  private fields: Cells | null = null;
-  private markP: Int32Array | null = null;
 
   // ---------------------------------------------------------------- plots
 
-  private build(x0: number, z0: number): void {
+  function build(x0: number, z0: number): void {
     const near: Building[] = [];
-    for (const b of this.list) {
+    for (const b of list) {
       const x = b.ring[0]!, z = b.ring[1]!;
       if (x < x0 - REACH || x > x0 + CHUNK_SIZE + REACH || z < z0 - REACH || z > z0 + CHUNK_SIZE + REACH) continue;
       if (hasPlot(b)) near.push(b);
     }
-    for (const b of near) this.planned.add(b);
+    for (const b of near) planned.add(b);
     const done: { b: Building; p: Plot; sides: Sides }[] = [];
     for (const b of near) {
-      const front = this.frontOf(b);
+      const front = frontOf(b);
       if (front < 0) continue;
-      const made = this.plan(b, front);
+      const made = plan(b, front);
       if (!made) continue;
       done.push({ b, ...made });
-      this.plots.push(made.p);
+      plots.push(made.p);
     }
-    this.fields = new Cells(this.grid.x0, this.grid.z0, this.grid.w);
-    this.markP = new Int32Array(this.plots.length);
-    for (const [i, p] of this.plots.entries()) {
+    fields = new Cells(grid.x0, grid.z0, grid.w);
+    markP = new Int32Array(plots.length);
+    for (const [i, p] of plots.entries()) {
       let xa = Infinity, xb = -Infinity, za = Infinity, zb = -Infinity;
       for (const [u, v] of [[p.u0, p.back0], [p.u1, p.back1], [p.u0, p.front0], [p.u1, p.front1]] as const) {
         const x = p.x + p.tx * u + p.nx * v, z = p.z + p.tz * u + p.nz * v;
         xa = Math.min(xa, x); xb = Math.max(xb, x);
         za = Math.min(za, z); zb = Math.max(zb, z);
       }
-      this.fields.add(i, xa, za, xb, zb);
+      fields.add(i, xa, za, xb, zb);
     }
-    for (const { b, p, sides } of done) this.furnish(b, p, sides);
+    for (const { b, p, sides } of done) furnish(b, p, sides);
   }
 
-  private frontOf(b: Building): number {
+  function frontOf(b: Building): number {
     // Shared with the facades, so the door and the front garden are always on the same side.
     if (b.front > -2) return b.front;
-    const index = this.s.indexOf(b);
-    return index ? findFront(b, index, this.s.streets) : 0;
+    const index = indexOf(b);
+    return index ? findFront(b, index, streets) : 0;
   }
 
-  private plan(b: Building, front: number): { p: Plot; sides: Sides } | null {
+  function plan(b: Building, front: number): { p: Plot; sides: Sides } | null {
     const r = b.ring, n = r.length / 2;
     const ax = r[front * 2]!, az = r[front * 2 + 1]!, j = (front + 1) % n;
     const ex = r[j * 2]! - ax, ez = r[j * 2 + 1]! - az, l = Math.hypot(ex, ez);
@@ -452,25 +444,25 @@ export class PlotMaker {
     }
     if (rear > -2.5) return null;
     let wing = rear;
-    for (const w of this.wingOf.get(b) ?? []) for (let i = 0; i < w.ring.length; i += 2) wing = Math.min(wing, (w.ring[i]! - ax) * nx + (w.ring[i + 1]! - az) * nz);
+    for (const w of wingOf.get(b) ?? []) for (let i = 0; i < w.ring.length; i += 2) wing = Math.min(wing, (w.ring[i]! - ax) * nx + (w.ring[i + 1]! - az) * nz);
     wing = Math.max(wing, rear - 9);
     const shop = !isHouse(b.type, b.flags);
     const seed = b.seed * 7919 + b.index;
     const terrace = b.type === BUILDING.terrace || shop;
     const X = (u: number, v: number) => ax + tx * u + nx * v, Z = (u: number, v: number) => az + tz * u + nz * v;
-    const own = this.kindAt(X((w0 + w1) / 2, rear - 1.2), Z((w0 + w1) / 2, rear - 1.2));
+    const own = kindAt(X((w0 + w1) / 2, rear - 1.2), Z((w0 + w1) / 2, rear - 1.2));
 
     // Side to side. Houses of one row share the line between them; the house on the right side of it draws it.
     const mid = rear / 2;
     const side = (right: boolean): { at: number; draw: boolean; open: boolean; way: boolean } => {
       const s = right ? 1 : -1, u = right ? w1 : w0, reach = terrace ? 5 : 7;
       const x = X(u - s * 0.3, mid), z = Z(u - s * 0.3, mid), qx = X(u + s * reach, mid), qz = Z(u + s * reach, mid);
-      const gap = this.toWall(x, z, qx, qz, reach + 0.3, b, false) - 0.3;
-      const other = this.wall.b;
-      const way = this.toWay(x, z, qx, qz, reach + 0.3) - 0.3;
+      const gap = toWall(x, z, qx, qz, reach + 0.3, b, false) - 0.3;
+      const other = wall.b;
+      const way = toWay(x, z, qx, qz, reach + 0.3) - 0.3;
       if (way < gap) return { at: u + s * Math.max(0, way), draw: true, open: way > 1.7, way: true };
       if (gap === Infinity) return { at: u + s * (terrace ? 1.3 : 2.7), draw: true, open: !terrace, way: false };
-      const same = other !== null && this.planned.has(other) && this.faces(other, nx, nz) > 0.9;
+      const same = other !== null && planned.has(other) && faces(other, nx, nz) > 0.9;
       if (gap < 0.45) return { at: u, draw: !same || !right, open: false, way: false };
       if (same) return { at: u + (s * gap) / 2, draw: !right, open: gap > 3.6, way: false };
       return { at: u + s * Math.min(gap * 0.5, 2.7), draw: true, open: gap > 4.4, way: false };
@@ -480,28 +472,28 @@ export class PlotMaker {
 
     // To the back.
     const longest = shop ? 9 : terrace ? 22 : 27;
-    const usual = shop ? 7 : terrace ? 12 + hash2(this.streetOf(b), 3) * 4 : 19;
+    const usual = shop ? 7 : terrace ? 12 + hash2(streetOf(b), 3) * 4 : 19;
     let opposite = 0;
     let shy = false;
     const back = (u: number): number => {
       const x = X(u, rear + 0.2), z = Z(u, rear + 0.2), reach = longest * 2;
       const qx = X(u, rear - reach), qz = Z(u, rear - reach);
-      let d = this.toWall(x, z, qx, qz, reach + 0.2, b, false) - 0.2;
-      const other = this.wall.b;
+      let d = toWall(x, z, qx, qz, reach + 0.2, b, false) - 0.2;
+      const other = wall.b;
       let deep = Infinity;
       if (other && d > 1) {
         // Two gardens back to back share the ground between the houses. Anything else stands at the end of the garden.
-        if (this.planned.has(other) && this.faces(other, nx, nz) < -0.75) {
+        if (planned.has(other) && faces(other, nx, nz) < -0.75) {
           deep = d / 2;
           if (deep < longest) opposite = 1;
-          if (hash2(Math.min(this.streetOf(b), this.streetOf(other)), Math.max(this.streetOf(b), this.streetOf(other)) + 7) < 0.4 && deep > 6) {
+          if (hash2(Math.min(streetOf(b), streetOf(other)), Math.max(streetOf(b), streetOf(other)) + 7) < 0.4 && deep > 6) {
             // An alley between the two rows.
             shy = true;
             deep -= 0.65;
           }
         } else deep = d - 0.1;
       }
-      d = Math.min(this.toWay(x, z, qx, qz, reach + 0.2), this.toOther(x, z, -nx, -nz, Math.min(reach, deep), own)) - 0.2;
+      d = Math.min(toWay(x, z, qx, qz, reach + 0.2), toOther(x, z, -nx, -nz, Math.min(reach, deep), own)) - 0.2;
       if (d < deep) opposite = 0;
       deep = Math.min(deep, d);
       return deep > longest ? usual : Math.max(0, deep);
@@ -516,7 +508,7 @@ export class PlotMaker {
     const deepest = terrace ? 7.5 : 12;
     const ahead = (u: number): number => {
       const x = X(u, -0.2), z = Z(u, -0.2), qx = X(u, 15), qz = Z(u, 15);
-      return Math.min(this.toWay(x, z, qx, qz, 15.2), this.toWall(x, z, qx, qz, 15.2, b, true) - 1.5, this.toOther(x, z, nx, nz, 15, own)) - 0.2;
+      return Math.min(toWay(x, z, qx, qz, 15.2), toWall(x, z, qx, qz, 15.2, b, true) - 1.5, toOther(x, z, nx, nz, 15, own)) - 0.2;
     };
     let front0 = 0, front1 = 0;
     let free = false;
@@ -536,7 +528,7 @@ export class PlotMaker {
     if (depth < 1.2 && Math.max(front0, front1) < 0.4) return null;
     const p: Plot = {
       x: ax, z: az, tx, tz, nx, nz, u0, u1, back0, back1, front0, front1, w0, w1, rear, wing, seed,
-      rank: (Math.abs(nx * 0.29 + nz * 0.957) > 0.707 ? 1e6 : 0) + (seed % 999983), back: COVER.lawn, front: COVER.slabs,
+      rank: (Math.abs(nx * 0.29 + nz * 0.957) > 0.707 ? 1e6 : 0) + (seed % 999983), own, back: COVER.lawn, front: COVER.slabs,
       patio: Math.min(depth * 0.5, 1.4 + h(1) * 1.8), path: h(2) < 0.55 ? (h(3) < 0.5 ? -1 : 1) : 0, drive0: 1, drive1: 0, car: null, edges: [], things: [],
     };
     const k = h(4);
@@ -557,8 +549,8 @@ export class PlotMaker {
   }
 
   /** Cosine between the front of a building and a direction. */
-  private faces(b: Building, nx: number, nz: number): number {
-    const i = this.frontOf(b);
+  function faces(b: Building, nx: number, nz: number): number {
+    const i = frontOf(b);
     if (i < 0) return 0;
     const p = b.ring, j = (i + 1) % (p.length / 2);
     const ex = p[j * 2]! - p[i * 2]!, ez = p[j * 2 + 1]! - p[i * 2 + 1]!;
@@ -566,31 +558,30 @@ export class PlotMaker {
   }
 
   /** One number for all houses of a street, so a street has a style. */
-  private streetOf(b: Building): number {
-    const known = this.street.get(b);
+  function streetOf(b: Building): number {
+    const known = street.get(b);
     if (known !== undefined) return known;
-    const i = Math.max(0, this.frontOf(b)), p = b.ring, j = (i + 1) % (p.length / 2);
-    const found = this.s.streets.nearest((p[i * 2]! + p[j * 2]!) / 2, (p[i * 2 + 1]! + p[j * 2 + 1]!) / 2, near);
-    const street = found ? this.s.roads.name[near.edge]! || near.edge + 5000 : 1;
-    this.street.set(b, street);
-    return street;
+    const i = Math.max(0, frontOf(b)), p = b.ring, j = (i + 1) % (p.length / 2);
+    const found = streets.nearest((p[i * 2]! + p[j * 2]!) / 2, (p[i * 2 + 1]! + p[j * 2 + 1]!) / 2, near);
+    const name = found ? roads.name[near.edge]! || near.edge + 5000 : 1;
+    street.set(b, name);
+    return name;
   }
-  private readonly street = new Map<Building, number>();
 
   // ---------------------------------------------------------------- walls, fences, sheds
 
-  private line(p: Plot, u0: number, v0: number, u1: number, v1: number, kind: number, height: number, rgb: number, least = 0.45): void {
+  function line(p: Plot, u0: number, v0: number, u1: number, v1: number, kind: number, height: number, rgb: number, least = 1.3): void {
     const ax = p.x + p.tx * u0 + p.nx * v0, az = p.z + p.tz * u0 + p.nz * v0;
     const bx = p.x + p.tx * u1 + p.nx * v1, bz = p.z + p.tz * u1 + p.nz * v1;
     const l = Math.hypot(bx - ax, bz - az);
     if (l < least) return;
-    const free = this.freeParts(ax, az, bx, bz, p.rank);
+    const free = freeParts(ax, az, bx, bz, p);
     for (let i = 0; i < free.length; i += 2) {
       let s = free[i]!, t = free[i + 1]!;
       if ((t - s) * l < least) continue;
       if (kind === EDGE.hedge) {
         // A hedge is thick: it ends before the wall that it meets.
-        if ((t - s) * l < 1.2) continue;
+        if ((t - s) * l < 2.4) continue;
         s += 0.42 / l;
         t -= 0.42 / l;
       }
@@ -598,8 +589,8 @@ export class PlotMaker {
     }
   }
 
-  private furnish(b: Building, p: Plot, sides: Sides): void {
-    const street = this.streetOf(b);
+  function furnish(b: Building, p: Plot, sides: Sides): void {
+    const street = streetOf(b);
     const h = (k: number) => hash2(p.seed, k);
     // Half of the streets have old brick walls between the gardens, the others mostly fences.
     const old = b.type === BUILDING.terrace ? (hash2(street, 11) < 0.5 ? 0.62 : 0.2) : 0.12;
@@ -614,16 +605,16 @@ export class PlotMaker {
     if (depth > 1.2) {
       // At a street corner the garden has a brick wall to the pavement.
       const corner = (way: boolean, k: number): [number, number, number] => (way && h(21) < 0.8 ? [EDGE.brick, 1.85, brick] : pick(k));
-      if (sides.left) this.line(p, p.u0, p.rear, p.u0, p.back0, ...corner(sides.leftWay, 30));
-      if (sides.right) this.line(p, p.u1, p.rear, p.u1, p.back1, ...corner(sides.rightWay, 33));
+      if (sides.left) line(p, p.u0, p.rear, p.u0, p.back0, ...corner(sides.leftWay, 30));
+      if (sides.right) line(p, p.u1, p.rear, p.u1, p.back1, ...corner(sides.rightWay, 33));
       // Two gardens back to back have one fence. The direction of the front decides who draws it.
-      if (!sides.opposite || p.nx * 0.29 + p.nz * 0.957 > 0) this.line(p, p.u0, p.back0, p.u1, p.back1, ...pick(36));
+      if (!sides.opposite || p.nx * 0.29 + p.nz * 0.957 > 0) line(p, p.u0, p.back0, p.u1, p.back1, ...pick(36));
       // Beside the house: a wall with a gate in line with the rear wall.
-      if (p.w0 - p.u0 > 0.8 && p.drive0 !== p.u0 + 0.1) this.line(p, p.u0, p.rear + 1, p.w0, p.rear + 1, ...pick(39));
-      if (p.u1 - p.w1 > 0.8 && p.drive1 !== p.u1 - 0.1) this.line(p, p.w1, p.rear + 1, p.u1, p.rear + 1, ...pick(42));
+      if (p.w0 - p.u0 > 0.8 && p.drive0 !== p.u0 + 0.1) line(p, p.u0, p.rear + 1, p.w0, p.rear + 1, ...pick(39));
+      if (p.u1 - p.w1 > 0.8 && p.drive1 !== p.u1 - 0.1) line(p, p.w1, p.rear + 1, p.u1, p.rear + 1, ...pick(42));
     }
-    if (p.w0 - p.u0 > 0.8 && sides.left) this.line(p, p.u0, -0.6, p.u0, p.rear, ...pick(30));
-    if (p.u1 - p.w1 > 0.8 && sides.right) this.line(p, p.u1, -0.6, p.u1, p.rear, ...pick(33));
+    if (p.w0 - p.u0 > 0.8 && sides.left) line(p, p.u0, -0.6, p.u0, p.rear, ...pick(30));
+    if (p.u1 - p.w1 > 0.8 && sides.right) line(p, p.u1, -0.6, p.u1, p.rear, ...pick(33));
 
     const deep = Math.min(p.front0, p.front1);
     if (deep >= 0.6) {
@@ -640,21 +631,21 @@ export class PlotMaker {
         const drive = p.drive0 < p.drive1;
         const door = h(56) < 0.5 ? p.w0 + 0.45 : p.w1 - 1.45;
         const [g0, g1] = drive ? [p.drive0, p.drive1] : [door, door + 1];
-        this.line(p, p.u0, v(p.u0), Math.max(p.u0, g0), v(g0), kind, height, rgb, 0.3);
-        this.line(p, Math.min(p.u1, g1), v(g1), p.u1, v(p.u1), kind, height, rgb, 0.3);
-        if (kind === EDGE.low) for (const g of [g0 - 0.17, g1 + 0.17]) if (g > p.u0 + 0.3 && g < p.u1 - 0.3) this.thing(p, g, v(g), THING.post, 0.16, 0.16, height + 0.14, rgb);
+        line(p, p.u0, v(p.u0), Math.max(p.u0, g0), v(g0), kind, height, rgb, 0.4);
+        line(p, Math.min(p.u1, g1), v(g1), p.u1, v(p.u1), kind, height, rgb, 0.4);
+        if (kind === EDGE.low) for (const g of [g0 - 0.17, g1 + 0.17]) if (g > p.u0 + 0.3 && g < p.u1 - 0.3) thing(p, g, v(g), THING.post, 0.16, 0.16, height + 0.14, rgb);
         if (drive && door + 1 < g0) p.path = p.path || 1;
-        if (sides.left) this.line(p, p.u0, 0, p.u0, p.front0, kind, height, rgb, 0.3);
-        if (sides.right) this.line(p, p.u1, 0, p.u1, p.front1, kind, height, rgb, 0.3);
-      } else if (!sides.free && sides.left) this.line(p, p.u0, 0, p.u0, p.front0, EDGE.low, 0.5, brick, 0.3);
-      if (deep > 1.1 && h(57) < 0.4) this.thing(p, h(58) < 0.5 ? p.w0 + 0.55 : p.w1 - 0.55, 0.6, THING.bins, 0.3, 0.3, 1.05, h(59) < 0.6 ? 0x23282b : 0x2d4f38);
+        if (sides.left) line(p, p.u0, 0, p.u0, p.front0, kind, height, rgb, 0.9);
+        if (sides.right) line(p, p.u1, 0, p.u1, p.front1, kind, height, rgb, 0.9);
+      } else if (!sides.free && sides.left) line(p, p.u0, 0, p.u0, p.front0, EDGE.low, 0.5, brick, 0.9);
+      if (deep > 1.1 && h(57) < 0.4) thing(p, h(58) < 0.5 ? p.w0 + 0.55 : p.w1 - 0.55, 0.6, THING.bins, 0.3, 0.3, 1.05, h(59) < 0.6 ? 0x23282b : 0x2d4f38);
     }
     if (p.drive0 < p.drive1) {
       // The car stands before the house, or beside it when the front yard is short.
       const u = (p.drive0 + p.drive1) / 2, beside = u < p.w0 || u > p.w1;
       const v = Math.min(deep - 2.5, beside ? deep - 2.5 : 9);
       const x = p.x + p.tx * u + p.nx * v, z = p.z + p.tz * u + p.nz * v;
-      const free = v > (beside ? p.rear : 2.2) ? this.freeParts(x - p.nx * 2.3, z - p.nz * 2.3, x + p.nx * 2.3, z + p.nz * 2.3, p.rank) : [];
+      const free = v > (beside ? p.rear : 2.2) ? freeParts(x - p.nx * 2.3, z - p.nz * 2.3, x + p.nx * 2.3, z + p.nz * 2.3, p) : [];
       if (free.length === 2 && free[1]! - free[0]! === 1) p.car = [x, z, Math.atan2(p.nx, -p.nz)];
     }
     if (sides.shop || depth < 3.4) return;
@@ -662,27 +653,32 @@ export class PlotMaker {
     const inner = Math.max(p.back0, p.back1);
     if (h(61) < 0.5 && depth > 5) {
       const b2 = 0.75 + h(62) * 0.45, a = 0.95 + h(63) * 0.6;
-      this.thing(p, side < 0 ? p.u0 + 0.35 + b2 : p.u1 - 0.35 - b2, inner + 0.4 + a, THING.shed, a, b2, 1.95 + h(64) * 0.3, SHEDS[Math.floor(h(65) * SHEDS.length)]!);
+      thing(p, side < 0 ? p.u0 + 0.35 + b2 : p.u1 - 0.35 - b2, inner + 0.4 + a, THING.shed, a, b2, 1.95 + h(64) * 0.3, SHEDS[Math.floor(h(65) * SHEDS.length)]!);
     }
-    if (depth > 7 && h(66) < 0.05 && p.u1 - p.u0 > 4) this.thing(p, (p.u0 + p.u1) / 2 - side * 0.5, p.rear - depth * 0.55, THING.trampoline, 1.3, 1.3, 0.75, 0x2456a0);
+    if (depth > 7 && h(66) < 0.05 && p.u1 - p.u0 > 4) thing(p, (p.u0 + p.u1) / 2 - side * 0.5, p.rear - depth * 0.55, THING.trampoline, 1.3, 1.3, 0.75, 0x2456a0);
     for (let k = 0; k < 2; k++) {
       if (h(70 + k) > (p.back === COVER.lawn || p.back === COVER.soil ? 0.5 : 0.25)) continue;
       const size = 0.4 + h(72 + k) * 0.55;
       const far = p.rear - 2 - (depth - 3) * h(74 + k);
-      this.thing(p, side > 0 ? p.u0 + 0.3 + size : p.u1 - 0.3 - size, far, THING.bush, size, size, size * (1.5 + h(76 + k)), HEDGES[Math.floor(h(78 + k) * HEDGES.length)]!);
+      thing(p, side > 0 ? p.u0 + 0.3 + size : p.u1 - 0.3 - size, far, THING.bush, size, size, size * (1.5 + h(76 + k)), HEDGES[Math.floor(h(78 + k) * HEDGES.length)]!);
     }
   }
 
-  private thing(p: Plot, u: number, v: number, kind: number, a: number, b: number, height: number, rgb: number): void {
+  function thing(p: Plot, u: number, v: number, kind: number, a: number, b: number, height: number, rgb: number): void {
     const x = p.x + p.tx * u + p.nx * v, z = p.z + p.tz * u + p.nz * v;
     const r = Math.hypot(a, b);
     // Free when no line through its middle meets anything.
     for (const [dx, dz] of [[r, 0], [0, r]] as const) {
-      const free = this.freeParts(x - dx, z - dz, x + dx, z + dz, p.rank);
+      const free = freeParts(x - dx, z - dz, x + dx, z + dz, p);
       if (free.length !== 2 || free[0]! > 0 || free[1]! < 1) return;
     }
     p.things.push({ x, z, kind, a, b, height, rgb, yaw: Math.atan2(p.tz, p.tx) });
   }
+
+  let fields: Cells;
+  let markP: Int32Array;
+  build(cx * CHUNK_SIZE, cz * CHUNK_SIZE);
+  return plots;
 }
 
 interface Sides {

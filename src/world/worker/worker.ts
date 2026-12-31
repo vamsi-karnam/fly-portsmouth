@@ -9,7 +9,7 @@ import { triangleHeight, type HeightGrid } from '../build/heights';
 import { lakes } from '../build/lakes';
 import { markings, roadTopology, type RoadTopology } from '../build/markings';
 import { driveways, gardenThings, gardenWalls } from '../build/gardens';
-import { PlotMaker, type Plot } from '../build/plots';
+import { makePlots, type Plot } from '../build/plots';
 import { groundAreas, LAMP_STRIDE, openCoast, paintOverview, prepare, typeRaster, wallLines, type Area, type BaseData } from '../build/prepare';
 import { chunkProps } from '../build/props';
 import { SolidBuffer } from '../build/solid-buffer';
@@ -67,10 +67,10 @@ function plotsAt(cx: number, cz: number): readonly Plot[] {
   const key = chunkKey(cx, cz);
   let plots = plotsOf.get(key);
   if (!plots) {
-    plots = new PlotMaker(cx, cz, {
+    plots = makePlots(cx, cz, {
       roads: base.roads, areas, streets, edges: new Set(around(edgesOf, cx, cz)), buildings: buildingsAround(cx, cz),
       indexOf: (b) => regions.get(`${b.region.i}_${b.region.j}`),
-    }).plots;
+    });
   } else plotsOf.delete(key);
   plotsOf.set(key, plots);
   if (plotsOf.size > KEEP_PLOTS) plotsOf.delete(plotsOf.keys().next().value!);
@@ -201,9 +201,10 @@ const run: { [K in TaskName]: (args: Tasks[K]['args']) => Tasks[K]['result'] } =
     const out = new SolidBuffer();
     const extra = chunkProps(out, cx, cz, touching, controlsOf, lampList, placeList, own2, { roads: base.roads, topology, places: base.places, lamps: shared.lamps, height, region: regionAt(cx, cz) ?? null });
     const plots = plotsAt(cx, cz);
+    const first = out.triangles;
     gardenWalls(out, cx, cz, plots, height);
     out.startFine();
-    gardenThings(out, cx, cz, plots, height);
+    gardenThings(out, cx, cz, plots, height, first);
     return { markings: paint, props: out.build(), ...extra, bulbs: bulbStrings(shared.lamps, lampList, around(lampsOf, cx, cz)), drives: driveways(cx, cz, plots) };
   },
 };

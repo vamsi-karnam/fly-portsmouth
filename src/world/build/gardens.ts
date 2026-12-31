@@ -5,26 +5,34 @@ import { PATTERN, type SolidBuffer } from './solid-buffer';
 
 type Height = (x: number, z: number) => number;
 
-/** The most triangles of small things in a chunk. The terraces of Southsea have 1500 houses in one square. */
-const MOST_FINE = 16000;
+/** The most triangles of gardens in a chunk, with the small things. The terraces of Southsea have 1500 houses in one square. */
+const MOST = 24000;
 
 export function gardenWalls(out: SolidBuffer, cx: number, cz: number, plots: readonly Plot[], height: Height): void {
   out.at(0, 0, 0);
-  for (const p of plots) for (const e of p.edges) if (inside(e.ax + e.bx, e.az + e.bz, cx, cz, 2)) wall(out, e, height);
+  for (const p of plots) for (const e of p.edges) if (!short(e) && inside(e.ax + e.bx, e.az + e.bz, cx, cz, 2)) wall(out, e, height);
 }
 
-/** Tops of the walls, gate posts, sheds and bushes: only for the closest range. */
-export function gardenThings(out: SolidBuffer, cx: number, cz: number, plots: readonly Plot[], height: Height): void {
-  const first = out.triangles;
-  const own = plots.filter((p) => inside(p.x, p.z, cx, cz, 1) || p.edges.length > 0 || p.things.length > 0);
-  // Sheds first: they are the largest. When the room is gone the rest is left out, evenly over the chunk.
-  for (const p of own) for (const t of p.things) if (t.kind !== THING.bush && inside(t.x, t.z, cx, cz, 1)) thing(out, t, height);
-  const share = Math.min(1, Math.max(0, (MOST_FINE - (out.triangles - first)) / Math.max(1, own.length * 12)));
-  for (const p of own) {
-    if ((p.seed % 1009) / 1009 > share) continue;
-    for (const t of p.things) if (t.kind === THING.bush && inside(t.x, t.z, cx, cz, 1)) thing(out, t, height);
-    out.at(0, 0, 0);
-    for (const e of p.edges) if (inside(e.ax + e.bx, e.az + e.bz, cx, cz, 2)) trim(out, e, height);
+/** Pieces beside a gate or between two small front yards. Nobody sees them from far. */
+const short = (e: Edge): boolean => Math.hypot(e.bx - e.ax, e.bz - e.az) < 1.9;
+
+/** Tops of the walls, gate posts, sheds and bushes: only for the closest range. "first": triangles before the garden walls. */
+export function gardenThings(out: SolidBuffer, cx: number, cz: number, plots: readonly Plot[], height: Height, first: number): void {
+  // In a mixed order, so when the room is gone the rest is left out evenly over the chunk.
+  const own = plots.filter((p) => p.edges.length > 0 || p.things.length > 0).sort((p, q) => (p.seed % 1009) - (q.seed % 1009));
+  const end = first + MOST;
+  // Sheds and short walls first: they show the most.
+  for (const bushes of [false, true]) {
+    for (const p of own) {
+      if (out.triangles > end - 100) return;
+      for (const t of p.things) if ((t.kind === THING.bush) === bushes && inside(t.x, t.z, cx, cz, 1)) thing(out, t, height);
+      out.at(0, 0, 0);
+      for (const e of p.edges) {
+        if (!inside(e.ax + e.bx, e.az + e.bz, cx, cz, 2)) continue;
+        if (bushes) trim(out, e, height);
+        else if (short(e)) wall(out, e, height);
+      }
+    }
   }
 }
 
@@ -112,17 +120,13 @@ function wall(out: SolidBuffer, whole: Edge, height: Height): void {
   });
 }
 
-/** From close by a wall has its thickness and coping stones, and a railing has its bars. */
+/** From close by a wall has coping stones, a fence its rail, and a railing its bars. */
 function trim(out: SolidBuffer, whole: Edge, height: Height): void {
   const [nx, nz, l] = normalOf(whole);
   const { kind } = whole;
   if (kind === EDGE.hedge) return;
   pieces(whole, height, (e, ya, yb) => {
     const top = solidTop(e), fence = kind === EDGE.fence;
-    if (!fence) {
-      out.paint(e.rgb, 0, toneOf(whole)).pattern(PATTERN.brick);
-      for (const s of [0.11, -0.11]) sheet(out, e, nx, nz, s, s, ya, yb, FOOT, top);
-    }
     out.paint(fence ? e.rgb : COPING, 0, 0.88);
     lid(out, e, nx, nz, fence ? 0.045 : 0.15, ya + top + 0.02, yb + top + 0.02);
   });
