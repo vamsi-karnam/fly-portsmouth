@@ -69,6 +69,22 @@ export function footLevel(place: Place, c: Conditions): number {
   return day * wet * warm * sun * calm;
 }
 
+/** People who are out for a run, 0 to 1: before work, later on a free day, and a smaller round after work. */
+const JOG = {
+  work: [0, 0, 0, 0, 2, 22, 74, 100, 80, 46, 28, 20, 18, 16, 12, 12, 20, 40, 44, 30, 14, 6, 2, 0],
+  rest: [0, 0, 0, 0, 1, 8, 34, 70, 100, 98, 74, 44, 26, 18, 16, 18, 22, 24, 18, 10, 5, 2, 1, 0],
+};
+/** On Saturdays at nine some hundred people run five kilometres together along the sea front in Southsea. */
+const SATURDAY = 1.7;
+
+/** People who run in a kind of place, 0 to 1 and more on a Saturday at the shore. Rain and heat keep them at home sooner than cold does. */
+export function jogLevel(place: 'shore' | 'streets', c: Conditions): number {
+  const free = c.weekday === 0 || c.weekday === 6;
+  const together = place === 'shore' && c.weekday === 6 ? 1 + (SATURDAY - 1) * ramp(8.6, 9, c.hours) * (1 - ramp(9.8, 10.3, c.hours)) : 1;
+  const weather = (1 - Math.min(0.75, c.rain * 0.28)) * (0.6 + 0.4 * ramp(-3, 7, c.temperature)) * (1 - 0.5 * ramp(23, 31, c.temperature)) * (1 - 0.4 * ramp(10, 19, c.wind));
+  return (at(free ? JOG.rest : JOG.work, c.hours - 0.5) / 100) * together * weather * (0.6 + 0.4 * c.daylight);
+}
+
 /** Cycles and scooters compared with a dry mild day. */
 export const cycleLevel = (c: Conditions): number => (1 - Math.min(0.8, c.rain * 0.35)) * (0.45 + 0.55 * ramp(1, 14, c.temperature)) * (0.35 + 0.65 * c.daylight);
 

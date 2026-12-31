@@ -451,7 +451,7 @@ export class Street {
     if (this.perched < 2.2 - this.level * 0.3) return;
     let best: Person | null = null, least = 6.2 + this.level * 0.7;
     people.around(at.x, at.z, least, (p, d) => {
-      if (Math.abs(p.y + 1 - at.y) > 2.1 || p.busy || p.patience > 0 || p.look.body === 'runner' || !people.faces(p, at.x, at.z)) return;
+      if (Math.abs(p.y + 1 - at.y) > 2.1 || p.busy || p.patience > 0 || p.jogs || !people.faces(p, at.x, at.z)) return;
       if (p.kind) {
         if (this.photoIn > 0) return;
         this.photoIn = 9;
@@ -565,7 +565,7 @@ export class Street {
     // Somebody finds a snack in the bag.
     let best: Person | null = null, score = Infinity;
     this.people.around(x, z, reach, (p, d) => {
-      if (p.food || p.busy || p.umbrella || p.cart || p.dog || p.look.body === 'runner' || p.look.body === 'warden' || p.held === 'rod' || p.held === 'pint' || p.stance === 'lie' || p.slot?.roam || (d < 12 && d > 2)) return;
+      if (p.food || p.busy || p.umbrella || p.cart || p.dog || p.jogs || p.look.body === 'warden' || p.held === 'rod' || p.held === 'pint' || p.stance === 'lie' || p.slot?.roam || (d < 12 && d > 2)) return;
       const s = Math.abs(d - 30) + (p.stance === 'stand' ? 0 : 6);
       if (s < score) {
         score = s;

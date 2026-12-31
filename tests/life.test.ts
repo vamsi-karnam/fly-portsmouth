@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { BoatView } from '../src/life/draw/boats';
 import { Boats, meets, wallClock, type Boat } from '../src/life/sim/boats';
-import { footLevel, trafficLevel, type Conditions, type Place } from '../src/life/sim/demand';
+import { footLevel, jogLevel, trafficLevel, type Conditions, type Place } from '../src/life/sim/demand';
 import { Network } from '../src/life/sim/network';
 import { CAR_FERRY, CATAMARAN, DAY, HARBOUR_FERRY, HAYLING, HOVERCRAFT, SHIPS, list, rotate, season, week, type Table } from '../src/life/sim/timetable';
 import type { Vehicle } from '../src/life/sim/traffic';
@@ -263,6 +263,22 @@ describe('how busy the city is', () => {
     const share = (place: Place, c: Partial<Conditions>) => footLevel(place, { ...FAIR, ...c }) / footLevel(place, FAIR);
     expect(share('shore', { temperature: 3 })).toBeLessThan(share('shops', { temperature: 3 }));
   });
+
+  it('people run before work, later on a free day, and stay in when it pours', () => {
+    const run = (hours: number, c: Partial<Conditions> = {}, place: 'shore' | 'streets' = 'shore') => jogLevel(place, { ...FAIR, temperature: 12, weekday: weekday, ...c, hours });
+    const morning = run(7.5);
+    expect(morning).toBeGreaterThan(0.8);
+    expect(run(13)).toBeLessThan(morning * 0.3);
+    expect(run(18)).toBeGreaterThan(run(13));
+    expect(run(18)).toBeLessThan(morning * 0.7);
+    expect(run(2.5, { daylight: 0 })).toBeLessThan(0.01);
+    expect(run(7.5, { rain: 2 })).toBeLessThan(morning * 0.6);
+    expect(run(7.5, { daylight: 0, temperature: 4 })).toBeGreaterThan(morning * 0.35);
+    expect(run(9.25, { weekday: 0 })).toBeGreaterThan(run(7, { weekday: 0 }));
+    // On Saturday at nine they run together along the sea front, and only there.
+    expect(run(9.4, { weekday: saturday })).toBeGreaterThan(run(9.4, { weekday: 0 }) * 1.4);
+    expect(run(9.4, { weekday: saturday }, 'streets')).toBeCloseTo(run(9.4, { weekday: 0 }, 'streets'));
+  });
 });
 
 // ---------------------------------------------------------------- traffic and people on the real streets
@@ -292,6 +308,30 @@ function touch(a: Quad, b: Quad): boolean {
 
 describe.runIf(hasCity)('streets', () => {
   const city = hasCity ? streets(AREAS) : (null as unknown as Streets);
+
+  it.each([['South Parade', 2255, 1800], ['Old Portsmouth', 60, 720], ['Victoria Park', 950, -350], ['Guildhall', 1005, -26]] as const)('%s: people jog in the morning, and hardly anybody at noon or at night', (_, x, z) => {
+    const viewer = { x, z, sees: () => false }, dry = { ...FAIR, weekday: 3, temperature: 12 };
+    const joggers = (c: Conditions) => {
+      const { people } = town(city, 5), list = () => people.people.filter((p) => p.jogs);
+      people.populate(viewer, 176, 80, c, 0, Infinity);
+      const speeds: number[] = [];
+      let sum = 0;
+      for (let i = 0; i < 600; i++) {
+        people.populate(viewer, 176, 80, c, FRAME);
+        people.step(FRAME);
+        sum += list().length / 600;
+        if (i > 90 && i % 30 === 0) for (const p of list()) if (p.mode === 'walk') speeds.push(Math.hypot(p.x - p.lastX, p.z - p.lastZ) / FRAME);
+      }
+      return { n: sum, all: people.people.length, pace: speeds.sort((a, b) => a - b)[speeds.length >> 1] ?? 0 };
+    };
+    const morning = joggers({ ...dry, hours: 7.5 });
+    expect(morning.n).toBeGreaterThan(3.5);
+    expect(morning.n).toBeLessThan(morning.all * 0.5);
+    expect(morning.pace).toBeGreaterThan(2.2);
+    expect(morning.pace).toBeLessThan(4);
+    expect(joggers({ ...dry, hours: 13 }).n).toBeLessThan(morning.n * 0.6);
+    expect(joggers({ ...dry, hours: 3, daylight: 0 }).n).toBeLessThan(0.5);
+  }, 60_000);
 
   it('nobody sits below the deck of Harbour Station', () => {
     const { spots } = town(city, 1), low: string[] = [];

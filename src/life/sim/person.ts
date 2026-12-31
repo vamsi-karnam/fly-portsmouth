@@ -20,7 +20,7 @@ export type Held = 'phone' | 'cup' | 'pint' | 'umbrella' | 'rod' | 'net' | 'bags
 export type Cart = 'pushchair' | 'wheelchair' | 'mobility' | 'suitcase' | null;
 export type Body =
   | 'man' | 'manTee' | 'manWide' | 'manCap' | 'oldMan' | 'lad' | 'ladSummer' | 'woman' | 'womanTee' | 'womanDress' | 'womanCoat'
-  | 'nan' | 'lady' | 'girl' | 'child' | 'childCoat' | 'hooded' | 'runner' | 'sailor' | 'warden' | 'manCoat' | 'manBeanie' | 'womanMac';
+  | 'nan' | 'lady' | 'girl' | 'child' | 'childCoat' | 'hooded' | 'runner' | 'runnerCold' | 'sailor' | 'warden' | 'manCoat' | 'manBeanie' | 'womanMac';
 
 /** Voices of src/audio: see tools/audio/lines.json. */
 export const VOICE = { docker: 0, nan: 1, lad: 2, mum: 3, busdriver: 4, angler: 5, posh: 6, teen: 7, tourist: 8, trader: 9 } as const;
@@ -28,7 +28,7 @@ export const VOICE = { docker: 0, nan: 1, lad: 2, mum: 3, busdriver: 4, angler: 
 const VOICES: Record<Body, readonly number[]> = {
   man: [VOICE.docker, VOICE.trader], manTee: [VOICE.trader, VOICE.docker], manWide: [VOICE.docker], manCap: [VOICE.trader], oldMan: [VOICE.angler],
   lad: [VOICE.lad], ladSummer: [VOICE.lad], woman: [VOICE.mum], womanTee: [VOICE.mum], womanDress: [VOICE.mum], womanCoat: [VOICE.mum], nan: [VOICE.nan],
-  lady: [VOICE.posh], girl: [VOICE.teen], child: [VOICE.teen], childCoat: [VOICE.teen], hooded: [VOICE.lad], runner: [VOICE.lad], sailor: [VOICE.lad],
+  lady: [VOICE.posh], girl: [VOICE.teen], child: [VOICE.teen], childCoat: [VOICE.teen], hooded: [VOICE.lad], runner: [VOICE.lad], runnerCold: [VOICE.mum], sailor: [VOICE.lad],
   warden: [VOICE.trader], manCoat: [VOICE.docker, VOICE.trader], manBeanie: [VOICE.docker], womanMac: [VOICE.mum, VOICE.teen],
 };
 
@@ -99,6 +99,19 @@ export function dress(rng: Rng, t: Taste, as: 'any' | 'child' | 'parent' | 'angl
   return { body, upper, lower, tone: k < 0.8 ? k * 0.3 : 0.3 + (k - 0.8) * 3.4, scale: tall, voice: body === 'womanCoat' && as === 'old' ? VOICE.nan : rng.pick(VOICES[body]) };
 }
 
+/** Running clothes: bright tops, and brighter ones in the dark. In the cold with long sleeves and tights. */
+const SPORT = [0xe2715f, 0x2f4d77, 0xf2f04e, 0x4fa59a, 0xf0ede2, 0xd9486e, 0x5a4a9c] as const;
+const SAFE = [0xe6f03a, 0xff7a2e, 0xf2f04e, 0xf0ede2] as const;
+export function sportswear(rng: Rng, t: Taste): Look {
+  const woman = rng.chance(0.46), cold = rng.next() < t.coats;
+  const body: Body = woman ? (cold ? 'runnerCold' : 'womanTee') : cold ? 'man' : 'runner';
+  const { tone } = dress(rng, t, 'young');
+  return {
+    body, tone, upper: rng.pick(t.night || (t.wet && rng.chance(0.5)) ? SAFE : SPORT), lower: rng.pick([0x202328, 0x202328, 0x2a3148] as const),
+    scale: woman ? rng.range(0.91, 0.98) : rng.range(0.97, 1.06), voice: woman ? VOICE.mum : VOICE.lad,
+  };
+}
+
 export const isChild = (b: Body): boolean => b === 'child' || b === 'childCoat';
 
 export class Person {
@@ -147,6 +160,8 @@ export class Person {
   cartColour = 0;
   dog = false;
   umbrella = false;
+  /** Out for a run: does not stop for a chat, a snack or a bench. */
+  jogs = false;
   /** Muck on the clothes, 0 to 1. */
   splat = 0;
 

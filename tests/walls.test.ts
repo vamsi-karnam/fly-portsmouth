@@ -1,7 +1,7 @@
 /// <reference types="node" />
 /**
  * Nobody walks through a wall. The test runs the real simulation with all houses and landmarks at places in the whole
- * city, by day and in the evening, with a gull that makes people run after it. It has its own list of outlines, so it does not
+ * city, by day, in the evening and at some places in the morning, when people jog, with a gull that makes people run after it. It has its own list of outlines, so it does not
  * trust the code that it checks. The railway is there too: its embankments, its closed level crossing and its tracks, where
  * nobody may stand.
  *
@@ -39,6 +39,9 @@ const PLACES: readonly (readonly [string, number, number])[] = ([
 ] as [string, number, number][]).filter(([name]) => !only || name === only);
 const DAY: Conditions = { hours: 13, weekday: 6, rain: 0, temperature: 19, cloud: 0.2, wind: 3, daylight: 1 };
 const EVENING: Conditions = { hours: 18.7, weekday: 5, rain: 0, temperature: 9, cloud: 0.4, wind: 4, daylight: 0.1 };
+/** Early on a working day, when many people run. */
+const MORNING: Conditions = { hours: 7.5, weekday: 3, rain: 0, temperature: 12, cloud: 0.4, wind: 3, daylight: 1 };
+const JOGGED = new Set(['Old Portsmouth', 'High Street, Old Portsmouth', 'Clarence Pier', 'South Parade', 'Eastney', 'Guildhall', 'The Hard', 'Hilsea', 'Port Solent', 'Harbour Station', 'Cosham level crossing']);
 const FRAME = 1 / 30;
 const MINUTES = Number(process.env.WALLS_MINUTES ?? 0.5);
 
@@ -136,7 +139,7 @@ function watch(city: Streets, blocks: Blocks, tracks: Tracks, closed: readonly (
   traffic.populate(viewer, 320, 52, c, 0, Infinity);
   people.populate(viewer, 176, 80, c, 0, Infinity);
   const causes: Record<string, number> = {}, faults: string[] = [];
-  const out: Result = { place, when: c === DAY ? 'day' : 'evening', people: 0, wanted: 0, inside: 0, crossings: 0, onTrack: 0, stuck: 0, trembling: 0, ms: 0, causes, faults, odd: [] };
+  const out: Result = { place, when: c === DAY ? 'day' : c === MORNING ? 'morning' : 'evening', people: 0, wanted: 0, inside: 0, crossings: 0, onTrack: 0, stuck: 0, trembling: 0, ms: 0, causes, faults, odd: [] };
   const was = new Map<Person, { x: number; z: number; walked: number; far: number }>();
   const stuck = new Set<Person>(), trembling = new Set<Person>(), within = new Set<Person>();
   let gull: Person | null = null, warden: Person | null = null;
@@ -235,9 +238,10 @@ describe.runIf(hasCity)('walls', () => {
   const results: Result[] = [];
 
   it.each(PLACES)('%s: nobody walks through a wall', (...place) => {
-    for (const c of [DAY, EVENING]) results.push(watch(city, blocks, tracks, closed, place, c, MINUTES));
+    const times = JOGGED.has(place[0]) ? [DAY, EVENING, MORNING] : [DAY, EVENING];
+    for (const c of times) results.push(watch(city, blocks, tracks, closed, place, c, MINUTES));
     if (process.env.WALLS_REPORT) writeFileSync(process.env.WALLS_REPORT, JSON.stringify(results, null, 1));
-    else for (const r of results.slice(-2)) expect(r).toMatchObject({ inside: 0, crossings: 0, onTrack: 0, stuck: 0, trembling: 0, faults: [], odd: [] });
+    else for (const r of results.slice(-times.length)) expect(r).toMatchObject({ inside: 0, crossings: 0, onTrack: 0, stuck: 0, trembling: 0, faults: [], odd: [] });
   }, 600_000);
 
   // Last, because it makes the footways of the whole city.

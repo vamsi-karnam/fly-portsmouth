@@ -39,6 +39,7 @@ export const BODIES = {
   childCoat: { legs: 'trousers', sleeves: 'long', hair: 'beanie', build: 'slim', child: true, coat: true },
   hooded: { legs: 'trousers', sleeves: 'long', hair: 'hood', build: 'medium', coat: true },
   runner: { legs: 'shorts', sleeves: 'none', hair: 'short', build: 'slim' },
+  runnerCold: { legs: 'trousers', sleeves: 'long', hair: 'bun', build: 'slim' },
   sailor: { legs: 'trousers', sleeves: 'long', hair: 'sailor', build: 'medium' },
   warden: { legs: 'trousers', sleeves: 'long', hair: 'cap', build: 'wide', vest: true },
   manCoat: { legs: 'trousers', sleeves: 'long', hair: 'short', build: 'medium', coat: true },
@@ -125,7 +126,7 @@ export function bodyShape(kind: BodyKind, near: boolean): Shape {
     if (b.legs === 'shorts') s.bar([x, 0.72, 0], [x, 0.58, 0], 0.084 * k, 0.082 * k, limb).ink(WHITE, ROLE.skin).bar([x, 0.6, 0], [x * 0.96, knee - 0.01, 0], 0.06, 0.056, limb);
     s.bone(shin).ink(WHITE, bare ? ROLE.skin : ROLE.cloth);
     s.bar([x * 0.96, knee + 0.025, 0], [x * 0.96, 0.075, 0.012], 0.056, bare ? 0.036 : 0.046, limb);
-    s.ink(woman ? 0x4a3a34 : kind === 'runner' ? 0xe8e8e8 : 0x26272a).box(x * 0.96, 0.042, -0.035, 0.088, 0.084, 0.25, 0.8);
+    s.ink(woman ? 0x4a3a34 : kind === 'runner' || kind === 'runnerCold' ? 0xe8e8e8 : 0x26272a).box(x * 0.96, 0.042, -0.035, 0.088, 0.084, 0.25, 0.8);
   }
   s.bone(BONE.none);
   return s;

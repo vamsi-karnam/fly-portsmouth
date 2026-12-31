@@ -7,9 +7,9 @@
  */
 import { Rng } from '../../core/rng';
 import { TOUCH } from './bends';
-import { footLevel, ramp, type Conditions } from './demand';
+import { footLevel, jogLevel, ramp, type Conditions } from './demand';
 import { clamp, wrapAngle } from './path';
-import { dress, isChild, Person, taste, type Arms, type Food, type Look, type Taste } from './person';
+import { dress, isChild, Person, sportswear, taste, type Arms, type Food, type Look, type Taste } from './person';
 import type { Slot, Spot, Spots, Thing } from './spots';
 import type { Traffic, Vehicle, Viewer } from './traffic';
 import type { Walls } from './walls';
@@ -50,6 +50,9 @@ export interface Scrap {
 
 /** People for each sample of the ways at the busiest time. */
 const DENSITY = 0.24;
+/** The same for people who run, and the largest share of all people that they can be. */
+const JOGGERS = 0.16, RUNNING = 0.2;
+const SHOPS = CATEGORIES.indexOf('shops'), SHORE = CATEGORIES.indexOf('shore'), HOMES = CATEGORIES.indexOf('homes');
 /** From this distance the warden walks straight to the gull, metres. */
 const HUNT = 45;
 /** Directions of a step away from a vehicle, radians from the straight one. */
@@ -78,6 +81,8 @@ export class People {
   private foods = 1;
   private readonly near: number[] = [];
   private readonly sums: number[] = [];
+  /** The same for people who run: they like the sea front, the parks and quiet streets, and not the shops. */
+  private readonly tracks: number[] = [];
   private nearX = Infinity;
   private nearZ = Infinity;
   private nearR = 0;
@@ -107,24 +112,29 @@ export class People {
     this.again -= dt;
     if (this.again <= 0 || Math.hypot(viewer.x - this.nearX, viewer.z - this.nearZ) > 14 || radius !== this.nearR) this.gather(viewer.x, viewer.z, radius, c);
     const total = this.sums[this.sums.length - 1] ?? 0;
-    const walkers = Math.min(limit * 0.68, total * DENSITY + (total > 0.5 ? 1 : 0));
+    const joggers = Math.min(limit * RUNNING, (this.tracks[this.tracks.length - 1] ?? 0) * JOGGERS);
+    const walkers = Math.min(limit * 0.68 - joggers, total * DENSITY + (total > 0.5 ? 1 : 0));
     let stay = 0;
     for (const s of this.spots.open.values()) stay += s.want;
     const staying = Math.min(limit * 0.45, 4 + walkers * 0.75, stay);
-    this.wantedCount = Math.round(walkers + staying);
+    this.wantedCount = Math.round(walkers + joggers + staying);
 
-    let moving = 0, still = 0;
+    let moving = 0, still = 0, running = 0;
     for (const p of this.people) {
       const d = Math.hypot(p.x - viewer.x, p.z - viewer.z);
       if (!p.leaving && (d > radius * 1.15 + 12 || (p.idle > 40 && !viewer.sees(p.x, p.z)))) this.leave(p);
       if (p.leaving) continue;
       if (p.spot) still++;
+      else if (p.jogs) running++;
       else moving++;
     }
-    if (moving > walkers * 1.2 + 2 || still > staying * 1.25 + 2) {
+    if (running > joggers * 1.2 + 2) {
+      const p = this.rng.pick(this.people.filter((o) => o.jogs && !o.leaving));
+      if (!viewer.sees(p.x, p.z) && !p.busy) this.leave(p.leader ?? p);
+    } else if (moving > walkers * 1.2 + 2 || still > staying * 1.25 + 2) {
       // Nightfall or rain: people whom nobody sees go home first.
       const p = this.people[this.rng.int(this.people.length)]!;
-      if (!viewer.sees(p.x, p.z) && !p.busy && (moving > walkers * 1.2 + 2 ? !p.spot : p.spot !== null)) this.leave(p.leader ?? p);
+      if (!viewer.sees(p.x, p.z) && !p.busy && !p.jogs && (moving > walkers * 1.2 + 2 ? !p.spot : p.spot !== null)) this.leave(p.leader ?? p);
     }
     if (fresh) {
       let made = 0, n = 1;
@@ -138,12 +148,18 @@ export class People {
         moving += n;
         made += n;
       }
+      for (let i = joggers * 3; i > 0 && made < fresh && running + 0.5 < joggers; i--) {
+        n = this.spawnWalkers(viewer, radius, true, true);
+        running += n;
+        made += n;
+      }
       return made < fresh;
     }
     this.spawnIn -= dt;
     if (this.spawnIn > 0) return true;
     this.spawnIn = 0.2;
     if (moving < walkers) moving += this.spawnWalkers(viewer, radius, false);
+    if (running + 0.5 < joggers) this.spawnWalkers(viewer, radius, false, true);
     if (still < staying) this.fillSpot(viewer, false);
     return true;
   }
@@ -154,9 +170,9 @@ export class People {
     this.nearR = radius;
     this.again = 5;
     for (const [k, name] of CATEGORIES.entries()) this.levels[k] = footLevel(name, c);
-    this.near.length = this.sums.length = 0;
-    let sum = 0;
-    const { ways } = this;
+    this.near.length = this.sums.length = this.tracks.length = 0;
+    let sum = 0, track = 0;
+    const { ways } = this, front = jogLevel('shore', c), streets = jogLevel('streets', c);
     ways.around(x, z, radius, (i) => {
       if (!this.footing.firm(ways.sampleEdge[i]!)) return;
       let w = 0;
@@ -164,6 +180,9 @@ export class People {
       if (w < 0.004) return;
       this.near.push(i);
       this.sums.push((sum += w));
+      const pull = (k: number) => ways.samplePull[i * this.levels.length + k]!;
+      const green = ways.isFoot(ways.sampleEdge[i]!) ? 0.35 : 0;
+      this.tracks.push((track += (Math.min(1, pull(SHORE)) * front + (green + Math.min(0.5, pull(HOMES)) * 0.5) * streets) / (1 + pull(SHOPS) * 2)));
     });
     this.spots.gather(x, z, radius, c);
   }
@@ -194,16 +213,16 @@ export class People {
   }
 
   /** One person, a pair, a family, a runner ... at a random place on the ways. Returns how many. */
-  private spawnWalkers(viewer: Viewer, radius: number, anywhere: boolean): number {
-    const { rng, ways } = this;
-    const total = this.sums[this.sums.length - 1];
+  private spawnWalkers(viewer: Viewer, radius: number, anywhere: boolean, jogs = false): number {
+    const { rng, ways } = this, sums = jogs ? this.tracks : this.sums;
+    const total = sums[sums.length - 1];
     if (!total) return 0;
     for (let attempt = 0; attempt < 6; attempt++) {
       const r = rng.next() * total;
-      let lo = 0, hi = this.sums.length - 1;
+      let lo = 0, hi = sums.length - 1;
       while (lo < hi) {
         const mid = (lo + hi) >> 1;
-        if (this.sums[mid]! < r) lo = mid + 1;
+        if (sums[mid]! < r) lo = mid + 1;
         else hi = mid;
       }
       const i = this.near[lo]!;
@@ -215,14 +234,14 @@ export class People {
       const side = rng.chance(0.5) ? 1 : -1;
       if (!ways.hasSide(e, side)) continue;
       const at = clamp(ways.sampleAt[i]! + rng.range(-SAMPLE / 2, SAMPLE / 2), 0.2, ways.lengthOf(e) - 0.2);
-      const n = this.spawnAt(e, side, at, i);
+      const n = this.spawnAt(e, side, at, i, jogs);
       if (n) return n;
     }
     return 0;
   }
 
   /** Puts a new person or group on a way. Used by the tests too. */
-  spawnAt(e: number, side: 1 | -1, at: number, sample = -1): number {
+  spawnAt(e: number, side: 1 | -1, at: number, sample = -1, jogs = false): number {
     const { rng, ways } = this;
     const c = this.c!;
     const x = sample >= 0 ? ways.sampleX[sample]! : this.nearX, z = sample >= 0 ? ways.sampleZ[sample]! : this.nearZ;
@@ -230,7 +249,7 @@ export class People {
     const wide = ways.isFoot(e) ? ways.roads.width[e]! > 1.9 : true;
     const kind = rng.next();
     const promenade = t.shore && ways.isFoot(e);
-    let look = dress(rng, t);
+    const look = dress(rng, t);
     let pace = look.body === 'oldMan' || look.body === 'nan' || look.body === 'lady' ? rng.range(0.85, 1.1) : rng.range(1.2, 1.55);
     const morning = c.hours > 6 && c.hours < 10 ? 1 : 0.5;
     const p = this.create(look, 0);
@@ -251,11 +270,13 @@ export class People {
       return 0;
     }
     let n = 1;
-    if (kind < (t.shore ? 0.07 : 0.035) * morning * (t.night ? 0.3 : 1)) {
+    if (jogs || kind < (t.shore ? 0.07 : 0.035) * morning * (t.night ? 0.3 : 1)) {
       // A runner.
-      look = { ...look, body: 'runner', upper: rng.pick([0xe2715f, 0x2f4d77, 0xf2f04e, 0x4fa59a, 0xf0ede2]), lower: 0x202328, voice: look.voice };
-      p.look = look;
-      pace = rng.range(2.7, 3.5);
+      p.jogs = true;
+      p.look = sportswear(rng, t);
+      pace = rng.range(2.6, 3.5);
+      // Some go with a friend.
+      if (jogs && wide && rng.chance(0.2)) n += this.friend(p, sportswear(rng, t), 0.75, 0.1);
     } else if (promenade && kind < 0.105 && !t.night) {
       p.cart = 'mobility';
       p.stance = 'wheel';
@@ -290,8 +311,11 @@ export class People {
       if (wide && rng.chance(0.2)) n += this.friend(p, dress(rng, t), 0.05, 1.05);
     }
     p.pace = pace;
-    for (const f of p.friends) f.pace = pace;
-    if (!p.cart && look.body !== 'runner' && !p.dog) {
+    for (const f of p.friends) {
+      f.pace = pace;
+      f.jogs = p.jogs;
+    }
+    if (!p.cart && !p.jogs && !p.dog) {
       const food = sample >= 0 ? this.snack(sample, t) : null;
       const near = sample >= 0 ? ways.samplePull[sample * CATEGORIES.length + 3]! : 0;
       if (food) this.giveFood(p, food);
@@ -665,7 +689,7 @@ export class People {
 
   /** Sometimes a walker has a rest: a free bench, a queue, a view. */
   private dropIn(p: Person): boolean {
-    if (p.friends.length || p.leader || p.cart || p.dog || p.look.body === 'runner' || !this.rng.chance(0.4)) return false;
+    if (p.friends.length || p.leader || p.cart || p.dog || p.jogs || !this.rng.chance(0.4)) return false;
     for (const s of this.spots.open.values()) {
       if (s.have >= s.want || Math.hypot(s.x - p.x, s.z - p.z) > 16) continue;
       const slot = s.slots.find((o) => !o.person && o.role !== 'child' && o.role !== 'angler' && !o.roam);
