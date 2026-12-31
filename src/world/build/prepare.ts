@@ -105,26 +105,23 @@ export function wallLines(ground: GroundData, areas: readonly Area[]): Float32Ar
   return out.concat(dockLines(areas));
 }
 
-/** Edges of the docks as closed lines, with the land on the left. */
-function dockLines(areas: readonly Area[]): Float32Array[] {
-  const out: Float32Array[] = [];
-  for (const a of areas) {
-    if (a.type !== GROUND.dock) continue;
-    for (const [n, ring] of a.rings.entries()) {
-      // Close the ring, and turn it so that the land (outside the dock) is on the left.
-      let area = 0;
-      for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) area += ring[j]! * ring[i + 1]! - ring[i]! * ring[j + 1]!;
-      const flat = new Float32Array(ring.length + 2);
-      const forward = area < 0 === n > 0;
-      for (let i = 0; i <= ring.length; i += 2) {
-        const s = (forward ? i : ring.length * 2 - i) % ring.length;
-        flat[i] = ring[s]!;
-        flat[i + 1] = ring[s + 1]!;
-      }
-      out.push(flat);
+const dockLines = (areas: readonly Area[]): Float32Array[] => areas.filter((a) => a.type === GROUND.dock).flatMap(waterLines);
+
+/** The edges of a dock or a lake as closed lines, islands included, with the land on the left. */
+export function waterLines(a: Area): Float32Array[] {
+  return a.rings.map((ring, n) => {
+    // Close the ring, and turn it so that the land (outside the water) is on the left.
+    let area = 0;
+    for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) area += ring[j]! * ring[i + 1]! - ring[i]! * ring[j + 1]!;
+    const flat = new Float32Array(ring.length + 2);
+    const forward = area < 0 === n > 0;
+    for (let i = 0; i <= ring.length; i += 2) {
+      const s = (forward ? i : ring.length * 2 - i) % ring.length;
+      flat[i] = ring[s]!;
+      flat[i + 1] = ring[s + 1]!;
     }
-  }
-  return out;
+    return flat;
+  });
 }
 
 /**

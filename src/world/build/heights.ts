@@ -28,6 +28,15 @@ export function triangleHeight(g: HeightGrid, x: number, z: number): number {
   return se + (1 - tx) * (sw - se) + (1 - tz) * (ne - se);
 }
 
+/** The terrain of one square as it is drawn with larger triangles. */
+export function drawnGrid(g: HeightGrid, x0: number, z0: number, size: number, step: number): HeightGrid {
+  if (step <= g.step) return g;
+  const n = Math.round(size / step) + 1;
+  const h = new Float32Array(n * n);
+  for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++) h[k++] = triangleHeight(g, x0 + i * step, z0 + j * step);
+  return { x0, z0, step, nx: n, nz: n, h };
+}
+
 export const inGrid = (g: HeightGrid, x: number, z: number): boolean =>
   x >= g.x0 && z >= g.z0 && x < g.x0 + (g.nx - 1) * g.step && z < g.z0 + (g.nz - 1) * g.step;
 

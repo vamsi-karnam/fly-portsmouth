@@ -329,11 +329,21 @@ export class CityQuery implements WorldQuery {
 
   /** Height of the calm water at a position: the tide, the level of a lake, or -Infinity on dry ground. */
   waterLevel(x: number, z: number): number {
+    const lake = this.lakeLevel(x, z);
+    return lake > -Infinity ? lake : this.tideLevel(x, z);
+  }
+
+  /** The level of the lake at a position, or -Infinity. The ground of the survey is the water itself there, so its height does not count. */
+  private lakeLevel(x: number, z: number): number {
+    if (this.isWaterAt || !this.model || !this.lakes.length || this.groundType(x, z) !== GROUND.lake) return -Infinity;
+    for (const l of this.lakes) if (x > l.x0 && x < l.x1 && z > l.z0 && z < l.z1 && insideFlat(l.ring, x, z)) return l.level;
+    return -Infinity;
+  }
+
+  /** The level of the sea where it covers the ground, or -Infinity. */
+  private tideLevel(x: number, z: number): number {
     if (this.isWaterAt) return this.isWaterAt(x, z) ? this.seaLevel : -Infinity;
     const m = this.model;
-    if (m && this.lakes.length && this.groundType(x, z) === GROUND.lake) {
-      for (const l of this.lakes) if (x > l.x0 && x < l.x1 && z > l.z0 && z < l.z1 && insideFlat(l.ring, x, z)) return l.level;
-    }
     if (this.groundHeight(x, z) >= this.seaLevel) return -Infinity;
     // Low land behind the sea defences stays dry.
     if (m && inGrid(m.land, x, z)) {
@@ -388,8 +398,9 @@ export class CityQuery implements WorldQuery {
     const ground = this.groundHeight(x, z);
     hit.label = undefined;
     hit.wall = 0;
-    const water = this.waterLevel(x, z);
-    if (water > ground) {
+    const lake = this.lakeLevel(x, z);
+    const water = lake > -Infinity ? lake : this.tideLevel(x, z);
+    if (lake > -Infinity || water > ground) {
       hit.y = water;
       hit.kind = 'water';
     } else {
@@ -453,7 +464,9 @@ export class CityQuery implements WorldQuery {
       if (this.pushOut(pos, radius, s.xs, s.zs, 0, s.xs.length, () => s.top, outNormal)) contact = true;
     }
     // A deck counts as the floor only when the bird is above it or just at its edge.
-    const floor = Math.max(this.groundHeight(pos.x, pos.z), this.waterLevel(pos.x, pos.z), this.deckAt(pos.x, pos.z, pos.y + 0.5)) + radius;
+    const lake = this.lakeLevel(pos.x, pos.z);
+    const flat = lake > -Infinity ? lake : Math.max(this.groundHeight(pos.x, pos.z), this.tideLevel(pos.x, pos.z));
+    const floor = Math.max(flat, this.deckAt(pos.x, pos.z, pos.y + 0.5)) + radius;
     if (pos.y < floor) {
       pos.y = floor;
       outNormal.y += 1;

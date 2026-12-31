@@ -2,6 +2,7 @@
 import { CHUNK_SIZE, ROAD, ROAD_FLAG, type GroundData, type RoadData } from '../../core/city';
 import { hash2 } from '../../core/rng';
 import { isMotor } from './city-index';
+import type { Shore } from './lakes';
 import type { SolidBuffer } from './solid-buffer';
 
 type Height = (x: number, z: number) => number;
@@ -11,6 +12,7 @@ const COPING = 0xb8b2a5;
 const CONCRETE = 0xa7a59f;
 const RAIL = 0x5d6a72;
 const TIMBER = 0x6d5a45;
+const EARTH = 0x5f5a45;
 
 /** Vertical wall with a coping stone along each wall line inside the chunk. Land is on the left of the line. */
 export function quayWalls(out: SolidBuffer, walls: readonly Float32Array[], cx: number, cz: number, land: Height): void {
@@ -44,6 +46,72 @@ export function quayWalls(out: SolidBuffer, walls: readonly Float32Array[], cx: 
       }
     }
   }
+}
+
+/**
+ * The bank between the ground and the water of a lake. The ground is cut along the edge of the lake and the water lies
+ * lower, so without a bank the sky shows between them.
+ */
+export function lakeBanks(out: SolidBuffer, shores: readonly Shore[], cx: number, cz: number, land: Height): void {
+  const x0 = cx * CHUNK_SIZE, z0 = cz * CHUNK_SIZE;
+  out.at(0, 0, 0);
+  for (const { lines, level, stone } of shores) {
+    const low = level - 0.35;
+    for (const line of lines) {
+      const across = corners(line);
+      for (let i = 0; i + 3 < line.length; i += 2) {
+        const ax = line[i]!, az = line[i + 1]!, bx = line[i + 2]!, bz = line[i + 3]!;
+        const l = Math.hypot(bx - ax, bz - az);
+        if (l < 0.05) continue;
+        const n = Math.max(1, Math.ceil(l / 3.5));
+        for (let k = 0; k < n; k++) {
+          const s0 = k / n, s1 = (k + 1) / n;
+          const px = ax + (bx - ax) * s0, pz = az + (bz - az) * s0, qx = ax + (bx - ax) * s1, qz = az + (bz - az) * s1;
+          const mx = (px + qx) / 2, mz = (pz + qz) / 2;
+          if (mx < x0 || mz < z0 || mx >= x0 + CHUNK_SIZE || mz >= z0 + CHUNK_SIZE) continue;
+          const h0 = Math.max(low + 0.2, land(px, pz) + 0.05), h1 = Math.max(low + 0.2, land(qx, qz) + 0.05);
+          if (Math.max(h0, h1) < level - 0.1) continue;
+          // Towards the water, which is on the right. At a corner both sides share one direction, so no gap opens there.
+          const nx = (bz - az) / -l, nz = (bx - ax) / l;
+          const [ux, uz] = k ? [nx, nz] : [across[i]!, across[i + 1]!];
+          const [vx, vz] = k < n - 1 ? [nx, nz] : [across[i + 2]!, across[i + 3]!];
+          const p = (d: number, y: number): [number, number, number] => [px + ux * d, y, pz + uz * d];
+          const q = (d: number, y: number): [number, number, number] => [qx + vx * d, y, qz + vz * d];
+          const tone = 0.92 + hash2(i + k, Math.round(ax)) * 0.14;
+          if (stone) {
+            out.paint(STONE, 0, tone);
+            out.quad(q(0.12, low), p(0.12, low), p(0.12, h0 - 0.1), q(0.12, h1 - 0.1));
+            out.paint(COPING, 0, tone);
+            out.quad(q(0.2, h1 - 0.14), p(0.2, h0 - 0.14), p(0.2, h0), q(0.2, h1));
+            out.quad(q(0.2, h1), p(0.2, h0), p(-0.5, h0), q(-0.5, h1));
+          } else {
+            // The slope begins well under the ground, which is cut up to half a metre beside the line.
+            out.paint(EARTH, 0, tone);
+            out.quad(q(0.2 + Math.max(0, h1 - level) * 0.8, low), p(0.2 + Math.max(0, h0 - level) * 0.8, low), p(-0.9, Math.max(h0, land(px - ux * 0.9, pz - uz * 0.9)) - 0.02), q(-0.9, Math.max(h1, land(qx - vx * 0.9, qz - vz * 0.9)) - 0.02));
+          }
+        }
+      }
+    }
+  }
+}
+
+/** For each point of a closed line: the direction to its right, as long as both sides of the corner need it. */
+function corners(line: ArrayLike<number>): Float32Array {
+  const n = line.length / 2 - 1, out = new Float32Array(line.length), side = new Float32Array(line.length);
+  for (let i = 0; i < n; i++) {
+    const ex = line[i * 2 + 2]! - line[i * 2]!, ez = line[i * 2 + 3]! - line[i * 2 + 1]!, l = Math.hypot(ex, ez) || 1;
+    side[i * 2] = -ez / l;
+    side[i * 2 + 1] = ex / l;
+  }
+  for (let i = 0; i <= n; i++) {
+    const a = ((i + n - 1) % n) * 2, b = (i % n) * 2;
+    const x = side[a]! + side[b]!, z = side[a + 1]! + side[b + 1]!;
+    // A sharp corner would throw its point far away.
+    const k = 1 / Math.max(0.6, 1 + side[a]! * side[b]! + side[a + 1]! * side[b + 1]!);
+    out[i * 2] = x * k;
+    out[i * 2 + 1] = z * k;
+  }
+  return out;
 }
 
 /** Armour stones along rocky shores (coast kind 3). */

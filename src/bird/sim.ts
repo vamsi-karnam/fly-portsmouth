@@ -5,6 +5,7 @@
 import { Vector3 } from 'three';
 import type { Carrier, GameContext, PlayerMode, SnatchTarget, SurfaceHit, SurfaceKind } from '../core/contracts';
 import type { GameEvents } from '../core/events';
+import { GROUND } from '../core/city';
 import { SPAWN } from '../core/geo';
 import { Rng } from '../core/rng';
 import { OVER, patience, threat, type Threat } from './dodge';
@@ -23,10 +24,12 @@ const SNATCH_RANGE = 45;
 /** The wind that turns the bird back starts at this distance from the city boundary. */
 const EDGE = 120;
 /**
- * More room over open water, metres. The council boundary follows the low-water line at Southsea, and a gull must be
- * able to fly around the piers and look back at the beach.
+ * More room where the city ends at the sea, metres. The council boundary follows the low-water line at Southsea, and a gull
+ * must be able to reach the promenade, fly around the piers and look back at the beach.
  */
 const SEA_ROOM = 320;
+/** Distances behind the boundary where water means that the city ends at the sea here, metres. A beach can be dry for the first ones. */
+const OFF_SHORE = [40, 110, 200] as const;
 /** Distances to look ahead for walls, as a share of the reach. */
 const PROBES = [0.3, 0.6, 1] as const;
 /**
@@ -106,6 +109,8 @@ export class BirdSim {
   private edge = 1000;
   /** 1 over water, 0 over land, with a slow change so that the wind never jumps. */
   private seaward = 0;
+  /** Height of the lake under a floating bird. NaN on the sea, which goes up and down. */
+  private lake = NaN;
   private overWater = false;
   private readonly inward = new Vector3();
   private edgeEvent = false;
@@ -223,7 +228,7 @@ export class BirdSim {
     this.edge = 1000;
     this.nextEdge = 0;
     // The larger room over the sea counts from the first moment, or the wind turns the bird away from a fort out there.
-    this.overWater = this.ctx.world.isWater(x, z);
+    this.overWater = this.atSea(x, z, this.ctx.world.boundaryDistance(x, z));
     this.seaward = this.overWater ? 1 : 0;
     this.badSince = -1;
     this.perch.spawn = false;
@@ -526,22 +531,40 @@ export class BirdSim {
     return 'free';
   }
 
+  /** The direction into the city, from the nearest part of the boundary. */
+  private findInward(x: number, z: number): void {
+    const { world } = this.ctx, e = 9;
+    const gx = world.boundaryDistance(x + e, z) - world.boundaryDistance(x - e, z);
+    const gz = world.boundaryDistance(x, z + e) - world.boundaryDistance(x, z - e);
+    const l = Math.hypot(gx, gz);
+    if (l > 0.01) this.inward.set(gx / l, 0, gz / l);
+  }
+
+  /** True over water, and on the last land before the sea. */
+  private atSea(x: number, z: number, distance: number): boolean {
+    const { world } = this.ctx;
+    // A lake is no sea: behind the hill in the north the city ends on land.
+    const sea = (px: number, pz: number) => world.isWater(px, pz) && world.groundType(px, pz) !== GROUND.lake;
+    if (sea(x, z)) return true;
+    if (distance > EDGE + 60) return false;
+    this.findInward(x, z);
+    const { inward } = this, out = Math.max(0, distance);
+    return OFF_SHORE.some((d) => sea(x - inward.x * (out + d), z - inward.z * (out + d)));
+  }
+
   /** At the edge of the city a strong wind turns the bird back. It never feels like a wall. */
   private boundary(dt: number, own: Controls): void {
     const { world } = this.ctx;
     const p = this.position;
     this.seaward += ((this.overWater ? 1 : 0) - this.seaward) * (1 - Math.exp(-dt * (this.overWater ? 1.6 : 0.3)));
     if (this.time >= this.nextEdge) {
-      this.overWater = world.isWater(p.x, p.z);
-      this.edge = world.boundaryDistance(p.x, p.z) + SEA_ROOM * this.seaward;
-      this.nextEdge = this.time + (this.edge < 260 ? 0.12 : clamp((this.edge - 200) / 60, 0.2, 3));
-      if (this.edge < EDGE + 20) {
-        const e = 9;
-        const gx = world.boundaryDistance(p.x + e, p.z) - world.boundaryDistance(p.x - e, p.z);
-        const gz = world.boundaryDistance(p.x, p.z + e) - world.boundaryDistance(p.x, p.z - e);
-        const l = Math.hypot(gx, gz);
-        if (l > 0.01) this.inward.set(gx / l, 0, gz / l);
-      } else if (this.edge > EDGE + 50) this.edgeEvent = false;
+      const distance = world.boundaryDistance(p.x, p.z);
+      this.overWater = this.atSea(p.x, p.z, distance);
+      this.edge = distance + SEA_ROOM * this.seaward;
+      // Near the line the answer changes quickly, also where the sea gives more room.
+      this.nextEdge = this.time + (Math.min(this.edge, distance + 60) < 260 ? 0.12 : clamp((Math.min(this.edge, distance + 60) - 200) / 60, 0.2, 3));
+      if (this.edge < EDGE + 20) this.findInward(p.x, p.z);
+      else if (this.edge > EDGE + 50) this.edgeEvent = false;
     }
     if (this.edge >= EDGE || this.inward.lengthSq() < 0.5) return;
     const k = smooth(EDGE, 12, this.edge);
@@ -744,7 +767,8 @@ export class BirdSim {
     this.flight.airspeed = 0;
     this.flight.power = 0;
     this.perchedSince = this.time;
-    this.nextPerchCheck = this.time + 0.4;
+    // On water the first look comes at once: it tells a lake from the sea.
+    this.nextPerchCheck = kind === 'water' ? -1 : this.time + 0.4;
     this.nextWalk = this.time + this.rng.range(7, 14);
     this.walkUntil = 0;
   }
@@ -784,7 +808,6 @@ export class BirdSim {
     } else if (this.mode === 'floating') {
       this.velocity.set(env.wind.x * 0.02, 0, env.wind.z * 0.02);
       p.addScaledVector(this.velocity, dt);
-      p.y = env.tide + SWIM + Math.sin(this.time * 1.5) * 0.018 + Math.sin(this.time * 2.3 + 1) * 0.01;
       if (this.time > this.nextPerchCheck) {
         this.nextPerchCheck = this.time + 0.5;
         const { y, kind, label } = world.surface(p.x, p.z, p.y + 0.6);
@@ -792,8 +815,11 @@ export class BirdSim {
           // The tide went out, or the bird drifted onto the beach.
           p.y = y + STAND;
           this.settle(kind, label, null);
+          return;
         }
+        this.lake = Math.abs(y - env.tide) > 0.05 ? y : NaN;
       }
+      p.y = (Number.isNaN(this.lake) ? env.tide : this.lake) + SWIM + Math.sin(this.time * 1.5) * 0.018 + Math.sin(this.time * 2.3 + 1) * 0.01;
     } else {
       this.velocity.set(0, 0, 0);
       if (this.time > this.nextPerchCheck) {

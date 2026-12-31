@@ -5,8 +5,8 @@ import { chunkKey, RegionIndex, StreetIndex, type Building } from '../build/city
 import { farBuildings } from '../build/far-buildings';
 import { bulbStrings } from '../build/bulbs';
 import { farGround, groundChunk } from '../build/ground';
-import { triangleHeight, type HeightGrid } from '../build/heights';
-import { lakes } from '../build/lakes';
+import { drawnGrid, triangleHeight, type HeightGrid } from '../build/heights';
+import { findLakes, lakeMesh, shoresOf, type Lake, type Shore } from '../build/lakes';
 import { markings, roadTopology, type RoadTopology } from '../build/markings';
 import { driveways, gardenThings, gardenWalls } from '../build/gardens';
 import { gateways } from '../build/gateways';
@@ -14,7 +14,7 @@ import { makePlots, type Plot } from '../build/plots';
 import { groundAreas, LAMP_STRIDE, openCoast, paintOverview, prepare, typeRaster, wallLines, type Area, type BaseData } from '../build/prepare';
 import { chunkProps } from '../build/props';
 import { SolidBuffer } from '../build/solid-buffer';
-import { bridges, quayWalls, rocks } from '../build/structures';
+import { bridges, lakeBanks, quayWalls, rocks } from '../build/structures';
 import { regionTrees } from '../build/trees';
 import type { Reply, Request, Shared, TaskName, Tasks } from './protocol';
 
@@ -26,6 +26,8 @@ let streets!: StreetIndex;
 let topology!: RoadTopology;
 let shared!: Shared;
 let grid!: HeightGrid;
+let lakes: Lake[] = [];
+let shores: Shore[] | null = null;
 const regions = new Map<string, RegionIndex>();
 const edgesOf = new Map<number, number[]>();
 const lampsOf = new Map<number, number[]>();
@@ -81,6 +83,8 @@ function plotsAt(cx: number, cz: number): readonly Plot[] {
 function useShared(s: Shared): void {
   shared = s;
   grid = { ...base.terrain, h: s.land };
+  lakes = findLakes(areas, s.coast, base.terrain);
+  shores = null;
   for (let i = 0; i < s.lamps.count; i++) push(lampsOf, chunkKey(chunkOf(s.lamps.data[i * LAMP_STRIDE]!), chunkOf(s.lamps.data[i * LAMP_STRIDE + 2]!)), i);
 }
 
@@ -130,7 +134,7 @@ const run: { [K in TaskName]: (args: Tasks[K]['args']) => Tasks[K]['result'] } =
   prepare() {
     const p = prepare(base);
     useShared({ land: p.land.slice(), coast: p.coast.slice(), deck: p.deck.slice(), lamps: { count: p.lamps.count, data: p.lamps.data.slice(), kind: p.lamps.kind.slice() } });
-    return { ...p, lakes: lakes(areas, shared.coast, base.terrain), mask: seaMask(p.coast, p.bed) };
+    return { ...p, lakes: lakeMesh(lakes), mask: seaMask(p.coast, p.bed) };
   },
   shared(args) {
     useShared(args);
@@ -179,13 +183,17 @@ const run: { [K in TaskName]: (args: Tasks[K]['args']) => Tasks[K]['result'] } =
       for (let i = 0; i < line.length; i += 2) if (line[i]! > x0 - 60 && line[i]! < x0 + CHUNK_SIZE + 60 && line[i + 1]! > z0 - 60 && line[i + 1]! < z0 + CHUNK_SIZE + 60) return true;
       return false;
     });
-    const chunk = groundChunk(cx, cz, size, step || (walled ? 10 : 20), {
+    const triangles = step || (walled ? 10 : 20);
+    const chunk = groundChunk(cx, cz, size, triangles, {
       height: grid, coast: shared.coast, areas, walls, open: beaches, roads: base.roads, edges, lamps: shared.lamps, lampList: around(lampsOf, cx, cz), buildings: buildingsAround(cx, cz),
       plots: plotsAt(cx, cz),
     });
     const out = new SolidBuffer();
     quayWalls(out, walls, cx, cz, height);
     rocks(out, base.ground, cx, cz, height);
+    // The bank ends at the ground as this square draws it.
+    const drawn = drawnGrid(grid, x0, z0, CHUNK_SIZE, triangles);
+    lakeBanks(out, (shores ??= shoresOf(lakes, areas)), cx, cz, (x, z) => triangleHeight(drawn, x, z));
     const { start, xs, zs } = base.roads.lines;
     bridges(out, base.roads, edges.filter((e) => chunkOf(xs[start[e]!]!) === cx && chunkOf(zs[start[e]!]!) === cz), shared.deck, height);
     return { ...chunk, structures: out.build() };
