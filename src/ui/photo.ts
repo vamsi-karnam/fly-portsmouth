@@ -10,6 +10,7 @@ import { pointScale } from '../world/render/glow';
 import { areaAt } from './areas';
 import { dayColours } from './clock';
 import { button, calm, clamp, clockText, h, icon, iconButton, replay } from './dom';
+import { DISPLAY, fontsReady, PLAIN } from './fonts';
 import { visitDate } from './numbers';
 import { ICONS } from './icons';
 import { applyLook, cssOf, LENS, lensAt, lensHalf, lensShare, LOOKS, pictureOn, sheetIn, type Box, type LookOf } from './photo-look';
@@ -68,14 +69,14 @@ function drawSheet(g: CanvasRenderingContext2D, w: number, height: number, frame
     g.restore();
     const left = p.x + strip * 0.9;
     g.textAlign = 'left';
-    text('Greetings from Portsmouth', left, top + strip * 0.51, `italic 700 ${strip * 0.37}px Georgia, 'Times New Roman', serif`, '#1a2a35');
-    text(`${place}, ${date}`, left, top + strip * 0.8, `${strip * 0.19}px 'Segoe UI', system-ui, sans-serif`, '#4d5b64');
+    text('Greetings from Portsmouth', left, top + strip * 0.51, `italic 650 ${strip * 0.4}px ${DISPLAY}`, '#1a2a35');
+    text(`${place}, ${date}`, left, top + strip * 0.8, `500 ${strip * 0.19}px ${PLAIN}`, '#4d5b64');
   }
   g.save();
   g.textAlign = 'right';
   g.shadowColor = 'rgba(4, 12, 18, .85)';
   g.shadowBlur = side * 0.006;
-  text(CREDIT, p.x + p.w - side * 0.012, p.y + p.h - side * 0.014, `${Math.max(side * 0.0165, 8)}px 'Segoe UI', system-ui, sans-serif`, 'rgba(255, 255, 255, .9)');
+  text(CREDIT, p.x + p.w - side * 0.012, p.y + p.h - side * 0.014, `500 ${Math.max(side * 0.0165, 8)}px ${PLAIN}`, 'rgba(255, 255, 255, .9)');
   g.restore();
 }
 
@@ -184,6 +185,8 @@ export class Photo {
     this.root.hidden = false;
     this.setLook(this.look);
     this.fit();
+    // The words on the frame are in italics, and this file of the font is only needed here and on the map.
+    void fontsReady('italic', 'plain').then(() => this.active && this.paint());
     this.stage.focus({ preventScroll: true });
   }
 
@@ -390,7 +393,12 @@ export class Photo {
     const panel = this.panel.getBoundingClientRect();
     const gap = Math.max(8, Math.min(innerWidth, innerHeight) * 0.02);
     const beside = panel.left > innerWidth * 0.3;
-    this.box = sheetIn({ x: gap, y: gap, w: (beside ? panel.left : innerWidth) - 2 * gap, h: (beside ? innerHeight : panel.top) - 2 * gap });
+    // The padding holds the edges that a notch or a round corner takes away.
+    const { paddingLeft, paddingTop, paddingRight, paddingBottom } = getComputedStyle(this.root);
+    const [left, top] = [Math.max(gap, parseFloat(paddingLeft)), Math.max(gap, parseFloat(paddingTop))];
+    const right = beside ? panel.left - gap : innerWidth - Math.max(gap, parseFloat(paddingRight));
+    const bottom = beside ? innerHeight - Math.max(gap, parseFloat(paddingBottom)) : panel.top - gap;
+    this.box = sheetIn({ x: left, y: top, w: right - left, h: bottom - top });
     this.note.style.left = `${this.box.x + this.box.w / 2}px`;
     this.note.style.top = `${this.box.y + this.box.h * 0.84}px`;
     this.paint();
@@ -455,6 +463,7 @@ export class Photo {
       replay(this.flash, 'on');
       // The large drawing holds the page for a moment. The flash and the new words must be on the screen before it.
       await new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
+      await fontsReady('italic', 'plain');
       if (!this.active) return;
       const long = LONG[ctx.quality.level];
       const { w, h: high } = this.box;

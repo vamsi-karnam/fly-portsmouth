@@ -13,6 +13,9 @@ interface Bubble {
   at: Vector3;
   left: number;
   used: boolean;
+  /** Size on the screen, measured once for each text. */
+  w: number;
+  h: number;
 }
 
 export const readingTime = (text: string): number => Math.min(7, 1.5 + text.length * 0.06);
@@ -26,7 +29,7 @@ export class Bubbles {
     for (let i = 0; i < MOST; i++) {
       const node = h('p', { class: 'bubble' });
       this.root.append(node);
-      this.list.push({ node, source: new Vector3(), at: new Vector3(), left: 0, used: false });
+      this.list.push({ node, source: new Vector3(), at: new Vector3(), left: 0, used: false, w: 0, h: 0 });
     }
   }
 
@@ -38,6 +41,7 @@ export class Bubbles {
     b.left = readingTime(text);
     b.used = true;
     b.node.textContent = text;
+    b.w = 0;
     b.node.classList.toggle('driver', who === 'driver');
   }
 
@@ -53,9 +57,13 @@ export class Bubbles {
       b.node.classList.toggle('on', visible);
       if (b.left <= 0) b.used = false;
       if (!visible) continue;
-      const half = Math.min(b.node.offsetWidth / 2 + 8, innerWidth / 2);
+      if (!b.w) {
+        b.w = b.node.offsetWidth;
+        b.h = b.node.offsetHeight;
+      }
+      const half = Math.min(b.w / 2 + 8, innerWidth / 2);
       const x = Math.min(innerWidth - half, Math.max(half, (this.screen.x * 0.5 + 0.5) * innerWidth));
-      const y = Math.min(innerHeight - 20, Math.max(b.node.offsetHeight + 60, (0.5 - this.screen.y * 0.5) * innerHeight));
+      const y = Math.min(innerHeight - 20, Math.max(b.h + 60, (0.5 - this.screen.y * 0.5) * innerHeight));
       b.node.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) translate(-50%,-100%) scale(${Math.min(1, Math.max(0.72, 1.12 - distance / 90)).toFixed(3)})`;
     }
   }

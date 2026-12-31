@@ -5,12 +5,14 @@ import { CATALOGUE } from '../src/landmarks/catalogue';
 import { areaAt } from '../src/ui/areas';
 import { beats, CHALLENGES, headings, lapText, medalFor, resultText, Run, through, type Challenge, type Flown, type Spot } from '../src/ui/challenge-rules';
 import type { SnatchTarget } from '../src/core/contracts';
+import { nextIn } from '../src/ui/focus-move';
 import { FoodFinder } from '../src/ui/food-finder';
 import { landRings, settle, SHEET, scaleRange, toScreen, toWorld, zoomAt, type View } from '../src/ui/map-data';
 import { bestFirst, matchRank } from '../src/ui/map-search';
 import { clockText, distanceText, isPhone, visitDate } from '../src/ui/numbers';
 import { IDEAS, lightNow } from '../src/ui/photo-ideas';
 import { applyLook, cssOf, LENS, lensAt, lensShare, LOOKS, pictureOn, sheetIn } from '../src/ui/photo-look';
+import { clue, districtOf } from '../src/ui/clues';
 import { cropAround, fits, inFrame, lineFree, Look, LOOK_SECONDS, shows, staySeconds, type Sight } from '../src/ui/postcard-rule';
 import { COMBO_MAX, COMBO_SECONDS, Score, wordsFor } from '../src/ui/score';
 import { isFree, moveOut, type Rect } from '../src/ui/screen-room';
@@ -107,6 +109,30 @@ describe('room for the arrow', () => {
     const by = moveOut(box(1000, 440), [card, above], screen)!;
     expect(isFree(moved(box(1000, 440), by), [card, above])).toBe(true);
     expect(moveOut(box(400, 300), [{ l: 0, t: 0, r: 2000, b: 2000 }], screen)).toBeNull();
+  });
+});
+
+describe('focus that follows the arrows', () => {
+  const box = (l: number, t: number, w = 100, h = 40): Rect => ({ l, t, r: l + w, b: t + h });
+  //  0 1
+  //  2 3
+  //  4        a wide one below
+  const boxes = [box(0, 0), box(120, 0), box(0, 60), box(120, 60), box(0, 120, 220)];
+  const go = (from: number, way: Parameters<typeof nextIn>[2]) => nextIn(boxes, boxes[from]!, way);
+
+  it('goes to the neighbour in every direction', () => {
+    expect([go(0, 'right'), go(0, 'down'), go(3, 'left'), go(3, 'up')]).toEqual([1, 2, 2, 1]);
+  });
+  it('stays at the edges and does not fall into the next row', () => {
+    expect([go(0, 'up'), go(0, 'left'), go(1, 'right'), go(4, 'down'), go(4, 'right')]).toEqual([-1, -1, -1, -1, -1]);
+  });
+  it('keeps its column on the way down, also into a wide box', () => {
+    expect([go(1, 'down'), go(3, 'down'), go(2, 'down')]).toEqual([3, 4, 4]);
+  });
+  it('reaches every box from every other box', () => {
+    const seen = new Set([0]);
+    for (const i of seen) for (const way of ['up', 'down', 'left', 'right'] as const) if (go(i, way) >= 0) seen.add(go(i, way));
+    expect(seen.size).toBe(boxes.length);
   });
 });
 
@@ -295,6 +321,20 @@ describe('postcards', () => {
     expect(cut(1920, 1080, 1880, 540, 700)).toBe(false);
     expect(cut(390, 844, 60, 420, 200)).toBe(false);
     expect(cut(390, 844, 195, 420, 800)).toBe(false);
+  });
+});
+
+describe('places that wait in the album', () => {
+  it('have a district, and a clue that does not give the name away', () => {
+    for (const l of CATALOGUE) {
+      expect(districtOf(l), l.name).toMatch(/^[A-Z]/);
+      // Gunwharf Quays is a place and a district with one name.
+      if (districtOf(l) !== l.name) expect(clue(l), l.name).not.toContain(l.name);
+      expect(clue(l), l.name).toMatch(/ (near|far out in) /);
+    }
+  });
+  it('make a short list: far fewer districts than places', () => {
+    expect(new Set(CATALOGUE.map(districtOf)).size).toBeLessThan(CATALOGUE.length / 2);
   });
 });
 

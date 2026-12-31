@@ -1,5 +1,6 @@
 /** The menu: ways to everything, and the settings. */
 import { preferences } from '../bird/input';
+import { programme } from '../festive/calendar';
 import { CATALOGUE } from '../landmarks/catalogue';
 import { CHALLENGES } from './challenge-rules';
 import { h, icon } from './dom';
@@ -73,12 +74,20 @@ export function menuPanel(ui: Ui): Panel {
     return h('label', null, input, h('span', null, label));
   })));
 
+  /** Short, and about now: on the clock of the game. */
+  const decor = () => {
+    if (!settings.decor) return 'Off: the city looks the same all year';
+    return programme(ui.ctx.env.now.getTime()).christmas ? 'Christmas lights are up until 5 January' : 'Fireworks on Bonfire Night, Christmas lights from 18 November';
+  };
+
   let sure = false;
   const reset = h('button', { type: 'button', class: 'button button-quiet', onclick: () => {
     if (sure) {
       store.resetProgress();
       ui.hud.toast('A fresh start. All postcards and posters are out there again.');
       update();
+      // The message above comes when the menu has closed.
+      reset.textContent = 'Done. A fresh start';
       return;
     }
     sure = true;
@@ -108,7 +117,7 @@ export function menuPanel(ui: Ui): Panel {
       toggle('Inverted altitude keys', 'invert', () => (settings.invert ? 'Normal setting: up arrow dives, like an aircraft stick' : 'Up arrow climbs, down arrow dives'), 'only-keys'),
       slider('Camera distance', 'distance', 0.65, 2.4, (v) => (v < 0.9 ? 'near' : v > 1.5 ? 'far' : 'normal')),
       toggle('Always daylight', 'daylight'),
-      toggle('Decor and events', 'decor', () => 'Christmas lights from 18 November to 5 January, fireworks on Bonfire Night'),
+      toggle('Decor and events', 'decor', decor),
       quality, reset)),
     open: update,
     shown: () => (resume.hidden ? list.querySelector<HTMLElement>('.menu-item:not([hidden])') : resume)?.focus({ preventScroll: true }),

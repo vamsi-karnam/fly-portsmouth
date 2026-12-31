@@ -1,6 +1,6 @@
 /** Everything that stays on the screen during play: buttons, score, compass, guide arrow, hints, names and short messages. */
 import { Vector3, type PerspectiveCamera } from 'three';
-import { clamp, clockText, distanceText, h, icon, iconButton, replay } from './dom';
+import { clamp, clockText, distanceText, h, icon, iconButton, replay, setHidden } from './dom';
 import { Score, wordsFor, POINTS, type Deed } from './score';
 import { isFree, moveOut, type Rect } from './screen-room';
 import type { Ui } from './ui';
@@ -24,7 +24,7 @@ export interface Guide {
 }
 
 /** Everything that the arrow of the guide must not lie on. */
-const IN_THE_WAY = '.new-card.on, .result-card.on, .side:not([hidden]), .score:not([hidden]), .top-right .row, .top-right .column, .compass, .clock-panel:not([hidden]), .toast.on';
+const IN_THE_WAY = '.new-card.on, .result-card.on, .side:not([hidden]), .score:not([hidden]), .top-right .row, .top-right .column, .compass, .place.on, .clock-panel:not([hidden]), .toast.on, .hint.on, .turn-phone.on';
 
 export class Hud {
   readonly root = h('div', { class: 'hud' });
@@ -40,8 +40,8 @@ export class Hud {
   private readonly wanted = h('div', { class: 'wanted' });
   private readonly scoreBox = h('div', { class: 'score', hidden: true });
   private readonly strip = h('div', { class: 'strip' });
-  private readonly compass = h('div', { class: 'compass', 'aria-hidden': 'true' }, this.strip);
-  private readonly place = h('div', { class: 'place', 'aria-hidden': 'true' });
+  private readonly compass = h('div', { class: 'glass compass', 'aria-hidden': 'true' }, h('div', { class: 'compass-view' }, this.strip));
+  private readonly place = h('div', { class: 'glass place', 'aria-hidden': 'true' });
   private readonly status = h('div', { class: 'toast', role: 'status' });
   private readonly hintBox = h('div', { class: 'hint', role: 'status' });
   private readonly arrow = h('span', { class: 'guide-arrow', html: '<svg viewBox="0 0 24 24"><path d="M12 3 20 20 12 16 4 20z"/></svg>' });
@@ -53,14 +53,18 @@ export class Hud {
   /** The place that the player chose on the map. */
   marker: Guide | null = null;
   private markerWait = 0;
-  private toastTimer = 0;
-  private placeTimer = 0;
+  /** Seconds that the message and the name of the district still stay. They do not run while a panel covers them. */
+  private toastLeft = 0;
+  private placeLeft = 0;
   private turn = 0;
   private shownPoints = -1;
   private shownLevel = -1;
   private shownYaw = 1e9;
   private shownClock = '';
   private shownGuide = '';
+  private shownCombo = 0;
+  private shownPlace = '';
+  private shownWay = '';
   private clockWait = 0;
   private guideWidth = 0;
   private blocked: Rect[] = [];
@@ -100,10 +104,14 @@ export class Hud {
 
   /** `title` goes above the text in stronger type. */
   toast(text: string, seconds = 4.5, title = ''): void {
-    clearTimeout(this.toastTimer);
     this.status.replaceChildren(...(title ? [h('strong', null, title)] : []), text);
     this.status.classList.add('on');
-    this.toastTimer = window.setTimeout(() => this.status.classList.remove('on'), seconds * 1000);
+    this.toastLeft = seconds;
+  }
+
+  /** A message is on the screen. */
+  get telling(): boolean {
+    return this.toastLeft > 0;
   }
 
   /** Shows one hint until it is replaced or removed with null. */
@@ -115,10 +123,24 @@ export class Hud {
   /** The name of a district fades in and out. */
   showPlace(name: string): void {
     this.place.textContent = name;
-    replay(this.place, 'on');
-    clearTimeout(this.placeTimer);
-    this.placeTimer = window.setTimeout(() => this.place.classList.remove('on'), 4200);
+    this.place.classList.add('on');
+    this.placeLeft = 4;
+    this.placeHigh = this.place.offsetHeight + 8;
   }
+
+  private countDown(real: number): void {
+    if (this.ui.panels.current) return;
+    if (this.toastLeft > 0 && (this.toastLeft -= real) <= 0) this.status.classList.remove('on');
+    if (this.placeLeft > 0 && (this.placeLeft -= real) <= 0) this.place.classList.remove('on');
+  }
+
+  /** Lower edge of the compass, and of the place name under it, pixels. Names in the world stay below it. */
+  get skyline(): number {
+    if (this.edge.w !== innerWidth || this.edge.h !== innerHeight) this.edge = { w: innerWidth, h: innerHeight, y: this.compass.getBoundingClientRect().bottom };
+    return this.edge.y + (this.placeLeft > 0 ? this.placeHigh : 0);
+  }
+  private edge = { w: 0, h: 0, y: 0 };
+  private placeHigh = 0;
 
   // ------------------------------------------------------------------ score
 
@@ -148,6 +170,7 @@ export class Hud {
 
   update(dt: number, real: number): void {
     const { ctx } = this.ui;
+    this.countDown(real);
     this.score.tick(dt);
     this.updateScore();
     this.clockWait -= real;
@@ -184,13 +207,14 @@ export class Hud {
       this.wanted.replaceChildren(...Array.from({ length: level }, () => icon('beak', 'beak')));
       this.wanted.setAttribute('aria-label', `Most Wanted Gull, level ${level} of 5`);
       this.wanted.setAttribute('role', 'img');
-      this.wanted.hidden = level === 0;
+      setHidden(this.wanted, level === 0);
     }
-    this.scoreBox.hidden = total === 0 && level === 0;
+    setHidden(this.scoreBox, total === 0 && level === 0);
     const run = combo > 1;
-    this.combo.hidden = this.comboBar.hidden = !run;
+    setHidden(this.combo, !run);
+    setHidden(this.comboBar, !run);
     if (run) {
-      this.combo.textContent = `x${multiplier}`;
+      if (multiplier !== this.shownCombo) this.combo.textContent = `x${(this.shownCombo = multiplier)}`;
       this.comboBar.style.transform = `scaleX(${(left / 9).toFixed(3)})`;
     }
   }
@@ -213,7 +237,7 @@ export class Hud {
 
   private updateGuide(camera: PerspectiveCamera, real: number): void {
     const g = this.guide ?? this.marker;
-    this.guideBox.hidden = !g;
+    setHidden(this.guideBox, !g);
     if (!g) return;
     const { position } = this.ui.ctx.player;
     this.at.set(g.x, g.y, g.z).applyMatrix4(camera.matrixWorldInverse);
@@ -282,7 +306,9 @@ export class Hud {
     }
     this.guideBox.classList.toggle('at-edge', mode === 'edge');
     this.guideBox.classList.toggle('below', mode === 'below');
-    this.guideBox.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
-    this.arrow.style.transform = `rotate(${((turn * 180) / Math.PI).toFixed(0)}deg)`;
+    const place = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
+    const way = `rotate(${((turn * 180) / Math.PI).toFixed(0)}deg)`;
+    if (place !== this.shownPlace) this.guideBox.style.transform = this.shownPlace = place;
+    if (way !== this.shownWay) this.arrow.style.transform = this.shownWay = way;
   }
 }

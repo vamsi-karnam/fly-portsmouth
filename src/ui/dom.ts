@@ -35,6 +35,11 @@ export function link(text: string, href: string, props: Props = {}): HTMLAnchorE
   return h('a', { href, target: '_blank', rel: 'noopener', ...props }, text);
 }
 
+/** Writes `hidden` only when it changes. Even the same value makes the browser work out the styles again, and some callers run in every frame. */
+export function setHidden(node: HTMLElement, hidden: boolean): void {
+  if (node.hidden !== hidden) node.hidden = hidden;
+}
+
 /** Restarts a CSS animation that hangs on a class. */
 export function replay(node: Element, className: string): void {
   node.classList.remove(className);
