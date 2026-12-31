@@ -43,6 +43,7 @@
   "fort-widley": [210, 170, 65535],
   "port-solent": [170, 51, 65535],
   "international-port": [170, 53, 65535],
+  "fratton-station": [105, 30, 65535],
   "st-marys-church": [135, 53, 65535],
   "carnegie-library": [80, 28, 65535],
   "kingston-prison": [135, 47, 65535],
