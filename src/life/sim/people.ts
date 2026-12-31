@@ -869,8 +869,8 @@ export class People {
           // The other way round is worth a try first.
           if ((p.jam += dt * 2.5) > 3) {
             p.jam = -6;
-            p.roundEnd = -p.roundEnd;
-            p.roundSide = -p.roundSide;
+            p.roundEnd = -p.roundEnd as -1 | 0 | 1;
+            p.roundSide = -p.roundSide as -1 | 0 | 1;
           }
         } else {
           p.jam = p.jam < 0 ? Math.min(0, p.jam + dt) : Math.max(0, p.jam - dt * 0.2);

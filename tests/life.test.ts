@@ -310,7 +310,7 @@ describe.runIf(hasCity)('streets', () => {
       for (const { v, track, s } of before) for (const stop of track.link?.stops ?? []) {
         if (stop.kind !== 'signal' && stop.crossing?.kind !== 'signal') continue;
         const line = Network.on(track, stop.s) + 0.35;
-        if (s > line || (v.track === track ? v.s : 1e9) <= line) continue;
+        if (s > line || (v.track.link && v.track.link === track.link ? v.s : 1e9) <= line) continue;
         const light = stop.crossing ? stop.crossing.light : traffic.signals.light[stop.control]!;
         if (light === 'red' || light === 'redAmber') faults.push(`${v.kind} ${v.id} at ${light}`);
       }

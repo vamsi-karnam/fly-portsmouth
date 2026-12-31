@@ -71,12 +71,14 @@ describe.skipIf(!hasCity)('buses', () => {
       traffic.onBus = (v, stop, open) => {
         if (open) stops++;
         if (v.v > 0.35) faults.add(`${name}: open doors at speed`);
+        if (v.track.lane > 0) faults.add(`${name}: open doors in the middle of the road`);
         people.bus(v, stop);
       };
       traffic.populate(viewer, 320, 52, c, 0, Infinity);
       for (let i = 0; i < 30 * 60; i++) {
         traffic.populate(viewer, 320, 52, c, 1 / 30);
         traffic.step(1 / 30);
+        for (const v of traffic.vehicles) if (isBus(v) && Math.hypot(v.pose.x - v.last.x, v.pose.z - v.last.z) > v.v / 30 + 0.12) faults.add(`${name}: ${v.line!.number} jumps`);
         if (i % 3) continue;
         for (const v of traffic.vehicles) {
           if (!isBus(v)) continue;

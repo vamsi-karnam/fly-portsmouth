@@ -253,21 +253,60 @@ export class Traffic {
     return lane.next.length > 0 && lane.next.every((c) => c.speed < TIGHT);
   }
 
+  /** How many of the next streets of a round can be reached from a lane, at most "most". */
+  private leads(lane: Track, round: readonly number[], at: number, most: number): number {
+    if (!most) return 0;
+    if (!lane.next.length) this.net.build(this.net.junctions[lane.link!.junctionOut]!);
+    let best = 0;
+    for (const c of lane.next) if (best < most && c.to!.link!.id === round[(at + 1) % round.length]) best = Math.max(best, 1 + this.leads(c.to!, round, at + 1, most - 1));
+    return best;
+  }
+
   /** The way of a bus from a lane to the next street of its route. */
   private follow(v: Vehicle, lane: Track): Track | null {
-    const { round } = v.line!, { net } = this, i = placeIn(round, lane === v.track ? v.leg : v.planned, lane.link!), n = round.length;
+    const { round } = v.line!, i = placeIn(round, lane === v.track ? v.leg : v.planned, lane.link!), n = round.length;
     // In the wrong lane it takes the way of all others, and comes back to its route at the next street that it knows.
     if (i < 0) return null;
     const ways = lane.next.filter((c) => c.to!.link!.id === round[(i + 1) % n]);
-    if (ways.length > 1) {
-      // The lane that leads on to the street after the next one.
-      const to = ways[0]!.to!.link!;
-      net.build(net.junctions[to.junctionOut]!);
-      const good = ways.find((c) => c.to!.next.some((d) => d.to!.link!.id === round[(i + 2) % n]));
-      if (good) ways[0] = good;
-    }
     v.planned = (i + 1) % n;
+    // The lane that leads on to the streets after the next one.
+    if (ways.length > 1) return this.best(ways.map((c) => c.to!), round, v.planned, (k) => ways[k]!) ?? ways[0]!;
     return ways[0] ?? null;
+  }
+
+  /** The first of some lanes that leads furthest along a round, or null when all of them leave it. */
+  private best<T>(lanes: readonly Track[], round: readonly number[], at: number, out: (k: number) => T): T | null {
+    let far = 0, found = -1;
+    for (const [k, lane] of lanes.entries()) {
+      const leads = this.leads(lane, round, at, 3);
+      if (leads <= far) continue;
+      far = leads;
+      found = k;
+    }
+    return found < 0 ? null : out(found);
+  }
+
+  /** A bus moves to the lane that its route needs, or to the pavement for a stop, when there is room beside it. */
+  private change(v: Vehicle): void {
+    const { track } = v, { link } = track;
+    if (!v.line || !link || link.lanes < 2 || v.on.length > 1 || v.permits.length || v.v < 2.5 || Math.abs(v.side) > 0.6 || v.s < v.length + 14 || track.length - v.s < 34) return;
+    const { round } = v.line, all = Array.from({ length: link.lanes }, (_, k) => this.net.lane(link, k)), to = this.best(all, round, v.leg, (k) => all[k]!);
+    if (!to || to === track || round[v.leg] !== link.id) return;
+    const s = (v.s * to.length) / track.length;
+    for (const r of to.users as { v: Vehicle; base: number }[]) {
+      const front = r.v.s + r.base;
+      if (front - r.v.length < s + 7 && front > s - v.length - 6 - r.v.v * 1.6) return;
+    }
+    // The tail is in the old lane for a moment.
+    for (const r of track.users as { v: Vehicle; base: number }[]) if (r.v !== v && r.v.s + r.base < v.s && r.v.s + r.base > v.s - v.length - 5 - r.v.v * 1.2) return;
+    const old = v.on.pop()!;
+    old.track.users.splice(old.track.users.indexOf(old.record), 1);
+    v.side += (track.lane - to.lane) * this.laneWidth(link);
+    v.track = to;
+    v.s = s;
+    v.route.length = 0;
+    this.put(v, to, 0);
+    this.plan(v);
   }
 
   private choose(v: Vehicle, lane: Track, avoid: Link | null): Track | null {
@@ -627,7 +666,8 @@ export class Traffic {
   }
 
   private serveBus(v: Vehicle, link: Link, track: Track, offset: number, obstacle: (g: number, s: number, why: Vehicle['why']) => void, dt: number): void {
-    if (v.info.carrier !== 'bus' || !link.busStops.length) return;
+    // Only in the lane beside the pavement: nobody gets off in the middle of the road.
+    if (v.info.carrier !== 'bus' || !link.busStops.length || track.lane > 0) return;
     for (const b of link.busStops) {
       if (b.place === v.busStop && v.dwell <= 0) continue;
       const g = offset + Network.on(track, b.s);
@@ -719,6 +759,7 @@ export class Traffic {
         }
       }
     }
+    this.change(v);
     this.release(v);
     this.place(v);
   }
@@ -936,10 +977,10 @@ export class Traffic {
     const { rng, net } = this;
     let lane = rng.int(link.lanes);
     if (bus) {
-      const { round } = bus.route;
-      net.build(net.junctions[link.junctionOut]!);
-      while (lane >= 0 && !net.lane(link, lane).next.some((n) => n.to!.link!.id === round[(bus.at + 1) % round.length])) lane--;
-      if (lane < 0) return null;
+      // The lane beside the pavement, or the next one that leads further along the route.
+      const good = this.best(Array.from({ length: link.lanes }, (_, k) => net.lane(link, k)), bus.route.round, bus.at, (k) => k);
+      if (good === null) return null;
+      lane = good;
     }
     const track = net.lane(link, lane);
     const s = Network.on(track, at);
