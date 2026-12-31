@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { decodeGround, decodePlaces, decodeRegion, decodeRoads, decodeTerrain, type Manifest, type RegionData } from '../src/core/city';
-import { clearTracks } from '../src/core/on-track';
+import { clearWays } from '../src/core/misread';
 import { CityFooting } from '../src/life/sim/footing';
 import { Network } from '../src/life/sim/network';
 import { People } from '../src/life/sim/people';
@@ -31,7 +31,7 @@ export function streets(near: readonly (readonly [string, number, number])[] | n
   const regions: RegionData[] = [];
   for (const file of readdirSync(CITY)) {
     if (!/^region_-?\d+_-?\d+\.fpb$/.test(file)) continue;
-    const region: RegionData = clearTracks(decodeRegion(read(file)));
+    const region: RegionData = clearWays(decodeRegion(read(file)));
     const { start, xs, zs } = region.rings;
     let close = !near;
     for (let i = 0; i < region.count && !close; i += 5) close = near!.some(([, x, z]) => Math.hypot(xs[start[i]!]! - x, zs[start[i]!]! - z) < 420);

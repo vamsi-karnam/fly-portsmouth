@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BUILDING_FLAG, decodeRegion } from '../src/core/city';
-import { clearTracks, ON_TRACK } from '../src/core/on-track';
+import { clearWays, ON_TRACK } from '../src/core/misread';
 import { closedAt, meeting } from '../src/rail/crossing';
 import { lines } from '../src/rail/line';
 import { CAR_LENGTH, serviceOf, stateOf, trainsAt, trainsOf, type State, type Train } from '../src/rail/timetable';
@@ -207,9 +207,9 @@ describe('outlines on the tracks', () => {
     }
     for (const [name, list] of Object.entries(ON_TRACK)) {
       const region = decodeRegion(readCity(`city/region_${name}.fpb`)), { start, xs, zs } = region.rings;
-      clearTracks(region);
+      const hidden = clearWays(decodeRegion(readCity(`city/region_${name}.fpb`)));
       for (const k of list) {
-        expect(region.flags[k]! & BUILDING_FLAG.landmark).toBeTruthy();
+        expect(hidden.flags[k]! & BUILDING_FLAG.landmark).toBeTruthy();
         expect(region.flags[k]! & (BUILDING_FLAG.estimated | BUILDING_FLAG.outline), `${name} ${k}`).toBeTruthy();
         const ring: number[] = [];
         for (let n = start[k]!; n < start[k + 1]!; n++) ring.push(xs[n]!, zs[n]!);

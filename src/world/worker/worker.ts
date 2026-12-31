@@ -9,6 +9,7 @@ import { triangleHeight, type HeightGrid } from '../build/heights';
 import { lakes } from '../build/lakes';
 import { markings, roadTopology, type RoadTopology } from '../build/markings';
 import { driveways, gardenThings, gardenWalls } from '../build/gardens';
+import { gateways } from '../build/gateways';
 import { makePlots, type Plot } from '../build/plots';
 import { groundAreas, LAMP_STRIDE, openCoast, paintOverview, prepare, typeRaster, wallLines, type Area, type BaseData } from '../build/prepare';
 import { chunkProps } from '../build/props';
@@ -200,6 +201,8 @@ const run: { [K in TaskName]: (args: Tasks[K]['args']) => Tasks[K]['result'] } =
     const paint = markings(own, controlsOf, placeList, own2, { roads: base.roads, topology, places: base.places, areas, height, deckHeight });
     const out = new SolidBuffer();
     const extra = chunkProps(out, cx, cz, touching, controlsOf, lampList, placeList, own2, { roads: base.roads, topology, places: base.places, lamps: shared.lamps, height, region: regionAt(cx, cz) ?? null });
+    const index = regionAt(cx, cz);
+    if (index) gateways(out, base.roads, own, index, height);
     const plots = plotsAt(cx, cz);
     const first = out.triangles;
     gardenWalls(out, cx, cz, plots, height);
