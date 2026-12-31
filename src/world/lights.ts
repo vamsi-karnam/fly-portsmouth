@@ -106,8 +106,9 @@ export class Lights {
     // From high up nothing in the shadow moves fast, so it need not be drawn in every frame.
     this.frame++;
     if (!shadows) return;
-    renderer.shadowMap.autoUpdate = height < 45;
-    if (height >= 45 && (!this.shown || this.frame % (height > 120 ? 4 : 2) === 0)) renderer.shadowMap.needsUpdate = true;
+    const every = height > 120 ? 4 : height >= 45 || quality.sparing ? 2 : 1;
+    renderer.shadowMap.autoUpdate = every === 1;
+    if (every > 1 && (!this.shown || this.frame % every === 0)) renderer.shadowMap.needsUpdate = true;
     this.shown = true;
   }
 }

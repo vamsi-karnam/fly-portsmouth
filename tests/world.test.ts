@@ -19,7 +19,7 @@ import { groundAreas, LAMP_STRIDE, lampStations, openCoast, placeLamps, prepare,
 import { fillPolygon, stampSigned, type Grid } from '../src/world/build/raster';
 import { makePart, roofHeight, roofParts, roofPlanes } from '../src/world/build/roofs';
 import { blunt } from '../src/world/render/decks';
-import { plots } from '../src/world/render/trees';
+import { plots, reachOf } from '../src/world/render/trees';
 
 const CITY = resolve(import.meta.dirname, '../city');
 const hasCity = existsSync(resolve(CITY, 'manifest.json'));
@@ -472,6 +472,20 @@ describe('trees in squares', () => {
       const got = seen.get([x, y, z, h].join())!;
       expect(got[0]).toBe(model);
       expect(got[1]).toBeCloseTo(r, 5);
+    }
+  });
+
+  it('finds the same reach as a count of all trees', () => {
+    for (const [x, z] of [[0, 0], [700, -300], [-1500, 900], [5000, 0]] as const) {
+      const all = Array.from({ length: count }, (_, i) => Math.hypot(list.data[i * 4]! - x, list.data[i * 4 + 2]! - z)).sort((a, b) => a - b);
+      for (const p of squares) p.distance = Math.hypot(Math.max(0, p.x0 - x, x - p.x1), Math.max(0, p.z0 - z, z - p.z1));
+      const sorted = [...squares].sort((a, b) => a.distance - b.distance);
+      for (const limit of [1, 60, 500, 1500, count, count + 1]) {
+        const within = (r: number) => all.filter((d) => d < r).length;
+        const reach = reachOf(sorted, x, z, limit);
+        if (reach > 40) expect(within(reach)).toBeLessThan(limit);
+        if (reach < 255 * 40) expect(within(reach + 40)).toBeGreaterThanOrEqual(limit);
+      }
     }
   });
 
