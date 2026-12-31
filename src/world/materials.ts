@@ -94,24 +94,28 @@ vec3 surface( vec3 c, float kind ) {
   vec2 p = kind > 2.5 ? vWorld.xz + vWorld.yy * vec2( 0.7, - 0.6 ) : vWall.xy;
   float w = max( length( fwidth( vWorld ) ), 1e-4 );
   float close = 1.0 - smoothstep( 0.25, 0.9, w / min( size.x, size.y ) );
+  // One way out for all kinds: Windows warns about a function that returns from inside its branches.
   if ( kind > 2.5 ) {
     // Leaves: light and dark tufts, or the grain of roofing felt.
     float tuft = texture2D( uNoise, p * 0.42 ).a;
     float leaf = texture2D( uNoise, p * 1.9 ).r;
-    return kind < 3.5 ? c * ( 0.62 + 0.55 * tuft + 0.5 * ( leaf - 0.5 ) * close ) : c * ( 0.85 + 0.3 * leaf );
+    c *= kind < 3.5 ? 0.62 + 0.55 * tuft + 0.5 * ( leaf - 0.5 ) * close : 0.85 + 0.3 * leaf;
+  } else {
+    vec2 b = p / size;
+    if ( kind < 1.5 ) b.x += 0.5 * mod( floor( b.y ), 2.0 );
+    vec2 f = fract( b );
+    float tone = hash21( floor( b ) + 3.0 );
+    float joint = 1.0 - rect( f, vec2( kind < 1.5 ? 0.05 : 0.07, kind < 1.5 ? 0.11 : 0.0 ), vec2( kind < 1.5 ? 0.95 : 0.93, 1.0 ), vec2( w ) / size );
+    if ( kind > 1.5 ) {
+      // A post at the end of each panel, and dark gaps between the boards.
+      c *= 1.0 - 0.34 * span( fract( p.x / 1.83 ) * 1.83, 0.0, 0.1, w );
+      c *= mix( 1.0, ( 0.78 + 0.44 * tone ) * ( 1.0 - 0.6 * joint ), close );
+    } else {
+      c *= 0.9;
+      c = mix( c, mix( c * ( 0.82 + 0.36 * tone ), vec3( 0.5, 0.45, 0.39 ), joint * 0.6 ), close );
+    }
   }
-  vec2 b = p / size;
-  if ( kind < 1.5 ) b.x += 0.5 * mod( floor( b.y ), 2.0 );
-  vec2 f = fract( b );
-  float tone = hash21( floor( b ) + 3.0 );
-  float joint = 1.0 - rect( f, vec2( kind < 1.5 ? 0.05 : 0.07, kind < 1.5 ? 0.11 : 0.0 ), vec2( kind < 1.5 ? 0.95 : 0.93, 1.0 ), vec2( w ) / size );
-  if ( kind > 1.5 ) {
-    // A post at the end of each panel, and dark gaps between the boards.
-    c *= 1.0 - 0.34 * span( fract( p.x / 1.83 ) * 1.83, 0.0, 0.1, w );
-    return c * mix( 1.0, ( 0.78 + 0.44 * tone ) * ( 1.0 - 0.6 * joint ), close );
-  }
-  c *= 0.9;
-  return mix( c, mix( c * ( 0.82 + 0.36 * tone ), vec3( 0.5, 0.45, 0.39 ), joint * 0.6 ), close );
+  return c;
 }`;
 
 /** Plain coloured things: street furniture, quay walls, bridges, trunks, garden walls. */
