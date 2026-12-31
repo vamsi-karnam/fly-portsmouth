@@ -92,6 +92,8 @@ export interface Plot {
 
 /** How far a plot can reach out of the square that owns its house. */
 const REACH = 48;
+/** Metres around a house in which its neighbours count. Less than REACH, so each square finds the same ones. */
+const COMPANY = 45;
 /** Room between a wall and the edge of the pavement or path. */
 const ROOM = 0.14;
 
@@ -442,6 +444,14 @@ export function makePlots(cx: number, cz: number, { roads, areas, streets, edges
     return index ? findFront(b, index, streets) : 0;
   }
 
+  /** Fewer than four other houses around it. */
+  function isLonely(b: Building): boolean {
+    const x = b.ring[0]!, z = b.ring[1]!;
+    let others = -1;
+    for (const o of list) if (Math.abs(o.ring[0]! - x) < COMPANY && Math.abs(o.ring[1]! - z) < COMPANY && hasPlot(o) && ++others > 3) return false;
+    return true;
+  }
+
   function plan(b: Building, front: number): { p: Plot; sides: Sides } | null {
     const r = b.ring, n = r.length / 2;
     const ax = r[front * 2]!, az = r[front * 2 + 1]!, j = (front + 1) % n;
@@ -463,6 +473,8 @@ export function makePlots(cx: number, cz: number, { roads, areas, streets, edges
     const terrace = b.type === BUILDING.terrace || shop;
     const X = (u: number, v: number) => ax + tx * u + nx * v, Z = (u: number, v: number) => az + tz * u + nz * v;
     const own = kindAt(X((w0 + w1) / 2, rear - 1.2), Z((w0 + w1) / 2, rear - 1.2));
+    // A single house in the middle of town or in a park stands on ground that belongs to everybody.
+    if (own !== GROUND.garden && isLonely(b)) return null;
     // A hut in a railway yard has no garden.
     if (own === GROUND.rail && kindAt(X((w0 + w1) / 2, 1.5), Z((w0 + w1) / 2, 1.5)) === GROUND.rail) return null;
 
