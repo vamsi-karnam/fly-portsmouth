@@ -16,7 +16,8 @@ export interface KeyControl {
 
 export const KEYBOARD: readonly KeyControl[] = [
   { id: 'forward', keys: [['W']], action: 'Fly forward, take off' },
-  { id: 'brake', keys: [['S']], action: 'Brake, hover and land' },
+  { id: 'brake', keys: [['S']], action: 'Hold to slow down and land in the ring, from any height' },
+  { id: 'ring', keys: [['Up', 'Down', 'Left', 'Right']], action: 'Move the landing ring, while you hold S' },
   { id: 'turn', keys: [['A', 'D'], ['Left', 'Right']], action: 'Turn' },
   { id: 'down', keys: [['Up']], action: 'Go down (like pushing the stick of an aircraft)', plain: 'Go up' },
   { id: 'up', keys: [['Down']], action: 'Go up', plain: 'Go down' },
@@ -47,7 +48,8 @@ export const TOUCH: readonly TouchControl[] = [
   { id: 'takeoff', gesture: 'tap', name: 'Tap', action: 'Take off' },
   { id: 'forward', gesture: 'hold', name: 'Hold', action: 'Fly forward' },
   { id: 'steer', gesture: 'drag', name: 'Hold and drag', action: 'Turn, climb and dive' },
-  { id: 'brake', gesture: 'second', name: 'Hold a second finger', action: 'Brake and land' },
+  { id: 'brake', gesture: 'second', name: 'Hold a second finger', action: 'Slow down and land in the ring, from any height' },
+  { id: 'ring', gesture: 'drag', name: 'Drag while a second finger holds', action: 'Move the landing ring' },
   { id: 'walk', gesture: 'drag', name: 'Drag while the gull stands', action: 'Walk and turn' },
   { id: 'snatch', gesture: 'aim', name: 'Tap the crosshair', action: 'Swoop and snatch' },
   { id: 'view', gesture: 'twice', name: 'Double tap', action: 'Change the view' },
@@ -59,7 +61,7 @@ export const GAMEPAD: readonly { name: string; action: string }[] = [
   { name: 'Left stick', action: 'Steer. Push forward to go down, pull back to go up. On foot: walk' },
   { name: 'Right stick', action: 'Look around' },
   { name: 'Right trigger', action: 'Fly forward' },
-  { name: 'Left trigger', action: 'Brake and land' },
+  { name: 'Left trigger', action: 'Slow down and land in the ring. The left stick moves the ring' },
   { name: 'Right bumper', action: 'Burst of speed' },
   { name: 'Bottom button', action: 'Take off, swoop and snatch' },
   { name: 'Top button', action: 'Change the view' },

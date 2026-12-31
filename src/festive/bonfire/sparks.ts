@@ -20,17 +20,20 @@ export const starsAt = (f: Fire, share: number): number =>
 
 export const blocksOf = (f: Fire, share: number): number => Math.ceil(starsAt(f, share) / BLOCK);
 
-/** Writes the blocks of this moment. Returns their number. */
-export function fill(data: Float32Array, list: readonly Fire[], t: number, share: number): number {
+/** Writes the blocks of this moment. Returns their number. The share can be different for each effect: 0 = not drawn. */
+export function fill<F extends Fire>(data: Float32Array, list: readonly F[], t: number, share: number | ((f: F) => number)): number {
+  const most = data.length / FLOATS;
   let n = 0;
   for (let i = firstAfter(list, t - LONGEST); i < list.length && list[i]!.t <= t; i++) {
     const f = list[i]!;
     const age = t - f.t;
     if (age > span(f)) continue;
-    const stars = starsAt(f, share);
+    const part = typeof share === 'number' ? share : share(f);
+    if (part <= 0) continue;
+    const stars = starsAt(f, part);
     // Fewer stars are a little larger, so the shell keeps its light.
     const size = f.size * (1 + 0.25 * (1 - stars / f.stars));
-    for (let first = 0; first < stars && n < MAX_BLOCKS; first += BLOCK, n++) {
+    for (let first = 0; first < stars && n < most; first += BLOCK, n++) {
       const q = n * FLOATS;
       data[q] = f.x; data[q + 1] = f.y; data[q + 2] = f.z; data[q + 3] = age;
       data[q + 4] = f.speed; data[q + 5] = f.drag; data[q + 6] = f.fall; data[q + 7] = f.windage;
@@ -235,7 +238,7 @@ void main() {
 
 export class Sparks {
   readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
-  private readonly data = new Float32Array(MAX_BLOCKS * FLOATS);
+  private readonly data: Float32Array;
   private readonly buffer: InstancedInterleavedBuffer;
   readonly uniforms = {
     uWind: { value: new Vector3() }, uScale: { value: 600 }, uLeast: { value: 1.3 }, uHaze: { value: 0 }, uPower: { value: 1 },
@@ -243,7 +246,8 @@ export class Sparks {
   /** Blocks in the last frame. */
   blocks = 0;
 
-  constructor() {
+  constructor(most = MAX_BLOCKS) {
+    this.data = new Float32Array(most * FLOATS);
     const g = new InstancedBufferGeometry();
     const star = new Float32Array(BLOCK * ROWS * 2 * 3);
     const index: number[] = [];
@@ -269,7 +273,7 @@ export class Sparks {
     this.mesh.name = 'fireworks';
   }
 
-  update(list: readonly Fire[], t: number, share: number): void {
+  update<F extends Fire>(list: readonly F[], t: number, share: number | ((f: F) => number)): void {
     this.blocks = fill(this.data, list, t, share);
     this.mesh.geometry.instanceCount = this.blocks;
     this.mesh.visible = this.blocks > 0;

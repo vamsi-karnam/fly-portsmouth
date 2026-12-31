@@ -8,6 +8,7 @@ import type { GameEvents } from '../core/events';
 import { GROUND } from '../core/city';
 import { SPAWN } from '../core/geo';
 import { Rng } from '../core/rng';
+import { Descent, findSeat, makeSeat, ride, under, type Places, type Seat } from './descent';
 import { OVER, patience, threat, type Threat } from './dodge';
 import { CRUISE, Flight, makeControls, wrapAngle, type AirState, type Controls } from './flight';
 import { STAND, SWIM } from './gull/rest';
@@ -47,6 +48,11 @@ const HOP = 2.6;
 const HOPS = [0.75, 1.3, 1.9] as const;
 /** Below this height a sinking bird lands. */
 const SKIM_BAND = 1.75;
+/** Seconds after the brake in which the bird steps onto a vehicle right in front of it, if the player does not steer the ring. */
+const GRAB = 0.4;
+/** The keys fly slowly below the first height above streets and roofs, and with full speed above the second one, metres. */
+const LOW = 22;
+const HIGH = 40;
 
 /** Heading at the start, 340 degrees: HMS Warrior and the dockyard in front, the city on the right, Portsdown Hill behind. */
 export const START_YAW = (340 * Math.PI) / 180;
@@ -98,10 +104,12 @@ export class BirdSim {
   lure: SnatchTarget | null = null;
   hungry = true;
   perchedSince = 0;
+  /** The place where the bird comes down, on the surface, while the player brakes and until the touchdown. */
+  readonly mark = { on: false, at: new Vector3() };
 
   private lifts: LiftField | null = null;
   private readonly perch: Perch = { kind: 'roof', label: undefined, carrier: null, side: 0, back: 0, yaw: 0, spawn: true, wide: false };
-  private readonly air: AirState = { wind: new Vector3(), rough: 0, lift: 0, room: 50, altitude: 0 };
+  private readonly air: AirState = { wind: new Vector3(), rough: 0, lift: 0, room: 50, altitude: 0, low: 0 };
   private readonly controls: Controls = makeControls();
   /** The controls after the help and the wind have changed them. */
   private readonly own: Controls = makeControls();
@@ -144,6 +152,11 @@ export class BirdSim {
   /** A hop from an edge: the arrow keys do not end it. */
   private hopping = false;
   private readonly feet: Feet;
+  private readonly places: Places;
+  private readonly descent: Descent;
+  private readonly found: Seat = makeSeat();
+  /** The landing that runs was asked for with the brake, so its ring stays in the picture. */
+  private asked = false;
   private speedBefore = CRUISE;
 
   /** Landing curve: start, start tangent, seat, end tangent. */
@@ -168,6 +181,15 @@ export class BirdSim {
   private readonly dodgeMessage: GameEvents['player:dodge'] = { source: null! };
 
   constructor(private readonly ctx: SimContext) {
+    this.places = {
+      get world() {
+        return ctx.world;
+      },
+      get surfaces() {
+        return ctx.life.surfaces;
+      },
+    };
+    this.descent = new Descent(this.places);
     this.feet = new Feet(ctx, (x, z) => {
       const distance = ctx.world.boundaryDistance(x, z);
       return distance + (this.atSea(x, z, distance) ? SEA_ROOM : 0);
@@ -307,6 +329,7 @@ export class BirdSim {
     this.perch.spawn = false;
     this.walk = this.pace = this.turnRate = 0;
     this.hopping = down;
+    this.asked = false;
     this.mode = 'flying';
     this.lastLaunch = this.time;
     this.landing = 1e-4;
@@ -378,13 +401,21 @@ export class BirdSim {
       this.beginSwoop();
     }
     this.speed = Math.hypot(v.x, v.z);
+    this.show();
+  }
+
+  private show(): void {
+    const { mark, descent } = this;
+    if (this.mode !== 'flying') descent.end();
+    const lands = this.landing > 0 && this.asked;
+    mark.on = descent.on || lands;
+    if (lands) mark.at.copy(this.l1).setY(this.l1.y - (this.perch.kind === 'water' ? SWIM : STAND));
+    else if (descent.on) mark.at.copy(descent.seat.at);
   }
 
   /** The highest surface under a point, with vehicles. The result object is shared: read it at once. */
   private under(x: number, z: number, maxY: number): SurfaceHit {
-    const moving = this.ctx.life.surfaces.surfaceAt(x, z, maxY);
-    const fixed = this.ctx.world.surface(x, z, maxY);
-    return moving && moving.y > fixed.y ? moving : fixed;
+    return under(this.places, x, z, maxY);
   }
 
   private stepFlying(dt: number, c: Controls): void {
@@ -394,7 +425,7 @@ export class BirdSim {
     const v = this.velocity;
 
     // ---- the air around the bird
-    const below = this.under(p.x, p.z, p.y + 0.3).y;
+    const { y: below, kind } = this.under(p.x, p.z, p.y + 0.3);
     const next = world.surface(p.x + v.x * 0.45, p.z + v.z * 0.45, p.y + 0.4).y;
     this.clearance = p.y - below;
     const room = p.y - Math.max(below, next);
@@ -409,13 +440,25 @@ export class BirdSim {
     this.air.room = f.dropping && this.time - this.lastLaunch < 0.65 ? 40 : room;
     this.air.altitude = p.y;
     this.air.rough = clamp01(env.gust / 22);
+    // Open water has nothing to steer around, so a low flight there keeps its speed.
+    const low = kind === 'water' ? 0 : smooth(HIGH, LOW, this.clearance);
+    this.air.low += (low - this.air.low) * (1 - Math.exp(-dt / 0.8));
 
     // ---- help and wind that change the controls
     const own = copyControls(this.own, c);
-    this.avoid(own, c);
+    const { descent } = this;
+    if (c.brake > 0.4 && c.forward < 0.3 && this.time - this.lastLaunch > 1.4 && this.edge >= 60) {
+      if (!descent.on) descent.begin(p, f, this.clearance);
+      const blown = this.edge < EDGE;
+      descent.update(dt, p, f, c, blown);
+      if (!blown) own.turn = descent.turn(f.yaw);
+      own.climb = 0;
+    } else descent.end();
+    // The way to the ring is free. Only a bird that is still fast needs the help.
+    if (!descent.on || f.airspeed > 15) this.avoid(own, c);
     this.boundary(dt, own);
-    this.hop();
-    f.step(dt, own, this.air);
+    if (!descent.on || !descent.seat.carrier) this.hop();
+    f.step(dt, own, this.air, descent.on ? descent.course : null);
     // Light buffeting. The bird moves, the view stays calm.
     const rough = this.air.rough * smooth(3, 25, room);
     f.push.x += Math.sin(this.time * 2.7) * rough * dt * 2.4;
@@ -430,7 +473,9 @@ export class BirdSim {
     this.yawRate = f.yawRate;
 
     this.contact(dt, own);
-    if (this.mode === 'flying' && this.landing === 0) this.tryLanding(c, own);
+    if (this.mode !== 'flying' || this.landing > 0) return;
+    if (descent.on) this.comeDown();
+    else this.tryLanding(c);
   }
 
   /** Pushes a sphere out of the city, the boats and the sides of tall vehicles. The normal is in "n". */
@@ -612,7 +657,37 @@ export class BirdSim {
 
   // ------------------------------------------------------------------ landing
 
-  private tryLanding(c: Controls, own: Controls): void {
+  /** On the brake: to the ring, or onto a vehicle that is right in front. */
+  private comeDown(): void {
+    const { descent } = this;
+    if (descent.arrived) {
+      this.landOn(descent.seat);
+      this.asked = true;
+      return;
+    }
+    if (this.time < this.nextLand || descent.steered || descent.time > GRAB) return;
+    this.nextLand = this.time + 0.08;
+    this.catchRoof();
+  }
+
+  /** A vehicle close below: match its speed and step onto the roof. */
+  private catchRoof(): boolean {
+    const p = this.position;
+    const dx = Math.sin(this.flight.yaw), dz = -Math.cos(this.flight.yaw);
+    for (let lead = 0; lead < ROOF_REACH && this.clearance < 14; lead += ROOF_STEP) {
+      for (const side of ROOF_SIDES) {
+        const x = p.x + dx * lead - dz * side, z = p.z + dz * lead + dx * side;
+        const roof = this.ctx.life.surfaces.surfaceAt(x, z, p.y + 1.2);
+        // Near the vehicle the bird must be above the roof. From further away it can still rise a little.
+        if (!roof?.carrier || p.y - roof.y > 8 || p.y - roof.y < 0.5 - lead * 0.2) continue;
+        this.beginLanding(x, z, p.y + 1.2);
+        if (this.landing > 0) return (this.asked = true);
+      }
+    }
+    return false;
+  }
+
+  private tryLanding(c: Controls): void {
     const f = this.flight;
     const p = this.position;
     if (this.time < this.nextLand || this.time - this.lastLaunch < 1.4 || this.edge < 60) return;
@@ -621,28 +696,9 @@ export class BirdSim {
       this.lowSince = this.sinkSince = -1;
       return;
     }
-    const braking = own.brake > 0.4 && c.brake > 0.4;
     const sinking = c.climb < -0.3;
     const dx = Math.sin(f.yaw), dz = -Math.cos(f.yaw);
-
-    // A vehicle close below: match its speed and step onto the roof.
-    if (braking || sinking) {
-      for (let lead = 0; lead < ROOF_REACH && this.clearance < 14; lead += ROOF_STEP) {
-        for (const side of ROOF_SIDES) {
-          const x = p.x + dx * lead - dz * side, z = p.z + dz * lead + dx * side;
-          const roof = this.ctx.life.surfaces.surfaceAt(x, z, p.y + 1.2);
-          // Near the vehicle the bird must be above the roof. From further away it can still rise a little.
-          if (!roof?.carrier || p.y - roof.y > 8 || p.y - roof.y < 0.5 - lead * 0.2) continue;
-          this.beginLanding(x, z, p.y + 1.2);
-          if (this.landing > 0) return;
-        }
-      }
-    }
-    if (braking && f.airspeed < 9.5 && this.clearance < 7) {
-      const lead = clamp(f.airspeed * 0.55, 0.6, 5);
-      this.beginLanding(p.x + dx * lead, p.z + dz * lead, p.y + 0.3);
-      return;
-    }
+    if (sinking && this.catchRoof()) return;
     const sinksLow = sinking && this.clearance < SKIM_BAND;
     const glidesLow = !sinking && c.brake < 0.1 && Math.abs(c.turn) < 0.2 && this.clearance < 3;
     this.sinkSince = sinksLow ? (this.sinkSince < 0 ? this.time : this.sinkSince) : -1;
@@ -655,47 +711,19 @@ export class BirdSim {
 
   /** Chooses the best place near a point and starts the glide to it. */
   private beginLanding(x: number, z: number, maxY: number): void {
-    const { world } = this.ctx;
+    if (findSeat(this.places, this.position, this.yaw, x, z, maxY, this.found)) this.landOn(this.found);
+  }
+
+  /** Starts the glide to a seat. */
+  private landOn(seat: Seat): void {
     const perch = this.perch;
-    let best = -Infinity;
-    for (let i = 0; i < 17; i++) {
-      // The point itself, then a small and a large ring around it.
-      const ring = i === 0 ? 0 : i < 9 ? 1.1 : 2.6;
-      const a = (i * Math.PI) / 4 + (i > 8 ? 0.39 : 0);
-      const cx = x + Math.cos(a) * ring;
-      const cz = z + Math.sin(a) * ring;
-      const { y, kind, label, carrier } = this.under(cx, cz, maxY);
-      let score = -ring * 0.55 - Math.abs(y - (this.position.y - 1)) * 0.08;
-      if (kind === 'prop') score += 2.6;
-      else if (kind === 'vehicle' || kind === 'boat') score += 2.2;
-      else if (kind === 'water') score -= 1.6;
-      else {
-        // A flat seat is better than a slope.
-        const side = world.surface(cx + 0.35, cz, y + 0.4).y;
-        const side2 = world.surface(cx, cz + 0.35, y + 0.4).y;
-        score += (kind === 'roof' ? 0.5 : 0) - Math.min(1.2, (Math.abs(side - y) + Math.abs(side2 - y)) * 0.8);
-      }
-      if (score <= best) continue;
-      // The body must have free air at the seat.
-      if (kind !== 'water' && !carrier && world.collide(this.v2.set(cx, y + 0.5, cz), 0.3, this.n)) continue;
-      if (carrier) {
-        const roof = carrier.roof(this.v2);
-        if (!roof) continue;
-        const ox = cx - this.v2.x, oz = cz - this.v2.z;
-        const cos = Math.cos(roof.yaw), sin = Math.sin(roof.yaw);
-        perch.side = clamp(ox * cos + oz * sin, -carrier.half.x * 0.55, carrier.half.x * 0.55);
-        perch.back = clamp(-ox * sin + oz * cos, -carrier.half.z * 0.6, carrier.half.z * 0.6);
-        // Gulls stand head to wind, so the bird faces the way the vehicle goes.
-        const relative = wrapAngle(this.yaw - roof.yaw);
-        perch.yaw = Math.abs(relative) < 2.2 ? relative * 0.25 : Math.PI;
-      }
-      best = score;
-      perch.kind = kind;
-      perch.label = label;
-      perch.carrier = carrier ?? null;
-      this.l1.set(cx, y + (kind === 'water' ? SWIM : STAND), cz);
-    }
-    if (best === -Infinity) return;
+    perch.kind = seat.kind;
+    perch.label = seat.label;
+    perch.carrier = seat.carrier;
+    perch.side = seat.side;
+    perch.back = seat.back;
+    perch.yaw = seat.yaw;
+    this.l1.copy(seat.at).setY(seat.at.y + (seat.kind === 'water' ? SWIM : STAND));
     this.l0.copy(this.position);
     const way = this.l0.distanceTo(this.l1);
     this.landSeconds = clamp(way / Math.max(2.4, this.velocity.length() * 0.52), 0.55, 2.4);
@@ -707,7 +735,7 @@ export class BirdSim {
     }
     this.lm0.copy(this.velocity).multiplyScalar(this.landSeconds);
     this.landing = 1e-4;
-    this.hopping = false;
+    this.hopping = this.asked = false;
     this.landYaw = NaN;
     perch.spawn = false;
     this.lowSince = this.sinkSince = -1;
@@ -715,15 +743,8 @@ export class BirdSim {
 
   /** Writes the place of the bird on its carrier. */
   private seat(out: Vector3): { yaw: number; speed: number } | false {
-    const { carrier, side, back } = this.perch;
-    const roof = carrier!.roof(out);
+    const roof = ride(this.places, this.perch, out);
     if (!roof) return false;
-    const cos = Math.cos(roof.yaw), sin = Math.sin(roof.yaw);
-    out.x += side * cos - back * sin;
-    out.z += side * sin + back * cos;
-    // On a slope one end of a long roof is higher than its middle.
-    const under = this.ctx.life.surfaces.surfaceAt(out.x, out.z, out.y + 0.6);
-    if (under?.carrier?.id === carrier!.id && out.y - under.y < 0.6) out.y = under.y;
     out.y += STAND;
     return roof;
   }
@@ -764,7 +785,8 @@ export class BirdSim {
     this.pitch += (0.62 * smooth(0.1, 0.7, this.landing) - this.pitch) * (1 - Math.exp(-dt * 7));
     this.clearance = Math.max(0, p.y - this.l1.y + STAND);
     this.lift *= Math.exp(-dt * 3);
-    if ((c.forward > 0.3 || (c.climb > 0.3 && !this.hopping) || c.go) && this.landing < 0.92) {
+    // With the brake the arrow keys move the ring, so they do not mean "up".
+    if ((c.forward > 0.3 || (c.climb > 0.3 && c.brake < 0.4 && !this.hopping) || c.go) && this.landing < 0.92) {
       this.abortLanding();
       return;
     }
@@ -1130,6 +1152,7 @@ function copyControls(out: Controls, c: Controls): Controls {
   out.turn = c.turn;
   out.climb = c.climb;
   out.walk = c.walk;
+  out.reach = c.reach;
   out.burst = c.burst;
   out.go = c.go;
   out.snatch = c.snatch;

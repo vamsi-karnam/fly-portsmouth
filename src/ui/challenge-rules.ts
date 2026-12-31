@@ -32,13 +32,13 @@ export const LOW = 2;
 export const CHALLENGES: readonly Challenge[] = [
   {
     id: 'thread', name: 'Thread the Spinnaker', text: 'Low over the harbour and straight between the legs of the tower.',
-    kind: 'rings', seconds: [22, 15, 12], start: [-191, 424, 34, 9], towards: [-69, 64],
+    kind: 'rings', seconds: [24, 17, 14], start: [-191, 424, 34, 9], towards: [-69, 64],
     // The gap between the legs is 3 m wide and open from 10 to 24 m. The ring before it gives the right line.
     rings: [[-134, 254, 26, 8], [-88.6, 121.3, 19, 6], [-69.35, 64.43, 17, 4]],
   },
   {
     id: 'tour', name: 'Harbour tour', text: 'Past the warships, around the aircraft carrier and back to the tower.',
-    kind: 'rings', seconds: [180, 130, 112], start: [-190, 520, 24, 10], towards: [-165, 80],
+    kind: 'rings', seconds: [190, 140, 120], start: [-190, 520, 24, 10], towards: [-165, 80],
     rings: [
       [-165, 80, 26, 10], [-205, -235, 22, 10], [-250, -480, 34, 10], [-155, -700, 74, 11], [-430, -1080, 62, 12],
       [-690, -830, 34, 11], [-560, -330, 18, 10], [-330, -60, 14, 10], [-160, 170, 24, 10],
@@ -46,7 +46,7 @@ export const CHALLENGES: readonly Challenge[] = [
   },
   {
     id: 'piers', name: 'Pier to pier', text: 'From Clarence Pier along the seafront to South Parade Pier.',
-    kind: 'rings', seconds: [120, 85, 71], start: [520, 1290, 20, 10], towards: [720, 1470],
+    kind: 'rings', seconds: [125, 89, 74], start: [520, 1290, 20, 10], towards: [720, 1470],
     rings: [
       // Always over the water: the wind at the edge of the game is gentle there.
       [720, 1470, 12, 9], [910, 1690, 18, 9], [1085, 1882, 12, 9], [1250, 2058, 20, 10], [1500, 2062, 12, 9],

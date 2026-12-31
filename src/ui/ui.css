@@ -178,6 +178,18 @@ html { caret-color: transparent; cursor: default; }
 .toast strong { font-family: var(--display); font-size: 1.18rem; font-weight: 650; }
 .hint .gesture { width: 2.4rem; height: 2.4rem; margin: -.3rem 0; }
 
+/* Events: the greeting of New Year, the small button that ends what is on, and the curtain for the way there and back. */
+.new-year { position: absolute; left: var(--side); right: var(--side); top: 24%; font-family: var(--display); font-size: min(clamp(2.6rem, 1.4rem + 7vmin, 6.5rem), 11.2vw); white-space: nowrap; font-weight: 680; line-height: 1.05; letter-spacing: -.02em; text-align: center; color: #ffe9b8; text-shadow: 0 0 .5rem rgba(8, 14, 22, .9), 0 .05em .6em rgba(8, 14, 22, .8); opacity: 0; transform: scale(.86); transition: opacity .8s var(--ease), transform .8s var(--ease); }
+.new-year.on { opacity: 1; transform: none; }
+.event-end { position: absolute; right: var(--right); bottom: var(--bottom); min-height: 2.4rem; padding: .3rem 1rem; }
+/* The cards in the same corner stand above the button. */
+.ui:has(.event-end:not([hidden])) :is(.new-card, .result-card) { margin-bottom: 3.2rem; }
+@media (prefers-reduced-motion: reduce) { .new-year { transform: none; } }
+.event-curtain { position: absolute; z-index: 5; inset: 0; display: grid; place-content: center; justify-items: center; gap: .5rem; padding: var(--side); text-align: center; background: radial-gradient(120% 90% at 50% 110%, #2c4257, #15242f 45%, #0b141b 80%); opacity: 0; visibility: hidden; transition: opacity .45s, visibility 0s .45s; }
+.event-curtain.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .45s; }
+.event-curtain strong { font-family: var(--display); font-size: clamp(2.2rem, 1.2rem + 6vmin, 5rem); font-weight: 680; line-height: 1.05; letter-spacing: -.02em; }
+.event-curtain span { color: var(--soft); font-size: 1.1rem; }
+
 .guide { position: absolute; left: 0; top: 0; }
 .guide-arrow { position: absolute; width: 2rem; height: 2rem; left: -1rem; top: -1rem; }
 .guide-arrow svg { width: 100%; fill: var(--bill); stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; display: block; }
@@ -305,6 +317,9 @@ html { caret-color: transparent; cursor: default; }
 /* A phone without a keyboard has no arrow keys to turn round. */
 .touch:not(.has-keys) .only-keys { display: none; }
 .setting:has(small) { padding: .3rem 0; }
+.setting-beside { gap: .7rem; cursor: default; }
+.setting-beside label { flex: 1; cursor: pointer; }
+.setting-beside .button { min-height: 2.2rem; padding: .2rem .9rem; font-size: .95rem; }
 .setting-choice { display: block; border: 0; margin: .5rem 0 1.1rem; padding: 0; cursor: default; }
 .setting-choice legend { padding: 0 0 .5rem; }
 .choice { display: flex; gap: .3rem; padding: .25rem; border-radius: .85rem; background: rgba(255, 255, 255, .08); }
@@ -318,6 +333,8 @@ html { caret-color: transparent; cursor: default; }
 .switch::before { content: ''; position: absolute; left: .2rem; top: 50%; width: 1.2rem; height: 1.2rem; margin-top: -.6rem; border-radius: 50%; background: #fff; transition: transform var(--quick); }
 .switch:checked { background: var(--bill); border-color: var(--bill); }
 .switch:checked::before { transform: translateX(1.25rem); background: #1f1602; }
+.switch:disabled { opacity: .45; cursor: default; }
+.setting:has(.switch:disabled) { cursor: default; }
 
 .failure { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; grid-template-columns: minmax(0, 1fr); padding: 1.2rem; background: rgba(8, 18, 26, .72); }
 .failure .glass { width: min(28rem, 100%); padding: 1.6rem; display: grid; gap: 1rem; justify-items: start; background: var(--glass-deep); }
@@ -536,6 +553,9 @@ html { caret-color: transparent; cursor: default; }
 .challenge-list li:last-child { border-bottom: 0; }
 .panel .challenge-list h3 { margin: 0; }
 .challenge-list p { color: #dde7ed; }
+.event-note { margin-bottom: 1rem; }
+.ui .event-list li { grid-template-columns: minmax(0, 1fr) auto; }
+.ui .event-list .button { grid-column: auto; justify-self: end; }
 .goals { display: flex; flex-wrap: wrap; gap: .1rem .95rem; margin-top: .25rem; font-size: .9rem; font-variant-numeric: tabular-nums; }
 .goals b { font-weight: 650; color: var(--text); }
 .idea-icon { justify-self: center; color: var(--soft); }
@@ -578,6 +598,7 @@ html { caret-color: transparent; cursor: default; }
   .controls .gesture { width: 2.4rem; height: 2.4rem; }
   .challenge-list li { grid-template-columns: 2.6rem minmax(0, 1fr); gap: .5rem .8rem; }
   .challenge-list .button { grid-column: 2; justify-self: start; }
+  .ui:has(.event-end:not([hidden])) .bottom { bottom: calc(var(--bottom) + 3.4rem); }
   .ui:has(.result-card.on) .bottom { bottom: calc(var(--bottom) + 14.2rem); }
   .result-card { right: 50%; bottom: calc(var(--bottom) + 1rem); translate: 50% 0; }
   /* The sky is in the upper half of a tall picture, so the clock goes down. */
@@ -670,6 +691,7 @@ html { caret-color: transparent; cursor: default; }
   .setting > span { white-space: nowrap; }
   .setting small { white-space: normal; }
   .ui .setting input[type='range'] { flex: 1 1 3.2rem; width: 3.2rem; min-width: 0; max-width: 9rem; }
+  .setting-beside { grid-column: 1 / -1; }
   .setting-choice { grid-column: 1 / -1; display: flex; flex-wrap: wrap; margin: .3rem 0 .6rem; }
   /* A floating legend stands in the row like any other box. */
   .setting-choice legend { float: left; padding: 0; }

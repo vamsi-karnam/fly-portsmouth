@@ -7,19 +7,18 @@ import type { WorldQuery } from '../../core/contracts';
 import { LAMPS, type Lamp } from './light';
 import { SITE } from './programme';
 
-/** Half side of the lit piece of sea, metres. */
-const REACH = 1500;
-/** Middle of it. */
-const AT = { x: SITE.x - 200, z: SITE.z + 500 };
-/** Points on one side of the map of the water. */
-const MAP = 128;
+/** The lit piece of sea: its middle, half its side in metres, and the points on one side of the map of the water. */
+export interface Sea { x: number; z: number; reach: number; map: number }
+const SOUTHSEA: Sea = { x: SITE.x - 200, z: SITE.z + 500, reach: 1500, map: 128 };
 
 export class SeaLight {
   readonly mesh: Mesh<PlaneGeometry, ShaderMaterial>;
   readonly uniforms;
-  private readonly water = new DataTexture(new Uint8Array(MAP * MAP), MAP, MAP, RedFormat);
+  private readonly water: DataTexture;
 
-  constructor(noise: { value: Texture | null }, time: { value: number }) {
+  constructor(noise: { value: Texture | null }, time: { value: number }, private readonly area: Sea = SOUTHSEA) {
+    const { x, z, reach, map } = area;
+    this.water = new DataTexture(new Uint8Array(map * map), map, map, RedFormat);
     this.water.minFilter = this.water.magFilter = LinearFilter;
     this.uniforms = {
       uWater: { value: this.water },
@@ -28,7 +27,7 @@ export class SeaLight {
       uLand: { value: 0 },
       uLamp: { value: Array.from({ length: LAMPS }, () => new Vector4()) }, uHue: { value: Array.from({ length: LAMPS }, () => new Vector4()) },
     };
-    const net = new PlaneGeometry(REACH * 2, REACH * 2, 40, 40).rotateX(-Math.PI / 2).translate(AT.x, 0, AT.z);
+    const net = new PlaneGeometry(reach * 2, reach * 2, 40, 40).rotateX(-Math.PI / 2).translate(x, 0, z);
     this.mesh = new Mesh(net, new ShaderMaterial({
       uniforms: this.uniforms, transparent: true, depthWrite: false, blending: AdditiveBlending, toneMapped: false,
       vertexShader: /* glsl */ `
@@ -77,7 +76,7 @@ export class SeaLight {
             float wash = 0.03 * to.y / ( 1.0 + away * away / 40000.0 ) * ( 0.5 + a.r );
             sum += uHue[ i ].rgb * ( path * mirror * uLamp[ i ].w + wash );
           }
-          vec2 part = ( p - vec2( ${AT.x.toFixed(1)}, ${AT.z.toFixed(1)} ) ) / ${REACH.toFixed(1)};
+          vec2 part = ( p - vec2( ${x.toFixed(1)}, ${z.toFixed(1)} ) ) / ${reach.toFixed(1)};
           vec2 rim = smoothstep( 1.0, 0.7, abs( part ) );
           // From far away the light floats above the lowest land, so there the map of the water decides.
           float wet = mix( 1.0, smoothstep( 0.4, 0.8, texture2D( uWater, part * 0.5 + 0.5 ).r ), smoothstep( 200.0, 500.0, far ) );
@@ -91,9 +90,9 @@ export class SeaLight {
 
   /** Draws the map of the water in small parts. */
   async lay(world: WorldQuery, pause: () => Promise<unknown>): Promise<void> {
-    const data = this.water.image.data as Uint8Array;
-    for (let j = 0, k = 0; j < MAP; j++) {
-      for (let i = 0; i < MAP; i++, k++) data[k] = world.isWater(AT.x + ((i + 0.5) / MAP - 0.5) * 2 * REACH, AT.z + ((j + 0.5) / MAP - 0.5) * 2 * REACH) ? 255 : 0;
+    const data = this.water.image.data as Uint8Array, { x, z, reach, map } = this.area;
+    for (let j = 0, k = 0; j < map; j++) {
+      for (let i = 0; i < map; i++, k++) data[k] = world.isWater(x + ((i + 0.5) / map - 0.5) * 2 * reach, z + ((j + 0.5) / map - 0.5) * 2 * reach) ? 255 : 0;
       if (j % 8 === 7) await pause();
     }
     this.water.needsUpdate = true;

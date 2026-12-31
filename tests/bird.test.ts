@@ -1,7 +1,7 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BirdCamera } from '../src/bird/camera';
-import { CRUISE, FAST, makeControls, type Controls } from '../src/bird/flight';
+import { CRUISE, FAST, LOW_FAST, makeControls, type Controls } from '../src/bird/flight';
 import { STAND } from '../src/bird/gull/rest';
 import { BODY_BACK, BODY_FRONT, bodyPoint, HAND, wingFeathers } from '../src/bird/gull/shape';
 import { buildBones, buildGeometry } from '../src/bird/gull/geometry';
@@ -214,23 +214,48 @@ describe('flight feel', () => {
     expect(sim.speed).toBeGreaterThan(CRUISE - 2);
   });
 
-  it('flies fast with forward, slower with the brake, faster in a dive', () => {
+  it('flies fast with forward and with the burst, faster in a dive', () => {
     const fast = rig({ at: [0, 200, 1500], yaw: 0 });
     fast.run(8, { forward: 1 });
     expect(fast.sim.flight.airspeed).toBeGreaterThan(FAST - 2);
     fast.run(3, { forward: 1, climb: -1 });
     expect(fast.sim.flight.airspeed).toBeGreaterThan(FAST + 1);
-    const slow = rig({ at: [0, 200, 900], yaw: 0 });
-    slow.run(6, { brake: 1 });
-    expect(slow.sim.flight.airspeed).toBeLessThan(6);
-    expect(200 - slow.sim.position.y).toBeLessThan(4);
     const burst = rig({ at: [0, 200, 1500], yaw: 0 });
     burst.run(2.5, { forward: 1, burst: true });
     expect(burst.sim.flight.airspeed).toBeGreaterThan(33);
   });
 
+  it('flies slower close above the streets, with full speed higher up, over water and with the burst', () => {
+    const speed = (at: [number, number, number], controls: Partial<Controls>, seconds = 7) => {
+      const { sim, run } = rig({ at, yaw: 0 });
+      // The height stays the same, so only the keys and the place count.
+      run(seconds, controls, 1 / 60, (s) => void (s.position.y = at[1]));
+      return sim.flight.airspeed;
+    };
+    expect(speed([0, GROUND + 15, 1500], { forward: 1 })).toBeCloseTo(LOW_FAST, 0);
+    expect(speed([0, GROUND + 15, 1500], {})).toBeLessThan(13);
+    expect(speed([0, GROUND + 60, 1500], { forward: 1 })).toBeGreaterThan(FAST - 1);
+    expect(speed([900, 5, 1500], { forward: 1 })).toBeGreaterThan(FAST - 1);
+    expect(speed([0, GROUND + 15, 1500], { forward: 1, burst: true }, 2.5)).toBeGreaterThan(30);
+  });
+
+  it('loses the speed of a dive about two seconds after it, and keeps it for a climb', () => {
+    const dive = () => {
+      const r = rig({ at: [0, 330, 1500], yaw: 0 });
+      r.run(9, { forward: 1, climb: -1 });
+      expect(r.sim.flight.airspeed).toBeGreaterThan(33);
+      return r;
+    };
+    const level = dive();
+    level.run(2.4);
+    expect(level.sim.flight.airspeed).toBeLessThan(20);
+    const up = dive(), { y } = up.sim.position;
+    up.run(2.4, { climb: 1 });
+    expect(up.sim.position.y - y).toBeGreaterThan(10);
+  });
+
   it('turns in a radius that fits the streets', () => {
-    for (const [controls, limit] of [[{}, 15], [{ forward: 1 }, 32], [{ brake: 1 }, 4]] as const) {
+    for (const [controls, limit] of [[{}, 15], [{ forward: 1 }, 32], [{ brake: 1 }, 8]] as const) {
       const { sim, run } = rig({ at: [0, 200, 0], yaw: 0 });
       run(5, controls);
       run(1.5, { ...controls, turn: 1 });
@@ -366,6 +391,130 @@ describe('landing and perching', () => {
     expect(log.filter((e) => e !== 'player:bump')).toEqual(['player:perch', 'player:takeoff']);
   });
 
+  it('comes down from every height while the brake is held, to the place where the ring was', () => {
+    for (const height of [4, 12, 25, 60, 120]) {
+      for (const before of [{}, { forward: 1 }, { forward: 1, climb: -1 }]) {
+        const { sim, run } = rig({ at: [0, GROUND + height + 30, 900], yaw: 30 });
+        run(2, before);
+        sim.position.y = GROUND + height;
+        const ring = new Vector3(NaN);
+        let seconds = 0;
+        run(20, { brake: 1 }, 1 / 60, (s) => {
+          if (s.mode !== 'flying') return;
+          seconds += 1 / 60;
+          expect(s.mark.on).toBe(true);
+          if (seconds > 0.6 && Number.isNaN(ring.x)) ring.copy(s.mark.at);
+        });
+        const name = `${height} m, ${JSON.stringify(before)}`;
+        expect(sim.mode, name).toBe('perched');
+        expect(Math.hypot(sim.position.x - ring.x, sim.position.z - ring.z), name).toBeLessThan(3);
+        expect(seconds, name).toBeLessThan(3 + height / 9);
+        expect(sim.mark.on).toBe(false);
+      }
+    }
+  });
+
+  it('shows no ring without the brake, and forward calls it off', () => {
+    const { sim, run } = rig({ at: [0, 40, 900], yaw: 0 });
+    run(3);
+    expect(sim.mark.on).toBe(false);
+    run(1, { brake: 1 });
+    expect(sim.mark.on).toBe(true);
+    run(2, { forward: 1 });
+    expect(sim.mark.on).toBe(false);
+    expect(sim.mode).toBe('flying');
+    expect(sim.position.y).toBeGreaterThan(GROUND + 15);
+  });
+
+  it('moves the ring to the sides, further away and nearer, and lets the bird wait for it', () => {
+    const { sim, run } = rig({ at: [0, 40, 900], yaw: 0 });
+    run(2);
+    run(1.2, { brake: 1 });
+    const { x, z } = sim.mark.at, { y } = sim.position;
+    run(1, { brake: 1, reach: 1 });
+    expect(z - sim.mark.at.z).toBeGreaterThan(5);
+    expect(y - sim.position.y).toBeLessThan(6);
+    run(1, { brake: 1, turn: 1 });
+    expect(sim.mark.at.x - x).toBeGreaterThan(4);
+    const far = sim.mark.at.clone();
+    run(1.4, { brake: 1, reach: -1 });
+    expect(sim.mark.at.z - far.z).toBeGreaterThan(3);
+    const last = new Vector3();
+    run(12, { brake: 1 }, 1 / 60, (s) => void (s.mark.on && last.copy(s.mark.at)));
+    expect(sim.mode).toBe('perched');
+    expect(sim.position.distanceTo(last)).toBeLessThan(0.3);
+  });
+
+  it('puts the ring on the roof or in front of the wall that stands in the way', () => {
+    // A low house: the way down ends on its roof. A high one: the ring stays in front of it.
+    for (const [top, high] of [[11, true], [90, false]] as const) {
+      const house: Box = { x0: -20, x1: 20, z0: 850, z1: 880, top };
+      const { sim, run } = rig({ at: [0, 22, 920], yaw: 0, world: new TestWorld([house]) });
+      run(1.5);
+      run(12, { brake: 1 });
+      expect(sim.mode).toBe('perched');
+      expect(sim.position.y > GROUND + 5, `roof at ${top} m`).toBe(high);
+      if (!high) expect(sim.position.z).toBeGreaterThan(880);
+    }
+  });
+
+  it('catches the top of a lamp post near the ring', () => {
+    const lamp = new Vector3(1.6, 9, 873);
+    const world = Object.assign(new TestWorld([{ x0: 1.35, x1: 1.85, z0: 872.75, z1: 873.25, top: 9, kind: 'prop' }]), {
+      nearestPerch: (x: number, z: number, reach: number, maxY: number, out: Vector3) =>
+        Math.hypot(x - lamp.x, z - lamp.z) < reach && lamp.y <= maxY && Boolean(out.copy(lamp)),
+    });
+    const { sim, run } = rig({ at: [0, GROUND + 20, 925], yaw: 0, world });
+    run(1.5);
+    run(0.3, { brake: 1 });
+    for (let t = 0; t < 14 && sim.mode === 'flying'; t += 1 / 60) {
+      const error = sim.mark.at.z - lamp.z, side = lamp.x - sim.mark.at.x;
+      run(1 / 60, { brake: 1, reach: Math.abs(error) > 1 ? Math.sign(error) : 0, turn: Math.abs(side) > 1 ? Math.sign(side) : 0 });
+    }
+    expect(sim.mode).toBe('perched');
+    expect(sim.position.distanceTo(lamp)).toBeLessThan(0.4);
+  });
+
+  /** Steers the ring to a point with the keys, and holds the brake until the bird stands. */
+  function putRing({ sim, run }: ReturnType<typeof rig>, x: number, z: number): void {
+    for (let t = 0; t < 25 && sim.mode === 'flying'; t += 1 / 60) {
+      const ahead = sim.mark.at.z - z, side = x - sim.mark.at.x;
+      run(1 / 60, { brake: 1, reach: Math.abs(ahead) > 0.7 ? Math.sign(ahead) : 0, turn: Math.abs(side) > 0.7 ? Math.sign(side) : 0 });
+    }
+  }
+
+  it('flies over the edge of a roof down into the street behind it', () => {
+    const terrace: Box = { x0: -40, x1: 40, z0: 885, z1: 896, top: 12 };
+    const bird = rig({ at: [0, 26, 930], yaw: 0, world: new TestWorld([terrace]) });
+    bird.run(0.5);
+    putRing(bird, 0, 880);
+    expect(bird.sim.mode).toBe('perched');
+    expect(bird.sim.position.y).toBeLessThan(GROUND + 1);
+    expect(Math.abs(bird.sim.position.z - 880)).toBeLessThan(1.6);
+  });
+
+  it('hovers beside a near ring: it moves left, right and back as the gull looks, and the gull comes down there', () => {
+    const { sim, run } = rig({ at: [0, GROUND + 26, 900], yaw: 0 });
+    run(1, { brake: 1 });
+    const away = () => Math.hypot(sim.mark.at.x - sim.position.x, sim.mark.at.z - sim.position.z);
+    // The player pulls the ring to the feet of the gull.
+    for (let t = 0; t < 8 && away() > 2; t += 1 / 60) run(1 / 60, { brake: 1, reach: -1 });
+    run(0.3, { brake: 1 });
+    expect(sim.mode).toBe('flying');
+    expect(sim.clearance).toBeGreaterThan(6);
+    const start = sim.mark.at.clone();
+    run(0.7, { brake: 1, turn: 1 });
+    expect(sim.mark.at.x - start.x).toBeGreaterThan(0.4);
+    expect(Math.abs(sim.mark.at.z - start.z)).toBeLessThan(1);
+    const right = sim.mark.at.clone();
+    run(0.7, { brake: 1, reach: -1 });
+    expect(sim.mark.at.z - right.z).toBeGreaterThan(0.4);
+    const last = sim.mark.at.clone();
+    run(8, { brake: 1 });
+    expect(sim.mode).toBe('perched');
+    expect(Math.hypot(sim.position.x - last.x, sim.position.z - last.z)).toBeLessThan(0.5);
+  });
+
   it('lands by itself after a low glide without input, and never on forward', () => {
     const a = rig({ at: [0, GROUND + 2.5, 1500], yaw: 0 });
     a.run(12);
@@ -428,7 +577,7 @@ describe('landing and perching', () => {
         const r = rig({ at: [0.8, top + 5, 300 + behind + 45], yaw: 0, carrier: van });
         time = () => r.sim.time;
         const gap = () => r.sim.position.z - (300 - speed * r.sim.time);
-        for (let i = 0; i < 1500 && gap() > behind; i++) r.run(1 / 60, { climb: r.sim.position.y < top + 3 ? 0.3 : 0 });
+        for (let i = 0; i < 1500 && gap() > behind; i++) r.run(1 / 60, { forward: speed > 8 ? 1 : 0, climb: r.sim.position.y < top + 3 ? 0.3 : 0 });
         expect(gap()).toBeLessThan(behind + 1);
         r.run(4.5, { brake: 1 });
         expect(r.sim.mode, `van at ${speed} m/s, ${behind} m behind`).toBe('riding');
@@ -750,6 +899,18 @@ describe('controls', () => {
     expect(settle().climb).toBeGreaterThan(0.95);
   });
 
+  it('moves the landing ring with the arrows in the direction of the picture, whatever the altitude keys mean', () => {
+    const { key, settle } = keyboard();
+    key('keydown', 'KeyS');
+    key('keydown', 'ArrowUp');
+    expect(settle().reach).toBeGreaterThan(0.95);
+    key('keyup', 'ArrowUp');
+    key('keydown', 'ArrowDown');
+    expect(settle().reach).toBeLessThan(-0.95);
+    key('keyup', 'ArrowDown');
+    expect(settle().reach).toBe(0);
+  });
+
   it('steers with A and D and with the side arrows, flies with W and brakes with S', () => {
     const { key, settle } = keyboard();
     for (const [code, name, sign] of [['KeyA', 'turn', -1], ['ArrowLeft', 'turn', -1], ['KeyD', 'turn', 1], ['ArrowRight', 'turn', 1], ['KeyW', 'forward', 1], ['KeyS', 'brake', 1]] as const) {
@@ -804,6 +965,23 @@ describe('controls', () => {
       };
       return { ...page, wait, seen };
     }
+
+    it('moves the landing ring with the first finger while the second one brakes', () => {
+      const { input, finger, wait } = fingers();
+      const seen = input.controls;
+      finger('pointerdown', 100, 500, 1);
+      finger('pointermove', 100, 580, 1);
+      wait(500);
+      expect(seen.climb).toBeLessThan(-0.5);
+      finger('pointerdown', 280, 500, 2);
+      wait(700);
+      // The finger was low because the bird dived. That does not pull the ring.
+      expect(seen).toMatchObject({ climb: 0, reach: 0 });
+      finger('pointermove', 100, 500, 1);
+      wait(400);
+      expect(seen.reach).toBeGreaterThan(0.5);
+      expect(seen.climb).toBe(0);
+    });
 
     it('squawks with a short tap while the first finger flies, without a brake', () => {
       const { finger, wait, seen } = fingers();
@@ -1059,7 +1237,7 @@ describe('vehicles on the road', () => {
           const top = GROUND + road.info.height;
           const r = rig({ at: [0, top + 4, 345 + behind], yaw: 0, vehicles: [road], carrier: road.carrier });
           const each = () => road.drive(1 / 60);
-          for (let i = 0; i < 1500 && r.sim.position.z - road.pose.z > behind; i++) r.run(1 / 60, { climb: r.sim.position.y < top + 3 ? 0.3 : 0 }, 1 / 60, each);
+          for (let i = 0; i < 1500 && r.sim.position.z - road.pose.z > behind; i++) r.run(1 / 60, { forward: speed > 8 ? 1 : 0, climb: r.sim.position.y < top + 3 ? 0.3 : 0 }, 1 / 60, each);
           r.run(4.5, { brake: 1 }, 1 / 60, each);
           const name = `${kind} at ${speed} m/s, ${behind} m behind`;
           expect(r.sim.mode, name).toBe('riding');
@@ -1103,6 +1281,34 @@ describe('vehicles on the road', () => {
   });
 });
 
+describe('camera on the way down', () => {
+  it('keeps the landing ring in the picture, in both views, on a wide screen and on a phone', () => {
+    for (const view of ['third', 'first'] as const) {
+      for (const aspect of [16 / 9, 390 / 844]) {
+        for (const height of [8, 25, 70]) {
+          const lens = new PerspectiveCamera(62, aspect, 0.1, 1000), camera = new BirdCamera(lens);
+          camera.intro = 0;
+          camera.blend = view === 'first' ? 1 : 0;
+          const { sim, run, context } = rig({ at: [0, GROUND + height, 900], yaw: 0 });
+          run(2);
+          let seconds = 0;
+          run(15, { brake: 1 }, 1 / 60, (s) => {
+            camera.update(1 / 60, s, view, context.world, { yaw: 0, pitch: 0, zoom: 1 }, true, false);
+            seconds += 1 / 60;
+            // The camera needs a moment to tilt, and at the end the ring is under the feet.
+            if (seconds < 0.8 || !s.mark.on || s.landing > 0.2) return;
+            const at = s.mark.at.clone().project(lens), name = `${view}, ${aspect.toFixed(1)}, from ${height} m, after ${seconds.toFixed(1)} s`;
+            expect(at.z, name).toBeLessThan(1);
+            expect(Math.abs(at.x), name).toBeLessThan(0.9);
+            expect(Math.abs(at.y), name).toBeLessThan(0.92);
+          });
+          expect(sim.mode).toBe('perched');
+        }
+      }
+    }
+  });
+});
+
 describe('camera beside walls', () => {
   /** Where the sitting gull is in the picture (-1 to 1), and where the camera is. */
   const picture = (boxes: Box[], y = GROUND, look = 0): { x: number; y: number; distance: number; down: number; eye: Vector3; gull: Vector3 } => {
@@ -1110,7 +1316,7 @@ describe('camera beside walls', () => {
     const camera = new BirdCamera(lens);
     camera.intro = 0;
     const position = new Vector3(0, y, 0);
-    const sim = { position, yaw: 0, pitch: 0, roll: 0, yawRate: 0, mode: 'perched', flight: { airspeed: 0, hover: 0 }, shock: 0, clearance: 0 } as unknown as BirdSim;
+    const sim = { position, yaw: 0, pitch: 0, roll: 0, yawRate: 0, mode: 'perched', flight: { airspeed: 0, hover: 0 }, shock: 0, clearance: 0, landing: 0, mark: { on: false, at: new Vector3() } } as unknown as BirdSim;
     const world = new TestWorld(boxes);
     for (let t = 0; t < 4; t += 1 / 60) camera.update(1 / 60, sim, 'third', world, { yaw: look, pitch: 0, zoom: 1 }, true, false);
     const gull = position.clone().setY(y + 0.15);

@@ -106,7 +106,7 @@ export class Photo {
   private box: Box = { x: 0, y: 0, w: 1, h: 1 };
   private place = '';
   private date = '';
-  private before = { view: 'third' as 'third' | 'first', live: true, hours: 12, focus: null as Element | null };
+  private before = { view: 'third' as 'third' | 'first', live: true, hours: 12, visit: null as number | null, focus: null as Element | null };
   private busy = false;
   private noteTimer = 0;
   private padBits = 0;
@@ -160,7 +160,7 @@ export class Photo {
     this.active = true;
     ui.hold('photo');
     const { player, env, camera } = ctx;
-    this.before = { view: player.view, live: env.clock.live, hours: env.hours, focus: document.activeElement };
+    this.before = { view: player.view, live: env.clock.live, hours: env.hours, visit: env.clock.visiting ? env.now.getTime() : null, focus: document.activeElement };
     // A clock that still runs to its time gets there now.
     if (env.clock.warping) this.pump();
 
@@ -200,7 +200,12 @@ export class Photo {
     this.fingers.clear();
     ctx.renderer.domElement.style.filter = '';
     ctx.player.view = this.before.view;
-    if (Math.abs(ctx.env.hours - this.before.hours) > 0.02) this.setTime(this.before.hours, this.before.live);
+    const { clock } = ctx.env;
+    const { visit } = this.before;
+    if (visit !== null) {
+      // The event stood still for the photo, and goes on from there.
+      if (!clock.visiting) clock.visit(visit);
+    } else if (Math.abs(ctx.env.hours - this.before.hours) > 0.02) this.setTime(this.before.hours, this.before.live);
     const { focus } = this.before;
     if (focus instanceof HTMLElement && focus.isConnected && focus.checkVisibility?.()) focus.focus({ preventScroll: true });
     this.ui.release();

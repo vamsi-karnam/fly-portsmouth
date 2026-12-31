@@ -47,6 +47,7 @@ The third column uses six words:
 | Landmarks | Built by hand from maps, surveys and public facts | Measured, and modelled |
 | Christmas lights, trees and market, 18 November to 5 January | Public reports and pictures of the real ones | Modelled |
 | Bonfire Night fireworks on Southsea Common | Date, time and length announced by the council; the show itself is our own | Published, and invented |
+| New Year fireworks over the whole city | Our own idea, from midnight GMT | Invented |
 | Gull calls | Recordings of real herring gulls | Measured |
 | All other sounds, and all voices | Made by code, and by a speech model | Invented |
 
@@ -407,9 +408,11 @@ The game has 56 landmarks, each with a postcard, a fact and a link to an officia
 
 **Where to look:** [catalogue.ts](src/landmarks/catalogue.ts), [models/](src/landmarks/models), [glow.ts](src/landmarks/glow.ts), [hues.ts](src/landmarks/hues.ts)
 
-## Christmas and Bonfire Night
+## Christmas, New Year and Bonfire Night
 
-The city dresses up twice a year. Both follow the clock of the game, so they come and go with the real date. To visit them at another time of the year, open the game with a date and a time in its address, for example `?time=2026-12-20T18:00`. If you prefer the city without them, switch off **Decor and events** in the menu. This one switch takes away the decorations and the fireworks.
+The city celebrates three times a year. All three follow the clock of the game, so they come and go with the real date. If you prefer the city without them, switch off **Decor and events** in the menu. This one switch takes away the decorations and the fireworks.
+
+The button **Events** beside that switch plays them again at any time of the year. The clock goes to the nearest real date, so it is the same show with the same decorations, and it ends with **Back to now** (or **Skip** at New Year). Three things are different from the real evening: the weather is always dry, with the usual temperature and wind of the month; the clock stands still while the game is paused; and the gull starts on a roof with a good view. For any other date, open the game with a date and a time in its address, for example `?time=2026-12-20T18:00`.
 
 ### Christmas, 18 November to 5 January
 
@@ -426,7 +429,11 @@ The dates are our choice. They begin at about the time when the real lights go o
 | London Road and Fratton Road | Strings of lights across the street | An estimate |
 | Houses | About one front in eleven has lights | Chosen by chance |
 
-Most colours, the hours of the light show and the number of bulbs are estimates. The Spinnaker Tower keeps its usual look and has no Christmas decorations. There is nothing special for New Year.
+Most colours, the hours of the light show and the number of bulbs are estimates. The Spinnaker Tower keeps its usual look and has no Christmas decorations.
+
+### New Year
+
+At midnight GMT on 1 January fireworks rise all over the city for two minutes, in every year, for everybody who is flying at that moment. This is the party of the game, not a copy of a real display: Portsmouth has no show like it, and nothing in it is measured. The rockets start from a pattern of about 200 places, most of them where no one could light a firework. Far bursts are drawn with fewer stars. The words "Happy New Year!" come with the first burst, and **Skip** at the lower right ends the show for this year.
 
 ### Bonfire Night
 
@@ -439,7 +446,7 @@ On the evening of the council's display the game shows fireworks over Southsea C
 
 The bang arrives later than the flash, by the distance divided by 343 metres per second, as it does outside. With *reduced motion* set on your device, the fireworks are fewer and slower, and nothing twinkles or blinks.
 
-**Where to look:** [calendar.ts](src/festive/calendar.ts), [src/festive/christmas](src/festive/christmas), [src/festive/bonfire](src/festive/bonfire)
+**Where to look:** [calendar.ts](src/festive/calendar.ts), [src/festive/christmas](src/festive/christmas), [src/festive/new-year](src/festive/new-year), [src/festive/bonfire](src/festive/bonfire), [events.ts](src/ui/events.ts)
 
 ## Sound and voices
 
@@ -464,7 +471,7 @@ In short, these things are invented or missing:
 
 - **No live positions.** No boat, bus, train, aircraft or car in the game shows where a real one is now.
 - **No real people.** Nobody is counted, tracked or copied.
-- **No other events.** Apart from Christmas and Bonfire Night, the game knows nothing about football fixtures, concerts, races, road closures or ship visits.
+- **No other events.** Apart from Christmas, New Year and Bonfire Night, the game knows nothing about football fixtures, concerts, races, road closures or ship visits.
 - **Traffic signal timings, opening hours and bell times** are plausible but made up.
 - **House fronts** are guesses. Your own front door probably has the wrong colour.
 - **Inside** of buildings there is nothing.

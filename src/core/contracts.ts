@@ -86,7 +86,7 @@ export interface EnvironmentState {
   clock: ClockApi;
 }
 
-/** The clock button on the screen uses this. Time always flows smoothly, it never jumps. */
+/** The clock button on the screen uses this. Time flows smoothly and never jumps, except for a visit behind the curtain of src/ui/events.ts. */
 export interface ClockApi {
   /** True when the game shows the real time in Portsmouth. */
   readonly live: boolean;
@@ -96,6 +96,15 @@ export interface ClockApi {
   fastForwardTo(hours: number): void;
   /** Runs the world back to the real time. */
   goLive(): void;
+  /** True while the clock is at an event of another day. */
+  readonly visiting: boolean;
+  /**
+   * Goes to another moment at once, on a dry evening, for an event that the player wants to see. The clock stands still there
+   * while the game does. The two runs above end the visit too.
+   */
+  visit(ms: number): void;
+  /** Goes back from there at once, to the time that the clock showed before. */
+  leave(): void;
 }
 
 // ---------------------------------------------------------------- world (src/world)
@@ -134,6 +143,8 @@ export interface WorldQuery {
   groundType(x: number, z: number): number;
   /** Light of the street lamps at a point in the air, 0 to about 1. Multiply it with env.lamps. */
   lampLight?(x: number, y: number, z: number): number;
+  /** The nearest top of a street lamp within `reach` metres of a point and not above maxY. Writes it to `out`. */
+  nearestPerch?(x: number, z: number, reach: number, maxY: number, out: Vector3): boolean;
   /** True when the crown of a tree stands between two points. */
   treeBetween?(a: readonly [number, number, number], b: readonly [number, number, number]): boolean;
 }
@@ -207,6 +218,10 @@ export interface PlayerApi {
   clearance: number;
   /** Speed through the air along the flight path, m/s. Good for the wind sound. */
   airspeed: number;
+  /** 1 = the view goes up to the sky a little, for a show up there. 0 = the usual view. */
+  gaze?: number;
+  /** The ring that shows where the gull will land is in the picture. */
+  readonly aims?: boolean;
   /** Vertical movement of the air around the bird, m/s: sea wall and building updraughts, thermals. */
   lift: number;
   /** How hard the wings work now: 0 = gliding or perched, 1 = full flapping. */

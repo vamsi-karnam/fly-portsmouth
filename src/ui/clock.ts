@@ -110,6 +110,7 @@ export class ClockPanel {
   goLive(): void {
     clearTimeout(this.timer);
     this.held = false;
+    if (this.ui.events.now) return this.ui.events.stop();
     this.endDaylight();
     this.ui.ctx.env.clock.goLive();
   }
@@ -130,7 +131,7 @@ export class ClockPanel {
     if (this.wait > 0) return;
     this.wait = 0.25;
     if (env.now.getDate() !== this.day) this.newDay();
-    const text = env.clock.warping ? 'Time flies' : env.clock.live ? 'Live in Portsmouth' : 'Your own time';
+    const text = env.clock.warping ? 'Time flies' : env.clock.visiting ? 'Another day' : env.clock.live ? 'Live in Portsmouth' : 'Your own time';
     if (text !== this.stateText) {
       this.stateText = this.state.textContent = text;
       this.state.classList.toggle('live', text === 'Live in Portsmouth');
@@ -163,7 +164,7 @@ export class ClockPanel {
   private keepDaylight(): void {
     const { env } = this.ui.ctx;
     // In the photo mode the player asks for the dark.
-    if (!this.ui.store.settings.daylight || this.ui.photo.active || env.clock.warping || env.sunElevation > 3) return;
+    if (!this.ui.store.settings.daylight || this.ui.photo.active || env.clock.warping || env.clock.visiting || env.sunElevation > 3) return;
     const { sunrise, noon } = sunTimes(env.now.getTime());
     env.clock.fastForwardTo((sunrise * 2 + noon) / 3);
   }

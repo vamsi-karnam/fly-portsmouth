@@ -87,7 +87,7 @@ export function climb(height: number): { speed: number; seconds: number } {
   return { speed: high, seconds: Math.log(1 + (HEAVY * high) / G) / HEAVY };
 }
 
-type Kind = 'peony' | 'dahlia' | 'chrys' | 'willow' | 'kamuro' | 'palm' | 'ring' | 'crossette' | 'crackle' | 'strobe';
+export type Kind = 'peony' | 'dahlia' | 'chrys' | 'willow' | 'kamuro' | 'palm' | 'ring' | 'crossette' | 'crackle' | 'strobe';
 
 const BASE: Omit<Fire, 't' | 'x' | 'y' | 'z' | 'a' | 'b' | 'seed'> = {
   form: FORM.ball, stars: 160, speed: 66, drag: 1.65, fall: G, windage: 1, life: 2.5, trail: 0.27, ember: 0.8, size: 1.15, turn: 2, grain: 0, axis: [0, 1, 0],
@@ -108,6 +108,24 @@ const SHELLS: Record<Kind, Partial<Fire>> = {
   strobe: { stars: 96, speed: 52, drag: 1.9, life: 5, trail: 0.12, size: 1.3, spread: 0.3, trick: TRICK.strobe, light: 0.4, dim: 2.2 },
 };
 
+type Point = { x: number; y: number; z: number };
+
+/** One shell without its seeds: the star that rises from the rack, the burst at time t, and a small heart of another colour. */
+export function shellOf(t: number, kind: Kind, from: Point, at: Point, a: Hue, more: Partial<Fire> & { scale?: number; heart?: Hue; tail?: boolean } = {}): Omit<Fire, 'seed'>[] {
+  const { scale = 1, heart, tail = kind === 'willow' || kind === 'kamuro' || kind === 'palm', ...rest } = more;
+  const { speed, seconds } = climb(at.y - from.y);
+  const drift = HEAVY / (1 - Math.exp(-HEAVY * seconds));
+  const v = [(at.x - from.x) * drift, speed, (at.z - from.z) * drift] as const;
+  const total = Math.hypot(...v);
+  const form = { ...BASE, ...SHELLS[kind] };
+  const rise: Omit<Fire, 'seed'> = {
+    ...BASE, ...from, t: t - seconds, a: tail ? H.gold : H.silver, b: tail ? H.gold : H.silver, form: FORM.one, stars: 1, speed: total, drag: HEAVY, windage: 0, life: seconds, trail: tail ? 0.9 : 0.4,
+    ember: tail ? 0.7 : 0.3, grain: 0.8, size: tail ? 0.85 : 0.42, axis: [v[0] / total, v[1] / total, v[2] / total], light: 0, smoke: 0, sound: 'lift',
+  };
+  const burst = { ...form, ...at, t, a, b: a, speed: form.speed * scale, light: form.light * scale, smoke: 17 * scale, ...rest };
+  return heart ? [rise, burst, { ...BASE, ...at, t, a: heart, b: heart, stars: 48, speed: 29 * scale, life: 2.1, size: 1.1, light: 0, smoke: 0, sound: 'none' }] : [rise, burst];
+}
+
 /** Writes the list. "calm" is for players who want little movement: fewer and slower effects, and nothing that blinks. */
 export function writeProgramme(calm = false): Fire[] {
   const work = writing(calm);
@@ -127,24 +145,15 @@ export function* writing(calm: boolean): Generator<void, Fire[], void> {
 
   /** A shell that opens at time t, "along" metres from the middle and "height" metres above the site. */
   const shell = (t: number, kind: Kind, along: number, height: number, a: Hue, more: Partial<Fire> & { scale?: number; heart?: Hue; tail?: boolean } = {}): void => {
-    const { scale = 1, heart, tail = kind === 'willow' || kind === 'kamuro' || kind === 'palm', ...rest } = more;
     // The shells lean a little out to sea.
     const inland = rng.range(-46, -14);
-    const at = place(along, inland);
-    const y = SITE.y + 1 + height;
+    const at = { ...place(along, inland), y: SITE.y + 1 + height };
     const pad = PADS.reduce((best, p) => (Math.abs(p - along * 0.4) < Math.abs(best - along * 0.4) ? p : best));
-    const from = place(pad + rng.range(-3, 3), padInland(pad));
-    const { speed, seconds } = climb(height);
-    const drift = HEAVY / (1 - Math.exp(-HEAVY * seconds));
-    const v = [(at.x - from.x) * drift, speed, (at.z - from.z) * drift] as const;
-    const total = Math.hypot(...v);
-    add({
-      t: t - seconds, ...from, y: SITE.y + 1, a: tail ? H.gold : H.silver, form: FORM.one, stars: 1, speed: total, drag: HEAVY, windage: 0, life: seconds, trail: tail ? 0.9 : 0.4,
-      ember: tail ? 0.7 : 0.3, grain: 0.8, size: tail ? 0.85 : 0.42, axis: [v[0] / total, v[1] / total, v[2] / total], light: 0, smoke: 0, sound: 'lift',
-    });
-    const form = { ...BASE, ...SHELLS[kind] };
-    add({ ...form, t, ...at, y, a, speed: form.speed * scale, light: form.light * scale, smoke: 17 * scale, ...(kind === 'ring' ? { axis: tilt() } : null), ...rest });
-    if (heart) add({ ...BASE, t, ...at, y, a: heart, stars: 48, speed: 29 * scale, life: 2.1, size: 1.1, light: 0, smoke: 0, sound: 'none' });
+    const from = { ...place(pad + rng.range(-3, 3), padInland(pad)), y: SITE.y + 1 };
+    const [rise, burst, core] = shellOf(t, kind, from, at, a, more);
+    add(rise!);
+    add(kind === 'ring' ? { ...burst!, axis: tilt() } : burst!);
+    if (core) add(core);
   };
   /** The axis of a ring. Never edge on for the crowd. */
   const tilt = (): [number, number, number] => {

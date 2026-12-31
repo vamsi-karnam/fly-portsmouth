@@ -17,6 +17,8 @@ export interface Controls {
   climb: number;
   /** On the feet: -1 back, 1 forward. */
   walk: number;
+  /** While the bird comes down on the brake: -1 brings the landing ring nearer, 1 moves it further away. */
+  reach: number;
   burst: boolean;
   /** Take off (space bar). Forward does the same. */
   go: boolean;
@@ -24,11 +26,14 @@ export interface Controls {
   snatch: boolean;
 }
 
-export const makeControls = (): Controls => ({ forward: 0, brake: 0, turn: 0, climb: 0, walk: 0, burst: false, go: false, snatch: false });
+export const makeControls = (): Controls => ({ forward: 0, brake: 0, turn: 0, climb: 0, walk: 0, reach: 0, burst: false, go: false, snatch: false });
 
 export const CRUISE = 16;
 export const FAST = 28;
 export const BURST = 38;
+/** Close above the streets and the roofs the same keys fly slower, so there is time to look and to steer. */
+export const LOW_CRUISE = 11;
+export const LOW_FAST = 17;
 /** Speed of the fluttering flight on the brake. */
 export const SLOW = 4;
 export const CEILING = 450;
@@ -49,6 +54,15 @@ export interface AirState {
   /** Free height below the bird, seen a little ahead. */
   room: number;
   altitude: number;
+  /** 1 close above streets and roofs, 0 higher up and over open water. */
+  low: number;
+}
+
+/** The way down to a chosen place: speed over the ground ahead and to the right, and rate of descent, m/s. A negative descent is a climb. */
+export interface Approach {
+  flat: number;
+  side: number;
+  sink: number;
 }
 
 /** Critically damped follower: no jumps in speed, no overshoot. state = [value, rate]. */
@@ -73,6 +87,9 @@ export class Flight {
   airspeed = 0;
   yaw = 0;
   yawRate = 0;
+  /** Speed over the ground without the wind, ahead and to the right, m/s. */
+  private flat = CRUISE;
+  private side = 0;
   pitch = 0;
   /** Values for the animation, 0 to 1. */
   power = 0;
@@ -138,7 +155,7 @@ export class Flight {
     this.nextFlap = this.clock + 5;
   }
 
-  step(dt: number, c: Controls, air: AirState): void {
+  step(dt: number, c: Controls, air: AirState, approach: Approach | null = null): void {
     if (!(dt > 0)) return;
     this.clock += dt;
     const up = Math.max(0, c.climb);
@@ -154,16 +171,18 @@ export class Flight {
     }
 
     // ---- speed
-    let want = lerp(CRUISE, FAST, c.forward);
+    let want = lerp(lerp(CRUISE, LOW_CRUISE, air.low), lerp(FAST, LOW_FAST, air.low), c.forward);
     if (this.bursting) want = Math.max(want + 6, BURST);
     // A climb with flapping wings is slow flight. The burst makes it quicker.
     want = lerp(want, Math.min(want, this.bursting ? 22 : 16.5), up);
     want = lerp(want, SLOW, c.brake);
     const v = this.airspeed;
     const slope = clamp(this.climbRate / Math.max(v, 6), -1, 1);
-    let push = (want - v) / (v < want ? 1.25 : c.brake > 0.1 ? 0.75 : 2.8);
-    push = clamp(push, -17, this.bursting ? 16 : 9);
-    this.airspeed = clamp(v + (push - 9.81 * slope * 0.62) * dt, 3, 54);
+    // Speed from a dive stays for the dive and for the climb after it. In level flight it is gone two seconds later.
+    const keep = lerp(0.95, 2.8, Math.max(up, smooth(-3, -9, this.climbRate)));
+    let push = (want - v) / (v < want ? 1.25 : c.brake > 0.1 ? 0.55 : keep);
+    push = clamp(push, -22, this.bursting ? 16 : 9);
+    if (!approach) this.airspeed = clamp(v + (push - 9.81 * slope * 0.62) * dt, 3, 54);
 
     // ---- climb and descent
     const quick = smooth(5, 14, this.airspeed);
@@ -177,6 +196,7 @@ export class Flight {
       const dive = DESCEND + 1.8 * c.forward + (this.bursting ? 8 : 0);
       climb = lerp(climb, -lerp(2.6, dive, quick), down);
     }
+    if (approach) climb = -approach.sink;
     if (air.altitude > CEILING) climb = Math.min(climb, -1 - (air.altitude - CEILING) * 0.2);
 
     if (this.drop > 0) {
@@ -189,7 +209,7 @@ export class Flight {
         this.boost -= dt;
         climb = Math.max(climb, this.boostClimb);
       }
-      follow(this.climbState, climb, climb > this.climbRate ? 0.5 : 0.62, dt);
+      follow(this.climbState, climb, approach ? 0.36 : climb > this.climbRate ? 0.5 : 0.62, dt);
     }
 
     // Level off before the ground, faster when it comes nearer. The bird then skims over the surface.
@@ -209,23 +229,34 @@ export class Flight {
     this.yaw = wrapAngle(this.yaw + this.yawRate * dt);
 
     // ---- movement over the ground
-    const flat = Math.sqrt(Math.max(this.airspeed ** 2 - this.climbRate ** 2, (this.airspeed * 0.35) ** 2));
+    if (approach) {
+      // On the way down to a place the wings hold the bird, so the speed over the ground does not come from the dive.
+      const more = approach.flat - this.flat;
+      this.flat += clamp(more / (more > 0 ? 0.5 : 0.55), -22, 9) * dt;
+      this.side += (approach.side - this.side) * (1 - Math.exp(-dt / 0.45));
+      this.airspeed = Math.max(3, Math.hypot(this.flat, this.side, this.climbRate));
+    } else {
+      this.flat = Math.sqrt(Math.max(this.airspeed ** 2 - this.climbRate ** 2, (this.airspeed * 0.35) ** 2));
+      this.side *= Math.exp(-dt / 0.45);
+    }
+    const { flat, side } = this;
     const lift = air.lift * thin * smooth(0.2, 2.5, air.room);
     this.push.multiplyScalar(Math.exp(-dt / 1.1));
     // Buildings and the ground slow the wind down. A bird on the brake holds its place.
     const drift = 0.36 * lerp(0.25, 1, smooth(0, 60, air.room)) * (1 - 0.6 * c.brake);
     this.velocity.set(
-      Math.sin(this.yaw) * flat + air.wind.x * drift + this.push.x,
+      Math.sin(this.yaw) * flat + Math.cos(this.yaw) * side + air.wind.x * drift + this.push.x,
       this.climbRate + lift + this.push.y,
-      -Math.cos(this.yaw) * flat + air.wind.z * drift + this.push.z,
+      -Math.cos(this.yaw) * flat + Math.sin(this.yaw) * side + air.wind.z * drift + this.push.z,
     );
 
     // ---- attitude and wing work for the model
     this.hover = smooth(9, 5, this.airspeed);
     const path = Math.atan2(this.climbRate + lift * 0.4, Math.max(flat, 4));
-    follow(this.pitchState, clamp(path * 0.9, -1.05, 0.75) + this.hover * 0.55 + c.brake * 0.16, 0.24, dt);
+    // On the way down to a place the gull stands on its wings: the body stays nearly level, however steep the way is.
+    follow(this.pitchState, clamp(path * (approach ? 0.28 : 0.9), -1.05, 0.75) + this.hover * (approach ? 0.35 : 0.55) + c.brake * 0.16, 0.24, dt);
     this.pitch = this.pitchState[0]!;
-    this.tuck = this.drop > 0 ? smooth(1.5, 1.1, this.drop) : smooth(-6, -14, this.climbRate) * smooth(15, 25, this.airspeed) * lerp(0.75, 1, down);
+    this.tuck = approach ? 0 : this.drop > 0 ? smooth(1.5, 1.1, this.drop) : smooth(-6, -14, this.climbRate) * smooth(15, 25, this.airspeed) * lerp(0.75, 1, down);
     this.soar = smooth(0.35, 1.3, lift) * (1 - up) * (1 - c.brake) * (1 - this.tuck);
 
     let work = 0.52 * c.forward * smooth(-4, -0.5, this.climbRate) + 0.35 * clamp01((want - v) / 8) * (1 - down);

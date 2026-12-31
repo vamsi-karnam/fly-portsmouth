@@ -14,6 +14,11 @@ const TRIES = [
   [0, 0], [0, 0.38], [0.7, 0], [-0.7, 0], [0.7, 0.38], [-0.7, 0.38], [1.1, 0], [-1.1, 0], [1.1, 0.38], [-1.1, 0.38], [0, 0.8], [0, 1.2],
 ] as const;
 const PROBE = 0.24;
+/** The landing ring lies this much above the gull in the picture, radians, and the camera never looks down more steeply than this for it. */
+const OVER_BIRD = 0.3;
+const STEEPEST = 1.12;
+/** Its own eyes can look down more steeply. */
+const EYES = 1.32;
 /**
  * Many flat roofs have a low wall along their edge. It is drawn only, so the camera leaves room for it by itself: the line
  * of view passes this far above the roof where the roof ends, metres.
@@ -27,6 +32,8 @@ export class BirdCamera {
   blend = 0;
   /** 1 on the title screen, runs to 0 after the start. */
   intro = 1;
+  /** 1 = there is something to see in the sky, so the view goes up a little. */
+  gaze = 0;
   /** How many times wider the lens for the wings is in the first-person view. */
   wide = 1;
 
@@ -40,6 +47,7 @@ export class BirdCamera {
   private readonly side = new Float64Array(2);
   private readonly down = new Float64Array([0.2, 0]);
   private readonly eyePitch = new Float64Array(2);
+  private readonly up = new Float64Array(2);
   private readonly eyeRoll = new Float64Array(2);
   private free = 3;
   /** Seconds until the view goes back to the side of a bird that has walked. */
@@ -136,8 +144,13 @@ export class BirdCamera {
     let yaw = this.yaw[0]! + look.yaw + lerp(this.side[0]!, 0.95 + drift, show);
     // In a dive the camera rises more than the bird tips, so the wings are not seen from their edge.
     const pitch = this.pitch[0]!;
-    let down = (air ? 0.42 : 0.2) - pitch * (pitch < 0 ? (diving ? 1.15 : 0.85) : 0.5) - look.pitch;
-    follow(this.down, down, look.pitch ? 0.12 : diving ? 0.16 : 0.4, dt);
+    // Not on the way down to a place, where the ground counts.
+    follow(this.up, sim.mark.on ? 0 : this.gaze, 1.4, dt);
+    const up = this.up[0]!;
+    let down = (air ? 0.42 - 0.14 * up : 0.2) - pitch * (pitch < 0 ? (diving ? 1.15 : 0.85) : 0.5);
+    // The place where the gull will land stays in the picture, just above its back.
+    down = lerp(down, Math.max(down, Math.min(STEEPEST, steepness(sim) + OVER_BIRD)), 1 - smooth(0.25, 0.9, sim.landing)) - look.pitch;
+    follow(this.down, down, look.pitch ? 0.12 : diving ? 0.16 : sim.mark.on ? 0.3 : 0.4, dt);
     down = lerp(this.down[0]!, 0.1, show);
 
     this.pivot.copy(sim.position);
@@ -181,7 +194,7 @@ export class BirdCamera {
     }
     let lookYaw = yaw + this.aim[0]!;
     // Look over the bird and not at it: the way ahead fills the picture.
-    let lookPitch = -angle + lerp(air ? 0.17 : 0.1, 0, smooth(0.5, 1.1, angle));
+    let lookPitch = -angle + lerp((air ? 0.17 : 0.1) + 0.05 * up, 0, smooth(0.5, 1.1, angle));
     if (diving) {
       // Keep the food in the picture during the dive.
       const s = sim.swoop;
@@ -196,7 +209,7 @@ export class BirdCamera {
 
   private first(dt: number, sim: BirdSim, world: WorldQuery, look: { yaw: number; pitch: number }, calm: boolean): void {
     let yaw = sim.yaw;
-    let pitch = clamp(sim.pitch - sim.flight.hover * 0.5, -1.1, 0.8) * 0.72 - 0.05;
+    let pitch = clamp(sim.pitch - sim.flight.hover * 0.5, -1.1, 0.8) * 0.72 - 0.05 + 0.14 * this.up[0]!;
     if (sim.mode === 'swooping') {
       const s = sim.swoop;
       const dx = s.aim.x - sim.position.x, dy = s.aim.y - sim.position.y, dz = s.aim.z - sim.position.z;
@@ -205,7 +218,8 @@ export class BirdCamera {
       yaw += wrapAngle(Math.atan2(dx, -dz) - yaw) * k * 0.7;
       pitch += (Math.atan2(dy, flat) - pitch) * k;
     }
-    follow(this.eyePitch, pitch, calm ? 0.34 : 0.2, dt);
+    if (sim.mark.on) pitch = lerp(Math.min(pitch, 0.04 - Math.min(EYES, steepness(sim))), pitch, smooth(0.25, 0.9, sim.landing));
+    follow(this.eyePitch, pitch, calm ? 0.34 : sim.mark.on ? 0.28 : 0.2, dt);
     follow(this.eyeRoll, calm ? 0 : sim.roll * 0.36, 0.25, dt);
     this.euler.set(this.eyePitch[0]!, -yaw, -this.eyeRoll[0]!);
     this.headTurn.setFromEuler(this.euler);
@@ -248,4 +262,9 @@ export class BirdCamera {
     }
     return wanted;
   }
+}
+
+/** The angle down to the place where the bird will land, radians. -1 without such a place. */
+function steepness({ mark, position: p }: BirdSim): number {
+  return mark.on ? Math.atan2(p.y - mark.at.y, Math.max(1.5, Math.hypot(mark.at.x - p.x, mark.at.z - p.z))) : -1;
 }

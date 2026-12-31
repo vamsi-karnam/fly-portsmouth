@@ -15,12 +15,12 @@ environment, life, bird, world, landmarks, decor and events, audio, screens. Sys
 | `src/env` | Portsmouth clock, sun, moon, tide model, live weather, averaged weather |
 | `src/world` | Terrain, ground, buildings, trees, street furniture, water, sky, light, weather effects, collision queries |
 | `src/landmarks` | Hand-made landmark models |
-| `src/festive` | Christmas decorations and the Bonfire Night display. A small calendar decides, and the rest loads only in season |
+| `src/festive` | Christmas decorations, the Bonfire Night display and the New Year fireworks. A small calendar decides, and the rest loads only in season or when the player watches an event |
 | `src/bird` | Gull model and animation, flight, camera, keyboard and touch input, swoop, crosshair |
 | `src/rail` | Tracks, trains by the timetable, level crossing. It loads after the city |
 | `src/life` | Traffic, six bus routes, signals, people who keep clear of the walls, food, fish, boats, reactions |
 | `src/audio` | Sound mix, effects, voices |
-| `src/ui` | Title, HUD, map, clock, menu, sources, postcards, challenges, posters of Pompey Billy, a small surprise, photo mode |
+| `src/ui` | Title, HUD, map, clock, menu, events to watch again, sources, postcards, challenges, posters of Pompey Billy, a small surprise, photo mode |
 | `tools/citydata` | Python build of the city files from open data |
 | `tools/rail` | Python build of the train tables from the printed timetable |
 | `tools/qa` | Screenshot and test tools |

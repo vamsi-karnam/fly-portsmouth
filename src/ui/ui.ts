@@ -2,6 +2,8 @@
 import type { GameContext } from '../core/contracts';
 import type { Challenges } from './challenges';
 import type { ClockPanel } from './clock';
+import type { EventShows } from './events';
+import type { FullScreen } from './full-screen';
 import type { Hud } from './hud';
 import type { Panels } from './panels';
 import type { Passport } from './passport';
@@ -22,6 +24,8 @@ export interface Ui {
   readonly challenges: Challenges;
   readonly passport: Passport;
   readonly photo: Photo;
+  readonly events: EventShows;
+  readonly screen: FullScreen;
   /** False on the start screen. */
   started: boolean;
   /** Stops the city while a panel or the photo mode is open. */

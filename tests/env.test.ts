@@ -82,6 +82,63 @@ describe('the clock of the player', () => {
   it('keeps the day of a test, and comes back to the real time', () => {
     expect(choose('2026-12-31T14:00', [19, 12, -1], { time: '2026-11-04T20:30' })).toEqual(['2026-11-04T19:00', '2026-11-04T12:00', '2026-12-31T14:00']);
   });
+
+  const BONFIRE = parseLocal('2026-11-04T19:00');
+  function visitor(start = '2026-12-31T14:00') {
+    vi.useFakeTimers({ now: parseLocal(start), toFake: ['Date'] });
+    vi.stubGlobal('fetch', () => Promise.reject(new Error('offline')));
+    const env = new Environment({ time: null, tide: null, weather: null, wind: null } as GameOptions);
+    env.init();
+    /** Real time goes on, and the game with it, or it is paused. */
+    const run = (seconds: number, paused = false) => {
+      for (let i = 0; i < seconds * 10; i++) {
+        vi.advanceTimersByTime(100);
+        env.update(paused ? 0 : 0.1, {} as GameContext);
+      }
+    };
+    return { env, run, off: () => Math.round((env.now.getTime() - Date.now()) / 1000) };
+  }
+
+  it('visits another evening at once, stands still there while the game does, and comes back to now', () => {
+    const { env, run, off } = visitor();
+    run(1);
+    env.clock.visit(BONFIRE);
+    expect([env.now.getTime(), env.clock.visiting, env.clock.live, env.weather, env.rain]).toEqual([BONFIRE, true, false, 'clear', 0]);
+    expect(env.sunElevation).toBeLessThan(-12);
+    run(5);
+    expect(env.now.getTime() - BONFIRE).toBeCloseTo(5000, -1);
+    run(60, true);
+    expect(env.now.getTime() - BONFIRE).toBeCloseTo(5000, -1);
+    // The same place in time again, or the next event: the way back stays the same.
+    env.clock.visit(BONFIRE);
+    env.clock.leave();
+    expect([env.clock.visiting, env.clock.live, off()]).toEqual([false, true, 0]);
+    env.clock.leave();
+    expect(off()).toBe(0);
+  });
+  it('comes back from a visit to the time that the player had chosen', () => {
+    const { env, run, off } = visitor();
+    env.clock.fastForwardTo(20);
+    run(2);
+    // The run to 20:00 is not over yet.
+    env.clock.visit(BONFIRE);
+    run(3);
+    env.clock.leave();
+    expect(off()).toBe(6 * 3600);
+  });
+  it('ends a visit when the player moves the clock, on the date of today', () => {
+    const { env, run, off } = visitor();
+    env.clock.visit(BONFIRE);
+    run(1);
+    env.clock.goLive();
+    expect(env.clock.visiting).toBe(false);
+    run(7);
+    expect([env.clock.live, off()]).toEqual([true, 0]);
+    env.clock.visit(BONFIRE);
+    env.clock.fastForwardTo(22);
+    run(7);
+    expect(env.now.toISOString().slice(0, 13)).toBe('2026-12-31T22');
+  });
 });
 
 describe('tide', () => {

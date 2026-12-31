@@ -22,20 +22,23 @@ export function glowOf(f: Fire, age: number): number {
   return f.light * rise * rise * (3 - 2 * rise) * Math.exp(-Math.max(0, age - RISE) / f.dim) * end;
 }
 
-/** Fills the lamps for this moment of the show and returns the level of all light together, 0 to 1. */
-export function lightAt(list: readonly Fire[], t: number, lamps: Lamp[]): number {
+/**
+ * Fills the lamps for this moment of the show and returns the level of all light together, 0 to 1. A show in many places
+ * says which lamp takes the light of an effect ("lamp") and how much of it counts here ("share").
+ */
+export function lightAt<F extends Fire & { lamp?: number }>(list: readonly F[], t: number, lamps: Lamp[], share?: (f: F) => number): number {
   for (const l of lamps) l.x = l.y = l.z = l.r = l.g = l.b = l.power = 0;
   let total = 0;
   for (let i = firstAfter(list, t - SEARCH); i < list.length && list[i]!.t <= t; i++) {
     const f = list[i]!;
     const age = t - f.t;
-    const k = glowOf(f, age);
+    const k = glowOf(f, age) * (share ? share(f) : 1);
     if (k < 1e-4) continue;
     total += k;
     // An effect keeps its lamp for its whole life, so no lamp ever jumps.
-    const l = lamps[i % LAMPS]!;
-    const share = Math.min(1, age / f.life);
-    const late = share < f.turn ? 0 : Math.min(1, (share - f.turn) * 6);
+    const l = lamps[f.lamp ?? i % LAMPS]!;
+    const burnt = Math.min(1, age / f.life);
+    const late = burnt < f.turn ? 0 : Math.min(1, (burnt - f.turn) * 6);
     // Low fans and mines rise from the ground, and all light sinks with its stars.
     const lift = f.form === FORM.ball || f.form === FORM.palm || f.form === FORM.ring ? -3 * age : Math.min(34, 30 * age);
     l.power += k;

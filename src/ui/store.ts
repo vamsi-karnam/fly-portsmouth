@@ -27,7 +27,7 @@ export interface Settings {
   daylight: boolean;
   /** Spoken lines also appear as text. */
   bubbles: boolean;
-  /** Christmas decorations and the Bonfire Night display, in their season. */
+  /** Christmas decorations, the Bonfire Night display and the New Year fireworks, in their season. */
   decor: boolean;
 }
 

@@ -48,8 +48,12 @@ const HINTS: readonly Hint[] = [
     show: (touch, ui) => [touch ? gesture('aim') : keys('snatch'), `Swoop and grab the ${food(ui) ?? 'food'}`],
   },
   {
-    id: 'land', after: 25, stay: 9, ready: (ui) => ui.ctx.player.mode === 'flying' && ui.ctx.player.clearance < 14, done: () => seen.has('perch'),
-    show: (touch) => (touch ? [gesture('second'), 'Hold a second finger to brake and land'] : [keys('brake'), 'Brake and land, on nearly anything']),
+    id: 'land', after: 25, stay: 9, ready: (ui) => ui.ctx.player.mode === 'flying' && ui.ctx.player.clearance < 45, done: (ui) => seen.has('perch') || !!ui.ctx.player.aims,
+    show: (touch) => (touch ? [gesture('second'), 'Hold a second finger to land'] : [keys('brake'), 'Hold to land, on nearly anything']),
+  },
+  {
+    id: 'ring', after: 0, stay: 7, ready: (ui) => !!ui.ctx.player.aims, about: (ui) => (ui.ctx.player.aims ? 'ring' : null), done: () => false,
+    show: (touch) => (touch ? [gesture('drag'), 'Drag to move the ring'] : [keys('ring'), 'Move the ring']),
   },
   {
     id: 'mischief', after: 40, stay: 11, ready: (ui) => ui.ctx.player.mode === 'flying' && ui.ctx.player.clearance < 30 && ui.ctx.life.stats.people > 3, done: () => seen.has('squawk') && seen.has('dropping'),

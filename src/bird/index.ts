@@ -10,6 +10,7 @@ import { DebugTarget } from './debug-target';
 import { Gull } from './gull';
 import { clamp, clamp01, smooth } from './gull/shape';
 import { BirdInput } from './input';
+import { LandingRing } from './ring';
 import { BirdSim } from './sim';
 
 /** Birds from October to February have streaks on the head. Months count from 0. */
@@ -27,6 +28,7 @@ export class Bird implements GameSystem, PlayerApi {
   private input!: BirdInput;
   private aim!: Crosshair;
   private shadow!: Mesh<PlaneGeometry, MeshBasicMaterial>;
+  private ring!: LandingRing;
   private debugTarget: DebugTarget | null = null;
   private ctx!: GameContext;
   private viewMode: ViewMode = 'third';
@@ -92,6 +94,10 @@ export class Bird implements GameSystem, PlayerApi {
   }
   get clearance(): number {
     return this.sim.clearance;
+  }
+  gaze = 0;
+  get aims(): boolean {
+    return this.sim.mark.on;
   }
   get airspeed(): number {
     return this.sim.mode === 'flying' ? this.sim.flight.airspeed : this.sim.velocity.length();
@@ -173,7 +179,8 @@ export class Bird implements GameSystem, PlayerApi {
     this.input = new BirdInput(ctx.renderer.domElement, () => !ctx.paused && !this.lead);
     this.aim = new Crosshair(ctx.quality.touch, () => this.input.requestSnatch());
     this.shadow = softShadow();
-    ctx.scene.add(this.shadow);
+    this.ring = new LandingRing();
+    ctx.scene.add(this.shadow, this.ring.root);
     if (ctx.options.view) this.viewMode = ctx.options.view;
     this.rig.blend = this.viewMode === 'first' ? 1 : 0;
     if (ctx.options.debug) this.debugTarget = new DebugTarget(ctx.scene);
@@ -241,9 +248,12 @@ export class Bird implements GameSystem, PlayerApi {
     this.look.yaw = input.lookYaw;
     this.look.pitch = input.lookPitch;
     this.look.zoom = input.zoom;
+    this.rig.gaze = this.gaze;
     this.rig.update(real, sim, this.viewMode, ctx.world, this.look, this.started, this.calm.matches);
     this.lead?.view(ctx.camera, real);
     this.place(ctx);
+    if (this.lead) this.sim.mark.on = false;
+    this.ring.update(real, sim.mark, ctx.world, ctx.camera, this.calm.matches);
     const swooping = sim.mode === 'swooping';
     this.aim.update(ctx.paused ? null : swooping ? sim.swoop.target : sim.target, swooping, ctx.camera, real);
   }

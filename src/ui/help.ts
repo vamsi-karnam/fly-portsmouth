@@ -46,7 +46,9 @@ export function helpPanel(ui: Ui): Panel {
   const with_ = (text: string, name: string) => [text, ...(touch ? [] : [' ', key(name)!])];
   const tips = h('ul', { class: 'tips' },
     tip('Snatch', 'A ring locks on to food or fish near you. ', ...(touch ? ['Tap it'] : ['Press ', keyCap('X')]), ' and the gull dives, grabs it, eats it and climbs back to its height.'),
-    tip('Perch', 'Slow down over a roof, a lamp post or a wall and the gull lands. People may shoo you away.'),
+    tip('Perch', touch
+      ? 'Hold a second finger and a ring shows where the gull will land: on a roof, a lamp post, a wall or a car. Drag the first finger to move the ring. People may shoo you away.'
+      : 'Hold S and a ring shows where the gull will land: on a roof, a lamp post, a wall or a car. The arrow keys move the ring. People may shoo you away.'),
     tip('Walk', touch ? 'Drag a finger while the gull stands, and it walks: on the ground, on roofs and on cars. Drag further and it runs. Tap to take off.' : 'The arrow keys are its feet as soon as it stands: on the ground, on roofs and on cars. With Shift it runs. W or Space takes off.'),
     tip('Ride', 'Land on the roof of a car, a van or a bus. Drivers have opinions about that.'),
     tip('Mischief', 'A squawk makes people jump. A little present from above makes them run. Quick deeds in a row multiply the points.'),

@@ -23,12 +23,20 @@ official product of any organisation or place in it.
 Take off from the tower, fly wherever you like, and look for a crosshair on food or fish. Press the snatch key and the
 gull dives, grabs it, eats it and climbs back to the height where it started. Then you have control again.
 
+To land, hold the brake. A ring shows the place where the gull will come down, on the ground, a roof, a lamp post or a car,
+and you can move it until it is where you want it. Close above the streets and the roofs the gull flies slower, so there is
+time to look for a place. The burst of speed is fast everywhere.
+
+The menu has a switch for the full screen. On a computer `Esc` leaves it, on a phone or a tablet you go back. An iPhone has no
+full screen for web pages: add the game to the Home Screen there and open it from its icon.
+
 ### Keyboard and mouse
 
 | Key | Action |
 |---|---|
 | `W` | Fly forward, take off |
-| `S` | Brake, hover and land |
+| `S` | Hold to slow down and land in the ring, from any height |
+| `Up` `Down` `Left` `Right` | Move the landing ring, while you hold S |
 | `A` `D` or `Left` `Right` | Turn |
 | `Up` | Go down (like pushing the stick of an aircraft) |
 | `Down` | Go up |
@@ -55,7 +63,8 @@ The controls are invisible, so the view stays clear.
 | Tap | Take off |
 | Hold | Fly forward |
 | Hold and drag | Turn, climb and dive |
-| Hold a second finger | Brake and land |
+| Hold a second finger | Slow down and land in the ring, from any height |
+| Drag while a second finger holds | Move the landing ring |
 | Drag while the gull stands | Walk and turn |
 | Tap the crosshair | Swoop and snatch |
 | Double tap | Change the view |
@@ -64,13 +73,13 @@ The controls are invisible, so the view stays clear.
 
 ### Gamepad
 
-Left stick to steer (forward is down) and to walk, right stick to look, right trigger to fly, left trigger to brake, right bumper for a
-burst of speed. The bottom button snatches, the top button changes the view, the left button squawks, and the right button
+Left stick to steer (forward is down) and to walk, right stick to look, right trigger to fly, left trigger to land (the
+left stick then moves the ring), right bumper for a burst of speed. The bottom button snatches, the top button changes the view, the left button squawks, and the right button
 you will find out about. Start opens the menu and Select opens the map.
 
 ### Things to do
 
-- Perch on a roof, a lamp post or a moving vehicle, and see how long people put up with you. Stand in the road and the gull
+- Put the landing ring on a roof, a lamp post or a moving vehicle, and see how long people put up with you. Stand in the road and the gull
   jumps out of the way of the traffic by itself.
 - Go for a walk. On the ground, a pier, a roof or the top of a moving bus the arrow keys are your feet. The gull climbs kerbs and
   steps, hops down from a low edge, stops at a deep one, and paddles when it walks into the sea.
@@ -85,7 +94,10 @@ you will find out about. Start opens the menu and Select opens the map.
 - Cross the city on the roof of a bus, or ride out of Fratton on the roof of a train. The train leaves when the printed
   timetable says so.
 - Come at Christmas: from 18 November to 5 January the city has its lights, trees and market. On Bonfire Night there are
-  fireworks over Southsea Common. The switch "Decor and events" in the menu turns all of it off.
+  fireworks over Southsea Common. And be here at midnight on New Year's Eve: from 00:00 GMT on 1 January the whole sky over
+  the city lights up for two minutes. "Skip" at the lower right ends it.
+- Missed one? The button "Events" in the settings plays New Year, Bonfire Night or a Christmas evening at any time of the year,
+  then brings you back. The switch next to it, "Decor and events", turns all of it off.
 - Move the clock and fly at sunrise, or come back in a storm.
 
 ![The gull at HMS Warrior, with the postcard that it has just collected](docs/pictures/postcard.jpg)
@@ -105,6 +117,7 @@ you will find out about. Start opens the menu and Select opens the map.
 | Trains | The published timetable for 13 December 2026 to 15 May 2027 |
 | Buses on six routes | Published timetables, read in December 2026; the exact streets are worked out from the map |
 | Christmas lights, Bonfire Night | Public reports, pictures and dates of the real ones |
+| New Year fireworks | Our own party. No real display is copied |
 | How many vehicles of each type | Department for Transport counts for 2025 |
 
 The city has about 75,000 buildings, 26,000 trees and 881 km of streets, in 1.1 MB of data.

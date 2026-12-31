@@ -24,6 +24,9 @@ const TYPICAL: HourWeather = {
   t: 0, code: 2, temperature: 12, rain: 0, snow: 0, cloud: 0.45, visibility: 22_000, wind: 5, windFrom: 235, gust: 8,
 };
 
+/** An event again: with the temperature and the wind of the month, but dry and with a wide view. */
+const EVENING = { code: 1, cloud: 0.25, rain: 0, snow: 0, visibility: 26_000 };
+
 const OVERRIDES: Record<WeatherKind, Partial<HourWeather>> = {
   clear: { code: 0, cloud: 0.08, visibility: 40_000 },
   cloudy: { code: 2, cloud: 0.5 },
@@ -68,6 +71,8 @@ export class Environment implements GameSystem, EnvironmentState {
   /** The same without a choice of the player: 0, or the way to the day of a test. */
   private today = 0;
   private warp: { from: number; to: number; t: number; live: boolean } | null = null;
+  /** An event of another day: the game time there, and the shift that comes back afterwards. */
+  private away: { ms: number; back: number } | null = null;
   private readonly frozen: number | null;
   private started = false;
   private readonly forced: HourWeather | null;
@@ -80,17 +85,34 @@ export class Environment implements GameSystem, EnvironmentState {
     const self = this;
     this.clock = {
       get live() {
-        return self.warp ? self.warp.live : Math.abs(self.shift) < 1000;
+        return self.warp ? self.warp.live : !self.away && Math.abs(self.shift) < 1000;
       },
       get warping() {
         return self.warp !== null;
       },
+      get visiting() {
+        return self.away !== null;
+      },
+      visit(ms: number) {
+        if (self.warp) self.run(Infinity);
+        self.away = { ms, back: self.away?.back ?? self.shift };
+        self.shift = ms - Date.now();
+        self.apply(0);
+      },
+      leave() {
+        if (!self.away) return;
+        self.shift = self.away.back;
+        self.away = null;
+        self.apply(0);
+      },
       fastForwardTo(hours: number) {
+        self.away = null;
         const current = localTime(Date.now() + self.shift).hours;
         const ahead = (((hours - current) % 24) + 24) % 24;
         self.warp = { from: self.shift, to: self.shift + ahead * HOUR, t: 0, live: false };
       },
       goLive() {
+        self.away = null;
         // Go forward to the real clock time when that is possible, so the sun always moves the natural way.
         const behind = ((-self.shift % DAY) + DAY) % DAY;
         self.warp = { from: self.shift, to: self.shift + behind, t: 0, live: true };
@@ -104,21 +126,24 @@ export class Environment implements GameSystem, EnvironmentState {
   }
 
   update(dt: number, _ctx: GameContext): void {
-    if (this.warp) {
-      const { warp } = this;
-      warp.t += dt / WARP_SECONDS;
-      if (warp.t >= 0.5) {
-        // The run always goes forward, and the date stays today: the extra day falls away in the fastest moment, when nobody
-        // sees the step. Else each earlier hour would lead one day further, out of the season and away from the forecast.
-        const extra = warp.live ? warp.to : daysBetween(Date.now() + this.today, Date.now() + warp.to) * DAY;
-        warp.from -= extra;
-        warp.to -= extra;
-      }
-      this.shift = warp.from + (warp.to - warp.from) * smooth(0, 1, warp.t);
-      if (warp.t >= 1) this.warp = null;
-    }
+    if (this.warp) this.run(dt);
+    else if (this.away) this.shift = (this.away.ms += dt * 1000) - Date.now();
     if (performance.now() - this.lastFetch > REFRESH_MS) this.refresh();
     this.apply(dt);
+  }
+
+  private run(dt: number): void {
+    const warp = this.warp!;
+    warp.t += dt / WARP_SECONDS;
+    if (warp.t >= 0.5) {
+      // The run always goes forward, and the date stays today: the extra day falls away in the fastest moment, when nobody
+      // sees the step. Else each earlier hour would lead one day further, out of the season and away from the forecast.
+      const extra = warp.live ? warp.to : daysBetween(Date.now() + this.today, Date.now() + warp.to) * DAY;
+      warp.from -= extra;
+      warp.to -= extra;
+    }
+    this.shift = warp.from + (warp.to - warp.from) * smooth(0, 1, warp.t);
+    if (warp.t >= 1) this.warp = null;
   }
 
   private refresh(): void {
@@ -134,6 +159,7 @@ export class Environment implements GameSystem, EnvironmentState {
   /** Weather at a game time: the live value now, or the forecast hour when the clock is shifted. */
   private weatherAt(ms: number): HourWeather {
     if (this.forced) return this.forced;
+    if (this.away) return { ...averageWeather(ms), ...EVENING };
     const live = this.live;
     if (!live) return averageWeather(ms);
     if (live.now && Math.abs(ms - live.now.t) < 1.5 * HOUR) return live.now;

@@ -1,5 +1,5 @@
 /**
- * The large panels: menu, map, help, sources, postcards, challenges. Each is a <dialog>, so the browser keeps the focus inside,
+ * The large panels: menu, map, help, sources, postcards, challenges, events. Each is a <dialog>, so the browser keeps the focus inside,
  * hides the rest from screen readers and gives the back gesture on phones. Their code loads when it is first needed.
  */
 import { again } from '../core/again';
@@ -35,6 +35,7 @@ const LOAD: Record<PanelName, () => Promise<(ui: Ui) => Panel>> = {
   map: () => import('./map').then((m) => m.mapPanel),
   postcards: () => import('./album').then((m) => m.albumPanel),
   challenges: () => import('./challenge-panel').then((m) => m.challengePanel),
+  events: () => import('./event-panel').then((m) => m.eventPanel),
 };
 
 const FOCUS = ':is(button, a[href], input, [tabindex="0"]):not([tabindex="-1"], :disabled)';
@@ -121,6 +122,21 @@ export class Panels {
     this.ui.release();
   }
 
+  /**
+   * After a change to or from the full screen: Safari puts the page above the open panel, so the panel comes up again, with
+   * the same focus and place.
+   */
+  raise(): void {
+    const entry = this.current && this.ready.get(this.current);
+    if (!entry?.dialog.open) return;
+    const { dialog, scroller } = entry;
+    const at = document.activeElement, { scrollTop } = scroller;
+    dialog.close();
+    dialog.showModal();
+    scroller.scrollTop = scrollTop;
+    if (at instanceof HTMLElement && dialog.contains(at)) at.focus({ preventScroll: true });
+  }
+
   /** Moves the focus. Returns false when there is nothing in that direction. */
   private go(dialog: HTMLElement, way: Way): boolean {
     const all = [...dialog.querySelectorAll<HTMLElement>(FOCUS)].filter((n) => n.offsetParent);
@@ -179,7 +195,7 @@ export class Panels {
       scroller);
     dialog.addEventListener('cancel', (e) => {
       e.preventDefault();
-      this.close();
+      if (!this.ui.screen.takeEscape()) this.close();
     });
     // From one button to the next with the arrows. Sliders, tabs, the text and the map have their own use for them.
     dialog.addEventListener('keydown', (e) => {

@@ -24,9 +24,14 @@ export function menuPanel(ui: Ui): Panel {
     ui.challenges.stop();
     ui.panels.close(true);
   });
+  const endWords = h('span');
+  const end = h('button', { type: 'button', class: 'menu-item', onclick: () => {
+    ui.panels.close(true);
+    ui.events.stop();
+  } }, icon('clock'), endWords);
   const photo = item('camera', 'Photo mode', () => ui.photo.open());
   const list = h('nav', { class: 'menu-list', 'aria-label': 'Menu' },
-    resume, stop, item('map', 'Map', to('map')), item('card', 'Postcards', to('postcards'), note.postcards),
+    resume, stop, end, item('map', 'Map', to('map')), item('card', 'Postcards', to('postcards'), note.postcards),
     item('flag', 'Challenges', to('challenges'), note.challenges), photo, item('help', 'How to play', to('help')), item('sources', 'Sources', to('sources')));
 
   // ------------------------------------------------------------------ settings
@@ -34,8 +39,9 @@ export function menuPanel(ui: Ui): Panel {
   const changed = () => ui.applySettings();
   const refresh: (() => void)[] = [];
   type Flag = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
-  const toggle = (label: string, key: Flag, small?: () => string, className = '') => {
-    const input = h('input', { type: 'checkbox', role: 'switch', class: 'switch' });
+  /** `beside` is a button in the same row, at the left of the switch. */
+  const toggle = (label: string, key: Flag, small?: () => string, className = '', beside?: HTMLElement) => {
+    const input = h('input', { type: 'checkbox', role: 'switch', class: 'switch', id: `set-${key}` });
     const text = h('small');
     const show = () => {
       input.checked = key === 'muted' ? !settings.muted : settings[key];
@@ -47,8 +53,22 @@ export function menuPanel(ui: Ui): Panel {
       changed();
     });
     refresh.push(show);
-    return h('label', { class: `setting ${className}` }, h('span', null, label, small ? text : null), input);
+    const words = [label, small ? text : null];
+    if (beside) return h('div', { class: `setting ${className}` }, h('label', { for: input.id }, words), beside, input);
+    return h('label', { class: `setting ${className}` }, h('span', null, words), input);
   };
+  const full = h('input', { type: 'checkbox', role: 'switch', class: 'switch' }), fullWords = h('small');
+  const showFull = () => {
+    const { screen } = ui;
+    full.checked = screen.on || screen.given;
+    full.disabled = screen.given || !screen.possible;
+    fullWords.textContent = screen.words;
+  };
+  full.addEventListener('change', async () => {
+    if (!(await ui.screen.set(full.checked))) ui.hud.toast('The browser did not allow the full screen.');
+  });
+  ui.screen.changed = showFull;
+  refresh.push(showFull);
   const slider = (label: string, key: 'volume' | 'distance', min: number, max: number, words: (v: number) => string) => {
     const input = h('input', { type: 'range', min, max, step: 0.05 });
     const show = () => {
@@ -75,10 +95,10 @@ export function menuPanel(ui: Ui): Panel {
     return h('label', null, input, h('span', null, label));
   })));
 
-  /** Short, and about now: on the clock of the game. */
+  /** Short, and about the real date, also while the player watches an event. */
   const decor = () => {
     if (!settings.decor) return 'Off all year';
-    return programme(ui.ctx.env.now.getTime()).christmas ? 'Festive until 5 January' : 'Bonfire Night, Christmas';
+    return programme(Date.now()).christmas ? 'Festive until 5 January' : 'Bonfire Night, Christmas, New Year';
   };
 
   let sure = false;
@@ -105,6 +125,9 @@ export function menuPanel(ui: Ui): Panel {
     const all = [HUNT, ...CHALLENGES, ...known(store.progress)];
     note.challenges.textContent = `${all.filter((c) => store.progress.challenges[c.id]?.medal).length} of ${all.length} medals`;
     stop.hidden = !ui.challenges.active;
+    const { ends } = ui.events;
+    end.hidden = !ends || !ui.started;
+    endWords.textContent = ends === 'Skip' ? 'Skip the fireworks' : 'Back to now';
     photo.hidden = !ui.started;
     resume.hidden = !ui.started;
     for (const show of refresh) show();
@@ -118,8 +141,9 @@ export function menuPanel(ui: Ui): Panel {
       toggle('Speech bubbles', 'bubbles'),
       toggle('Inverted altitude keys', 'invert', () => (settings.invert ? 'Up arrow dives, like an aircraft stick' : 'Up arrow climbs, down arrow dives'), 'only-keys'),
       slider('Camera distance', 'distance', 0.65, 2.4, (v) => (v < 0.9 ? 'near' : v > 1.5 ? 'far' : 'normal')),
+      h('label', { class: 'setting' }, h('span', null, 'Full screen', fullWords), full),
       toggle('Always daylight', 'daylight'),
-      toggle('Decor and events', 'decor', decor),
+      toggle('Decor and events', 'decor', decor, 'setting-beside', h('button', { type: 'button', class: 'button', onclick: to('events'), 'aria-label': 'Events: watch one now' }, 'Events')),
       quality, reset)),
     open: update,
     shown: () => (resume.hidden ? list.querySelector<HTMLElement>('.menu-item:not([hidden])') : resume)?.focus({ preventScroll: true }),

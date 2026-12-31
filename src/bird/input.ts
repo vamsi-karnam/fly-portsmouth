@@ -3,6 +3,7 @@
  *
  * Touch has no visible buttons: hold to fly, drag from the first touch point to steer and to change the height, a double tap
  * changes the view. A second finger brakes while it stays, squawks with a short tap, and leaves a present with a swipe down.
+ * On the brake the first finger moves the landing ring: to the sides, further away and nearer.
  * On the feet a drag walks and turns. A finger that rests in one place takes off, as a tap does.
  */
 import { makeControls, type Controls } from './flight';
@@ -90,6 +91,8 @@ export class BirdInput {
   private wantDrop = false;
   private wantGo = false;
   private afoot = false;
+  /** The second finger brakes since the last frame. */
+  private braked = false;
   private hasPad = false;
   private padButtons = 0;
 
@@ -158,6 +161,8 @@ export class BirdInput {
     // Like the stick of an aircraft: up arrow pushes the nose down, down arrow pulls it up.
     let climb = (k('ArrowDown') - k('ArrowUp')) * (preferences.invert ? 1 : -1);
     let walk = afoot ? k('ArrowUp') - k('ArrowDown') : 0;
+    // On the brake the same keys move the landing ring. Up is always "further away", because the ring goes up in the picture.
+    let further = afoot ? 0 : k('ArrowUp') - k('ArrowDown');
     let burst = k('ShiftLeft') + k('ShiftRight') > 0;
     if (burst && !brake && climb <= 0 && !afoot) forward = 1;
 
@@ -170,6 +175,9 @@ export class BirdInput {
       const paired = s !== null && !s.alone;
       const swipes = paired && s.y - s.y0 > SWIPE / 2 && s.time < SWIPE_MS / 1000;
       const brakes = paired && s.time > BRAKE_AFTER && !swipes;
+      // A finger that held the bird in a dive must not pull the ring as well: its height counts from here.
+      if (brakes !== this.braked) f.ay = f.y;
+      this.braked = brakes;
       if (!afoot || paired || (!f.moved && now - f.since > REST_MS)) f.walks = false;
       if (f.walks) {
         if (f.moved) {
@@ -184,13 +192,14 @@ export class BirdInput {
         climb = -axis(f.y - f.ay, reach);
       }
       if (brakes) {
-        forward = 0;
+        forward = climb = 0;
+        further = -axis(f.y - f.ay, reach);
         brake = 1;
       }
       const pull = 1.2 * reach;
       f.ax = clamp(f.ax, f.x - pull, f.x + pull);
       f.ay = clamp(f.ay, f.y - pull, f.y + pull);
-    }
+    } else this.braked = false;
     // One tap starts a perched bird. The wait leaves time for the second tap of a double tap.
     if (this.pendingTap && now - this.pendingTap > DOUBLE_TAP_MS) {
       this.pendingTap = 0;
@@ -206,6 +215,7 @@ export class BirdInput {
         // Stick forward is down, as in most flying games.
         climb = clamp(climb + stick(1), -1, 1);
         if (afoot) walk = clamp(walk - stick(1), -1, 1);
+        else further = clamp(further - stick(1), -1, 1);
         forward = Math.max(forward, trigger(7));
         brake = Math.max(brake, trigger(6));
         burst ||= trigger(5) > 0.5 || trigger(10) > 0.5;
@@ -228,7 +238,7 @@ export class BirdInput {
 
     if (!this.active()) {
       this.release();
-      forward = brake = turn = climb = walk = 0;
+      forward = brake = turn = climb = walk = further = 0;
       burst = false;
     }
 
@@ -239,9 +249,11 @@ export class BirdInput {
     c.turn += (turn - c.turn) * ramp;
     c.climb += (climb - c.climb) * ramp;
     c.walk += (walk - c.walk) * ramp;
+    c.reach += (further - c.reach) * ramp;
     if (Math.abs(c.turn) < 0.01 && turn === 0) c.turn = 0;
     if (Math.abs(c.climb) < 0.01 && climb === 0) c.climb = 0;
     if (Math.abs(c.walk) < 0.01 && walk === 0) c.walk = 0;
+    if (Math.abs(c.reach) < 0.01 && further === 0) c.reach = 0;
     if (c.forward < 0.01 && forward === 0) c.forward = 0;
     if (c.brake < 0.01 && brake === 0) c.brake = 0;
     c.burst = burst;

@@ -12,8 +12,11 @@ import { Challenges } from './challenges';
 import { ClockPanel } from './clock';
 import { h } from './dom';
 import { checkBrowser, watchBoot, watchGraphics } from './failure';
+import { EventShows } from './events';
+import { FullScreen } from './full-screen';
 import { did, Hints } from './hints';
 import { Hud } from './hud';
+import { NewYearWords } from './new-year';
 import { Panels, type PanelName } from './panels';
 import { Passport } from './passport';
 import { Photo } from './photo';
@@ -45,6 +48,7 @@ export class Screens implements GameSystem {
   private ui!: Ui;
   private title: Title | null = null;
   private hints!: Hints;
+  private newYear!: NewYearWords;
   private readonly bubbles = new Bubbles();
   private last = 0;
   private frames = 0;
@@ -93,7 +97,10 @@ export class Screens implements GameSystem {
     ui.posters = new Posters(ui);
     ui.passport = new Passport(ui);
     ui.photo = new Photo(ui);
+    ui.events = new EventShows(ui);
+    ui.screen = new FullScreen(ctx.quality.touch, () => ui.panels.raise());
     this.hints = new Hints(ui);
+    this.newYear = new NewYearWords(ui);
     root.classList.toggle('touch', ctx.quality.touch);
     root.append(this.bubbles.root, ui.hud.root, ui.clock.root, ui.postcards.root, ui.challenges.root, ui.posters.root, ui.photo.root);
     document.getElementById('ui')!.append(root);
@@ -194,6 +201,7 @@ export class Screens implements GameSystem {
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return;
     if (e.key === 'Escape') {
       e.preventDefault();
+      if (ui.screen.takeEscape()) return;
       if (ui.photo.active) ui.photo.close();
       else if (ui.panels.current) ui.panels.close();
       else if (ui.clock.open) ui.clock.toggle(false);
@@ -328,9 +336,11 @@ export class Screens implements GameSystem {
     ui.challenges.update(dt);
     ui.passport.update(dt, real);
     ui.posters.update(dt);
-    ui.postcards.update(dt);
+    if (!ui.events.seated) ui.postcards.update(dt);
     this.bubbles.update(dt, ctx.camera, ui.store.settings.bubbles && !ui.photo.active, ui.passport.busy ? 8 : undefined);
     this.hints.update(ctx.paused ? 0 : dt);
+    ui.events.update(real);
+    this.newYear.update(dt);
     this.findArea(dt, ctx);
   }
 

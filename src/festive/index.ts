@@ -1,13 +1,23 @@
 /**
- * Decor and events: the Christmas decorations and the Bonfire Night display. This file is the only part that every player loads.
+ * Decor and events: the Christmas decorations, the Bonfire Night display and the New Year fireworks. This file is the only part that every player loads.
  * It looks at the calendar and the setting "Decor and events", and fetches the rest only when there is something to see.
  */
 import { again, LATER } from '../core/again';
 import type { GameContext, GameSystem } from '../core/contracts';
-import { programme, type Programme } from './calendar';
+import { NEW_YEAR_SECONDS, programme, type Programme } from './calendar';
 
-/** The setting "Decor and events" of the player. The screens write it. */
-export const festive = { on: true };
+export const festive = {
+  /** The setting "Decor and events" of the player. The screens write it. */
+  on: true,
+  /** The player watches an event again, so it shows also with the setting off. The screens write it. */
+  replay: false,
+  /** Something of this moment is still on its way. */
+  waits: false,
+  /** Seconds since midnight while the New Year fireworks are on, else null. The screens show their words with it. */
+  newYear: null as number | null,
+  /** The player does not want to see this New Year. The screens write it, and the next year starts again. */
+  skipped: false,
+};
 
 /** One show: made once, then switched on and off. */
 export interface FestivePart {
@@ -38,10 +48,11 @@ export class Festive implements GameSystem {
   readonly name = 'festive';
   private looked = -Infinity;
   private last = -Infinity;
-  private now: Programme = { christmas: false, display: null };
+  private now: Programme = { christmas: false, display: null, newYear: null };
   private readonly slots: Slot[] = [
     { wanted: (p) => p.christmas, load: async () => new (await import('./christmas')).Christmas(), part: null, state: 'none', shown: false },
     { wanted: (p) => p.display !== null, load: async () => new (await import('./bonfire')).Bonfire(), part: null, state: 'none', shown: false },
+    { wanted: (p) => p.newYear !== null && !festive.skipped, load: async () => new (await import('./new-year')).NewYear(), part: null, state: 'none', shown: false },
   ];
 
   update(dt: number, ctx: GameContext): void {
@@ -52,13 +63,22 @@ export class Festive implements GameSystem {
     if (!still && Math.abs(ms - this.looked) >= LOOK) {
       this.looked = ms;
       this.now = programme(ms);
-    } else if (this.now.display !== null) this.now.display += dt;
+    } else {
+      if (this.now.display !== null) this.now.display += dt;
+      if (this.now.newYear !== null) this.now.newYear += dt;
+    }
+    const on = festive.on || festive.replay;
+    const { newYear } = this.now;
+    if (newYear === null) festive.skipped = false;
+    festive.newYear = newYear !== null && newYear >= 0 && newYear < NEW_YEAR_SECONDS && on && !festive.skipped ? newYear : null;
+    festive.waits = false;
     for (const slot of this.slots) {
-      const wanted = festive.on && slot.wanted(this.now);
+      const wanted = on && slot.wanted(this.now);
       // The city comes first: nothing loads before the ground and the first buildings are there.
       if (wanted && slot.state === 'none' && ctx.world.ready && !ctx.paused && performance.now() >= (slot.from ?? 0)) void this.fetch(slot, ctx);
       if (slot.part && slot.state === 'ready' && wanted !== slot.shown) slot.part.show((slot.shown = wanted), ctx);
       if (slot.shown) slot.part!.update(dt, ctx, this.now);
+      if (wanted && slot.state !== 'ready' && slot.state !== 'failed') festive.waits = true;
     }
   }
 
