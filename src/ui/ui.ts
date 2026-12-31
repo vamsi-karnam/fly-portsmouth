@@ -4,6 +4,7 @@ import type { Challenges } from './challenges';
 import type { ClockPanel } from './clock';
 import type { Hud } from './hud';
 import type { Panels } from './panels';
+import type { Passport } from './passport';
 import type { Photo } from './photo';
 import type { Postcards } from './postcards';
 import type { Posters } from './posters';
@@ -19,6 +20,7 @@ export interface Ui {
   readonly postcards: Postcards;
   readonly posters: Posters;
   readonly challenges: Challenges;
+  readonly passport: Passport;
   readonly photo: Photo;
   /** False on the start screen. */
   started: boolean;

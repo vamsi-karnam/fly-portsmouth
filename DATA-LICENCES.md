@@ -44,7 +44,8 @@ serves them itself, so no font service sees your visit.
 Models of the gull, the landmarks, the vehicles and the people, the textures and most sounds are made by the code of this
 game. So are the Christmas decorations, the fireworks and their sounds. Public web pages and photographs showed what stands
 where, for example on [HMS Warrior](https://shapingportsmouth.co.uk/hms-warriors-tree-mendous-lights-make-a-festive-return/), and the date and time of the fireworks come from
-announcements of Portsmouth City Council. No text, picture, name of a shop or logo was copied. Recordings that the game uses are listed in [public/audio/CREDITS.md](public/audio/CREDITS.md). The production build writes the
+announcements of Portsmouth City Council. No text, picture, name of a shop or logo was copied. A photograph
+of the former police station in Highland Road on Wikimedia Commons (Hassocks5489, October 2017, CC0) showed the shape of its porch. Recordings that the game uses are listed in [public/audio/CREDITS.md](public/audio/CREDITS.md). The production build writes the
 full licence texts of the packages to `third-party-licences.md`.
 
 ## Not official

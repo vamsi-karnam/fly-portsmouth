@@ -372,6 +372,7 @@ The game has 44 landmarks, each with a postcard, a fact and a link to an officia
 - **The Guildhall** changes its colours after dark, as its real lamps can. The game goes through purple, magenta, blue, teal and amber in just under seven minutes. The order and the timing are invented.
 - **HMS Victory** is shown with her full masts and rigging. The real ship is under repair until 2033: she has been under scaffolding since 2021, and her masts came down in 2026.
 - **The grey ships in the naval base** show only the general shape of their kind. They are not real ships, and the game does not know which ships are in port.
+- **The police station at 259 Highland Road** is open in the game. The real one was built in 1932 as the office of the Eastney bus and tram depot, was a police station from 1994 to 2016, and is now flats. Its stone porch follows a photograph; the sign, the blue lamp and the officer are invented. The local team works from the fire station in Somers Road.
 
 **Where to look:** [catalogue.ts](src/landmarks/catalogue.ts), [models/](src/landmarks/models), [glow.ts](src/landmarks/glow.ts), [hues.ts](src/landmarks/hues.ts)
 

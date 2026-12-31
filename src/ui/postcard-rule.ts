@@ -1,5 +1,7 @@
 /** When a landmark counts as seen: near enough, well inside the picture, nothing in the way, for a moment. No screen code here. */
 export const LOOK_SECONDS = 1.5;
+/** The player follows an arrow to the place, so a short look is enough: it is no chance find. */
+export const WANTED_SECONDS = 0.75;
 /** Share of the half screen that counts as "in the picture". */
 export const FRAME = 0.88;
 
@@ -25,7 +27,7 @@ export class Look {
   private readonly seconds = new Map<string, number>();
 
   /** Call this a few times each second. Returns the landmark that was in view long enough, the one nearest to the middle first. */
-  step(dt: number, sights: readonly Sight[]): string | null {
+  step(dt: number, sights: readonly Sight[], needed = LOOK_SECONDS): string | null {
     const seen = new Set<string>();
     let best: string | null = null;
     let least = Infinity;
@@ -35,7 +37,7 @@ export class Look {
       const time = (this.seconds.get(s.id) ?? 0) + dt;
       this.seconds.set(s.id, time);
       const middle = Math.hypot(s.sx, s.sy);
-      if (time >= LOOK_SECONDS && middle < least && s.picture()) {
+      if (time >= needed && middle < least && s.picture()) {
         best = s.id;
         least = middle;
       }

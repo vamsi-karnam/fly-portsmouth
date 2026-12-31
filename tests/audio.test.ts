@@ -119,7 +119,7 @@ describe('wind', () => {
 // ---------------------------------------------------------------- spoken lines
 
 const file = (path: string) => new URL(`../${path}`, import.meta.url);
-const ALL: LineGroup[] = ['shoo', 'snatched', 'startled', 'driver', 'splat', 'chat', 'fisher', 'tourist', 'wanted'];
+const ALL: LineGroup[] = ['shoo', 'snatched', 'startled', 'driver', 'splat', 'chat', 'fisher', 'tourist', 'wanted', 'praise'];
 
 describe('spoken lines', () => {
   it('has every line of the script, with clean text, in every group', () => {
@@ -137,7 +137,8 @@ describe('spoken lines', () => {
   });
 
   it('knows the name of the gull: every speaker shouts for Pompey Billy, and it is always written the same way', () => {
-    const named = LINES.filter((l) => /billy/i.test(l.text));
+    // The officer at the end of "The lost passport" is a friend, and friends say Billy.
+    const named = LINES.filter((l) => /billy/i.test(l.text) && l.group !== 'praise');
     expect(named.length).toBeGreaterThanOrEqual(40);
     for (const l of named) expect(l.text).toContain('Pompey Billy');
     expect(new Set(named.map((l) => l.speaker)).size).toBe(SPEAKERS.length);
@@ -192,7 +193,8 @@ describe('spoken lines', () => {
 
   it('never repeats a line at once, and uses all lines of a person', () => {
     const picker = new LinePicker(new Rng(3));
-    for (const g of ALL) {
+    // The praise is one line and is heard once in a challenge.
+    for (const g of ALL.filter((group) => group !== 'praise')) {
       let last: Line | null = null;
       const seen = new Set<number>();
       for (let i = 0; i < 400; i++) {
