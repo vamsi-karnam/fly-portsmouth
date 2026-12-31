@@ -20,7 +20,7 @@ environment, life, bird, world, landmarks, decor and events, audio, screens. Sys
 | `src/rail` | Tracks, trains by the timetable, level crossing. It loads after the city |
 | `src/life` | Traffic, six bus routes, signals, people who keep clear of the walls, food, fish, boats, reactions |
 | `src/audio` | Sound mix, effects, voices |
-| `src/ui` | Title, HUD, map, clock, menu, sources, postcards, challenges, posters of Pompey Billy, the lost passport, photo mode |
+| `src/ui` | Title, HUD, map, clock, menu, sources, postcards, challenges, posters of Pompey Billy, a small surprise, photo mode |
 | `tools/citydata` | Python build of the city files from open data |
 | `tools/rail` | Python build of the train tables from the printed timetable |
 | `tools/qa` | Screenshot and test tools |

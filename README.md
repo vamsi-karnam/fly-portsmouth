@@ -84,7 +84,7 @@ you will find out about. Start opens the menu and Select opens the map.
 
 ![The gull at HMS Warrior, with the postcard that it has just collected](docs/pictures/postcard.jpg)
 
-![A ride on the roof of a car](docs/pictures/ride.jpg)
+![A ride on the roof of a bus at The Hard](docs/pictures/ride.jpg)
 
 ## How real is it?
 

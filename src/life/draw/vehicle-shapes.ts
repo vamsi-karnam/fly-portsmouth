@@ -622,8 +622,8 @@ function bus(detail: Detail, decks: 1 | 2): Model {
   if (detail > 0) {
     s.ink(0x1b1c1f).quad([-w - 0.011, 0.42, doorZ + 0.55], [-w - 0.011, 0.42, doorZ + 0.61], [-w - 0.007, 2.2, doorZ + 0.61], [-w - 0.007, 2.2, doorZ + 0.55]);
     s.ink(0x24272a).box(0, 0.42, f + 0.02, w * 1.9, 0.24, 0.12);
-    // Roof: hatch and air unit, and the grilles of the engine.
-    s.ink(0xd9dadb).box(0, H + 0.05, f + 3, 1.1, 0.12, 1.4, 0.92).box(0, H + 0.03, b - 2.4, 0.8, 0.08, 0.8, 0.9);
+    // Roof: hatch and air unit, as flat as the roof for the feet of a gull, and the grilles of the engine.
+    s.ink(0xd9dadb).box(0, H - 0.01, f + 3, 1.1, 0.07, 1.4, 0.96).box(0, H - 0.01, b - 2.4, 0.8, 0.07, 0.8, 0.95);
     s.ink(0x1d1f21);
     face(s, -w * 0.75, w * 0.75, 0.62, 1.2, b + 0.004, 1);
     mirrors(s, w, 2.2, f - 0.02, true);
