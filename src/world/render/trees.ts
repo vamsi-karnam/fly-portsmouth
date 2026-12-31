@@ -18,6 +18,11 @@ const PICTURE = 256;
 const NEAR = 95;
 const BLEND = 25;
 const MAX_NEAR = 260;
+/** The camera moves this far before the models are chosen again, and this far before the pictures are, metres. */
+const NEAR_STEP = 5;
+const FAR_STEP = 24;
+/** Room for the pictures: the largest allowed number, and the trees of the ring outside it. */
+const MAX_FAR = 11000;
 const f1 = (v: number) => v.toFixed(1);
 
 const LEAF_GLSL = /* glsl */ `
@@ -71,6 +76,50 @@ const MODEL_PLACE = /* glsl */ `
  */
 const FALL = 'if ( cell > - 0.5 && cell < 0.5 && vLeaf.y < uSeason * 1.02 ) { cell = 1.0; card.x += 0.25; if ( fract( vLeaf.y * 7.31 ) > 0.5 ) discard; }';
 
+/** Trees of one square, in one piece in the arrays of its list. */
+interface Plot {
+  tree: Float32Array;
+  more: Float32Array;
+  x0: number; x1: number; z0: number; z1: number;
+  distance: number;
+}
+
+/** Side of these squares, metres. */
+const PLOT = 125;
+
+/**
+ * Sorts a list into squares and works out the model and the tone of each tree. This is done once, so that a flight costs
+ * only the choice of the squares.
+ */
+export function plots({ data, kind }: TreeList): Plot[] {
+  const cells = new Map<number, number[]>();
+  for (let i = 0, k = 0; k < data.length; i++, k += TREE_STRIDE) {
+    const key = Math.floor(data[k]! / PLOT) * 65536 + Math.floor(data[k + 2]! / PLOT);
+    const cell = cells.get(key);
+    if (cell) cell.push(i);
+    else cells.set(key, [i]);
+  }
+  const trees = new Float32Array(data.length), mores = new Float32Array(kind.length * 2);
+  const out: Plot[] = [];
+  let n = 0;
+  for (const cell of cells.values()) {
+    const from = n;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const i of cell) {
+      const k = i * TREE_STRIDE;
+      const x = data[k]!, z = data[k + 2]!, h = data[k + 3]!;
+      trees.set(data.subarray(k, k + TREE_STRIDE), n * TREE_STRIDE);
+      const r = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
+      mores[n * 2] = kind[i] === 1 ? 4 : kind[i] === 2 ? 5 : kind[i] === 3 || h < 3 ? 3 : h > 11 ? 2 : r < 0.5 ? 0 : 1;
+      mores[n * 2 + 1] = r;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+      n++;
+    }
+    out.push({ tree: trees.subarray(from * TREE_STRIDE, n * TREE_STRIDE), more: mores.subarray(from * 2, n * 2), x0, x1, z0, z1, distance: 0 });
+  }
+  return out;
+}
+
 interface Slot {
   mesh: Mesh<InstancedBufferGeometry, MeshLambertMaterial>;
   tree: InstancedBufferAttribute;
@@ -88,7 +137,7 @@ function upload(a: InstancedBufferAttribute, count: number): void {
 
 export class Trees {
   readonly group = new Group();
-  private readonly lists: TreeList[] = [];
+  private readonly plots: Plot[] = [];
   private readonly slots: Slot[] = [];
   private readonly shapes: BufferGeometry[];
   private readonly leaves: Texture;
@@ -98,15 +147,17 @@ export class Trees {
   /** Distance where the last trees are drawn. */
   private readonly uReach = { value: 2000 };
   private readonly uStrength = { value: 0.4 };
-  private readonly farTree = instanced(9000, 4);
+  private readonly farTree = instanced(MAX_FAR, 4);
   /** Model number and tone. */
-  private readonly farMore = instanced(9000, 2);
+  private readonly farMore = instanced(MAX_FAR, 2);
   private readonly far: Mesh<InstancedBufferGeometry>;
   private readonly shade: Mesh<InstancedBufferGeometry>;
   private readonly bins = new Uint32Array(256);
   private lastX = Infinity;
   private lastY = Infinity;
   private lastZ = Infinity;
+  private farX = Infinity;
+  private farZ = Infinity;
   private limit = 0;
 
   constructor(renderer: WebGLRenderer) {
@@ -270,7 +321,8 @@ export class Trees {
             // Seen from above the card leans back, so trees never become thin lines.
             float steep = clamp( ( cameraPosition.y - aTree.y ) / ( range + 1.0 ), 0.0, 1.6 );
             vec3 up = normalize( vec3( - way.x * steep * 0.6, 1.0, - way.y * steep * 0.6 ) );
-            float size = aTree.w * ( 1.0 - smoothstep( uReach * 0.86, uReach, range ) );
+            // A tree that the model shows alone has no picture.
+            float size = vRange < ${f1(NEAR)} ? 0.0 : aTree.w * ( 1.0 - smoothstep( uReach * 0.86, uReach, range ) );
             transformed = aTree.xyz + ( right * position.x + up * position.y ) * size;
             objectNormal = normalize( right * position.x * 1.1 + up * ( position.y - 0.35 ) + vec3( way.x, 0.25, way.y ) * 0.5 );
             vTone = aMore.y; vCard = vec3( uv, aMore.x );
@@ -338,7 +390,8 @@ export class Trees {
           float flatLength = length( uKeyDir.xz );
           vec2 sun = uKeyDir.xz / max( flatLength, 1e-3 );
           float reach = clamp( flatLength / max( uKeyDir.y, 0.12 ), 0.0, 3.0 );
-          vec2 p = position.xz * aTree.w * 0.34;
+          // Close trees throw a real shadow.
+          vec2 p = position.xz * aTree.w * ( range < ${f1(NEAR)} ? 0.0 : 0.34 );
           p += sun * dot( p, sun ) * reach * 0.55 - sun * reach * aTree.w * 0.4;
           vP = position.xz;
           vA = uStrength * smoothstep( ${f1(NEAR)}, ${f1(NEAR + BLEND * 2)}, range ) * ( 1.0 - smoothstep( uReach * 0.7, uReach * 0.95, range ) ) * mix( 1.0, 0.45, uSeason );
@@ -362,8 +415,8 @@ export class Trees {
   }
 
   add(list: TreeList): void {
-    this.lists.push(list);
-    this.lastX = Infinity;
+    this.plots.push(...plots(list));
+    this.lastX = this.farX = Infinity;
   }
 
   /** autumn: 0 green, 1 all leaves coloured. sun: 0 to 1, strength of the direct light. */
@@ -373,22 +426,32 @@ export class Trees {
     const { x, y, z } = ctx.camera.position;
     // As far as the bird, so it can always be seen, but no wide hole in the tree.
     this.uClear.value = Math.min(7, Math.max(4.5, ctx.camera.position.distanceTo(ctx.player.position) + 0.6));
-    if (this.limit === ctx.quality.maxTrees && Math.abs(x - this.lastX) + Math.abs(y - this.lastY) + Math.abs(z - this.lastZ) < 5) return;
+    const { maxTrees } = ctx.quality;
+    if (this.limit !== maxTrees || Math.hypot(x - this.farX, z - this.farZ) > FAR_STEP) {
+      this.limit = maxTrees;
+      this.farX = x;
+      this.farZ = z;
+      this.pickFar(x, z);
+    }
+    if (Math.abs(x - this.lastX) + Math.abs(y - this.lastY) + Math.abs(z - this.lastZ) < NEAR_STEP) return;
     this.lastX = x;
     this.lastY = y;
     this.lastZ = z;
-    this.limit = ctx.quality.maxTrees;
-    this.pick(x, y, z);
+    this.pickNear(x, y, z);
   }
 
-  /** Sorts the trees into models and pictures. The furthest distance follows from the allowed number of trees. */
-  private pick(x: number, y: number, z: number): void {
-    const { bins } = this;
+  /** The trees that get a picture. The furthest distance follows from the allowed number of trees. */
+  private pickFar(x: number, z: number): void {
+    const { bins, plots } = this;
     const width = 40;
     bins.fill(0);
-    for (const { data } of this.lists) {
-      for (let k = 0; k < data.length; k += TREE_STRIDE) {
-        const b = (Math.hypot(data[k]! - x, data[k + 2]! - z) / width) | 0;
+    for (const p of plots) {
+      const { tree } = p;
+      p.distance = Math.hypot(Math.max(0, p.x0 - x, x - p.x1), Math.max(0, p.z0 - z, z - p.z1));
+      if (p.distance > 256 * width) continue;
+      for (let k = 0; k < tree.length; k += TREE_STRIDE) {
+        const dx = tree[k]! - x, dz = tree[k + 2]! - z;
+        const b = (Math.sqrt(dx * dx + dz * dz) / width) | 0;
         if (b < 256) bins[b]!++;
       }
     }
@@ -396,41 +459,45 @@ export class Trees {
     let last = 0;
     while (last < 255 && total + bins[last]! < this.limit) total += bins[last++]!;
     const reach = (this.uReach.value = Math.max(1, last) * width);
-    for (const s of this.slots) s.count = 0;
-    const far = this.farTree.array as Float32Array;
-    const more = this.farMore.array as Float32Array;
-    const most = far.length / 4;
+    // Whole squares, the nearest first. The shader hides what is outside the limits, so the picture is exact.
+    plots.sort((a, b) => a.distance - b.distance);
+    const far = this.farTree.array, more = this.farMore.array;
     let n = 0;
-    for (const { data, kind } of this.lists) {
-      for (let i = 0, k = 0; k < data.length; i++, k += TREE_STRIDE) {
-        const tx = data[k]!, ty = data[k + 1]!, tz = data[k + 2]!, h = data[k + 3]!;
-        const dx = tx - x, dz = tz - z, dy = ty - y;
-        if (dx * dx + dz * dz > reach * reach) continue;
-        const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        const r = Math.abs(Math.sin(tx * 12.9898 + tz * 78.233) * 43758.5453) % 1;
-        const model = kind[i] === 1 ? 4 : kind[i] === 2 ? 5 : kind[i] === 3 || h < 3 ? 3 : h > 11 ? 2 : r < 0.5 ? 0 : 1;
-        // The lists overlap by the movement that is allowed before the next sort.
-        if (d < NEAR + BLEND + 5) {
-          const s = this.slots[model]!;
-          if (s.count < MAX_NEAR) {
-            const a = s.tree.array, b = s.more.array, c = s.count++;
-            a[c * 4] = tx;
-            a[c * 4 + 1] = ty;
-            a[c * 4 + 2] = tz;
-            a[c * 4 + 3] = h;
-            b[c * 2] = r * 6.283;
-            b[c * 2 + 1] = r;
-          }
-        }
-        if (d > NEAR - 5 && n < most) {
-          far[n * 4] = tx;
-          far[n * 4 + 1] = ty;
-          far[n * 4 + 2] = tz;
-          far[n * 4 + 3] = h;
-          more[n * 2] = model;
-          more[n * 2 + 1] = r;
-          n++;
-        }
+    for (const p of plots) {
+      const count = p.more.length / 2;
+      if (p.distance > reach + FAR_STEP || n + count > MAX_FAR) break;
+      far.set(p.tree, n * 4);
+      more.set(p.more, n * 2);
+      n += count;
+    }
+    this.far.geometry.instanceCount = this.shade.geometry.instanceCount = n;
+    this.far.visible = this.shade.visible = n > 0;
+    if (!n) return;
+    upload(this.farTree, n);
+    upload(this.farMore, n);
+  }
+
+  /** The trees that get a model. */
+  private pickNear(x: number, y: number, z: number): void {
+    // The choice is right until the camera has moved by one step.
+    const most = NEAR + BLEND + NEAR_STEP;
+    for (const s of this.slots) s.count = 0;
+    for (const p of this.plots) {
+      // The squares stay in the order of the last long step, so no early end here.
+      if (x < p.x0 - most || x > p.x1 + most || z < p.z0 - most || z > p.z1 + most) continue;
+      const { tree, more } = p;
+      for (let i = 0, k = 0; k < tree.length; i += 2, k += TREE_STRIDE) {
+        const dx = tree[k]! - x, dy = tree[k + 1]! - y, dz = tree[k + 2]! - z;
+        if (dx * dx + dy * dy + dz * dz >= most * most) continue;
+        const s = this.slots[more[i]!]!;
+        if (s.count >= MAX_NEAR) continue;
+        const a = s.tree.array, b = s.more.array, c = s.count++;
+        a[c * 4] = tree[k]!;
+        a[c * 4 + 1] = tree[k + 1]!;
+        a[c * 4 + 2] = tree[k + 2]!;
+        a[c * 4 + 3] = tree[k + 3]!;
+        b[c * 2] = more[i + 1]! * 6.283;
+        b[c * 2 + 1] = more[i + 1]!;
       }
     }
     for (const s of this.slots) {
@@ -440,10 +507,5 @@ export class Trees {
       upload(s.tree, s.count);
       upload(s.more, s.count);
     }
-    this.far.geometry.instanceCount = this.shade.geometry.instanceCount = n;
-    this.far.visible = this.shade.visible = n > 0;
-    if (!n) return;
-    upload(this.farTree, n);
-    upload(this.farMore, n);
   }
 }

@@ -8,6 +8,7 @@ import { BUILDING, BUILDING_FLAG, decodeGround, decodeRegion, decodeRoads, decod
 import type { EnvironmentState } from '../src/core/contracts';
 import { parseContainer } from '../src/core/container';
 import { SPAWN } from '../src/core/geo';
+import { Rng } from '../src/core/rng';
 import { atmosphere, updateAtmosphere } from '../src/world/atmosphere';
 import { nearBuildings } from '../src/world/build/buildings';
 import { RegionIndex, StreetIndex } from '../src/world/build/city-index';
@@ -19,6 +20,7 @@ import { groundAreas, LAMP_STRIDE, lampStations, openCoast, placeLamps, prepare,
 import { fillPolygon, stampSigned, type Grid } from '../src/world/build/raster';
 import { makePart, roofHeight, roofParts, roofPlanes } from '../src/world/build/roofs';
 import { blunt } from '../src/world/render/decks';
+import { plots } from '../src/world/render/trees';
 
 const CITY = resolve(import.meta.dirname, '../city');
 const hasCity = existsSync(resolve(CITY, 'manifest.json'));
@@ -442,5 +444,41 @@ describe.skipIf(!hasCity)('the real city', () => {
     const kinds = Array.from(ground.coastKind);
     expect(wallLines(ground, areas).length).toBe(kinds.filter((k) => k === 1).length + docks);
     expect(openCoast(ground).length).toBe(kinds.filter((k) => k !== 1 && k !== 2).length);
+  });
+});
+
+describe('trees in squares', () => {
+  const random = new Rng(5);
+  const rng = () => random.next();
+  const count = 4000;
+  const list = { data: new Float32Array(count * 4), kind: new Uint8Array(count) };
+  for (let i = 0; i < count; i++) {
+    list.data.set([rng() * 2000 - 1000, rng() * 20, rng() * 2000 - 1000, 1 + rng() * 14], i * 4);
+    list.kind[i] = Math.floor(rng() * 4);
+  }
+  const squares = plots(list);
+
+  it('keeps each tree once, with the model and tone that belong to its place', () => {
+    const seen = new Map<string, [number, number]>();
+    for (const p of squares) for (let i = 0; i < p.more.length / 2; i++) {
+      const [x, y, z, h] = p.tree.subarray(i * 4, i * 4 + 4);
+      expect(x! >= p.x0 && x! <= p.x1 && z! >= p.z0 && z! <= p.z1).toBe(true);
+      seen.set([x, y, z, h].join(), [p.more[i * 2]!, p.more[i * 2 + 1]!]);
+    }
+    expect(seen.size).toBe(count);
+    for (let i = 0; i < count; i++) {
+      const [x, y, z, h] = list.data.subarray(i * 4, i * 4 + 4) as unknown as [number, number, number, number];
+      const r = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
+      const kind = list.kind[i];
+      const model = kind === 1 ? 4 : kind === 2 ? 5 : kind === 3 || h < 3 ? 3 : h > 11 ? 2 : r < 0.5 ? 0 : 1;
+      const got = seen.get([x, y, z, h].join())!;
+      expect(got[0]).toBe(model);
+      expect(got[1]).toBeCloseTo(r, 5);
+    }
+  });
+
+  it('makes squares that are small enough to choose quickly', () => {
+    expect(squares.length).toBeLessThanOrEqual(17 * 17);
+    for (const p of squares) expect(Math.max(p.x1 - p.x0, p.z1 - p.z0)).toBeLessThanOrEqual(125);
   });
 });
