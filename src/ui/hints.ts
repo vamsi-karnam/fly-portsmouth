@@ -14,10 +14,16 @@ interface Hint {
   ready(ui: Ui): boolean;
   done(ui: Ui): boolean;
   show(touch: boolean, ui: Ui): (Node | string)[];
+  /** The thing that the hint is about. The words follow it, and without it the hint goes and may come back later. */
+  about?(ui: Ui): string | null;
 }
 
 const keys = (id: string) => keyCaps(keyControl(id), true);
 const sitting = (ui: Ui) => ['perched', 'riding', 'floating'].includes(ui.ctx.player.mode);
+/** What the crosshair marks, when it is something to eat. */
+const food = ({ ctx: { player: { target } } }: Ui): string | null => (target && target.kind !== 'thing' ? target.label : null);
+/** The crosshair may lose its food for this long before the hint goes, seconds. */
+const LOST = 0.5;
 const seen = new Set<string>();
 /** Other parts report what the player did: opened the map, landed, snatched. */
 export const did = (what: string): void => void seen.add(what);
@@ -36,8 +42,8 @@ const HINTS: readonly Hint[] = [
     show: (touch, ui) => (touch ? [gesture('drag'), 'Drag up to climb, drag down to dive'] : [keys(ui.store.settings.invert ? 'down' : 'up'), 'Down', keys(ui.store.settings.invert ? 'up' : 'down'), 'Up']),
   },
   {
-    id: 'snatch', after: 0, stay: 9, ready: (ui) => ui.ctx.player.target !== null && ui.ctx.player.target.kind !== 'thing', done: () => seen.has('snatch'),
-    show: (touch, ui) => [touch ? gesture('aim') : keys('snatch'), `Swoop and grab the ${ui.ctx.player.target?.label ?? 'food'}`],
+    id: 'snatch', after: 0, stay: 9, ready: (ui) => food(ui) !== null, about: (ui) => food(ui), done: () => seen.has('snatch'),
+    show: (touch, ui) => [touch ? gesture('aim') : keys('snatch'), `Swoop and grab the ${food(ui) ?? 'food'}`],
   },
   {
     id: 'land', after: 25, stay: 9, ready: (ui) => ui.ctx.player.mode === 'flying' && ui.ctx.player.clearance < 14, done: () => seen.has('perch'),
@@ -73,6 +79,10 @@ export class Hints {
   private rest = 0;
   private played = 0;
   private quiet = false;
+  private subject: string | null = null;
+  private lost = 0;
+  /** Time on the screen of the hints that went because their subject was gone, seconds. */
+  private readonly spent = new Map<string, number>();
 
   constructor(private readonly ui: Ui) {}
 
@@ -89,7 +99,10 @@ export class Hints {
     this.time += dt;
     const { hints } = this.ui.store.progress;
     if (this.active) {
-      if (!this.active.done(this.ui) && this.time < this.active.stay) return;
+      if (!this.active.done(this.ui) && this.time < this.active.stay) {
+        if (this.active.about) this.follow(this.active, this.active.about(this.ui), dt);
+        return;
+      }
       hints.push(this.active.id);
       this.ui.store.save();
       this.active = null;
@@ -102,9 +115,26 @@ export class Hints {
     for (const hint of HINTS) {
       if (this.played < hint.after || hints.includes(hint.id) || !hint.ready(this.ui)) continue;
       this.active = hint;
-      this.time = 0;
+      this.time = this.spent.get(hint.id) ?? 0;
+      this.subject = hint.about?.(this.ui) ?? null;
+      this.lost = 0;
       this.ui.hud.hint(hint.show(this.ui.ctx.quality.touch, this.ui));
       return;
+    }
+  }
+
+  /** Keeps the words equal to the label at the crosshair. */
+  private follow(hint: Hint, subject: string | null, dt: number): void {
+    if (subject !== null) {
+      this.lost = 0;
+      if (subject === this.subject) return;
+      this.subject = subject;
+      this.ui.hud.hint(hint.show(this.ui.ctx.quality.touch, this.ui));
+    } else if ((this.lost += dt) > LOST) {
+      this.spent.set(hint.id, this.time);
+      this.active = null;
+      this.rest = 0.3;
+      this.ui.hud.hint(null);
     }
   }
 }

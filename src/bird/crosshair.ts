@@ -65,7 +65,10 @@ export class Crosshair {
       x = clamp(x, this.half, innerWidth - this.half);
       y = clamp(y, this.half, innerHeight - this.half);
     }
-    this.root.classList.toggle('aim-low', y > innerHeight - this.tall);
+    // The hints at the lower edge make room: a little when the mark lies on the edge, more when its label hangs down to them.
+    const under = innerHeight - y;
+    this.root.classList.toggle('aim-low', under < this.tall);
+    this.root.classList.toggle('aim-near', under >= this.tall && under < this.tall + 72);
     if (this.shown !== target!.id) {
       // A new target: glide over from the old one, or appear in place with the lock-on.
       if (this.shown === null) {
