@@ -2,6 +2,8 @@
 
 **Be a Herring Gull. Steal some chips. See the city.**
 
+**Play it now: [fly-portsmouth.onrender.com](https://fly-portsmouth.onrender.com)**
+
 Fly Portsmouth is a free browser game. You are Pompey Billy, the cheekiest herring gull in town, on top of the Spinnaker
 Tower, and below you lies the real Portsmouth: a full-scale 3D copy of the city on the south coast of England, with its
 real buildings, streets, harbour, tides, weather and daylight. Swoop down to the sea front, ride through Southsea on the
@@ -111,6 +113,11 @@ Some things are estimates. About 45,600 houses, mostly in the long terraces, hav
 outlines come from the laser survey. Windows, doors, colours and the backs of buildings are a best guess from the type and age of a building. Traffic
 light times are invented. The naval ships, cargo ships, tugs and yachts are typical for the harbour, not real movements.
 Please do not use the game for navigation, or to catch a ferry, a train or a bus.
+
+> **The people and the traffic are a trend, not a mirror.** How many people walk, jog, wait or drive follows aggregated
+> patterns: official traffic counts, published timetables, known events, the hour, the season and the weather. It is not an
+> emulation of real life. Nobody in the game stands for a real person, and a busy street in the game does not mean that the
+> real one is busy now.
 
 **[DIGITAL-TWIN.md](DIGITAL-TWIN.md) explains everything that comes from real life and how it works:** the clock, sun, tides and
 weather, the number of vehicles and people, the boats, trains and buses, the seasons, the animals and the sounds.

@@ -6,6 +6,8 @@ A copy of a real place that follows the real clock is often called a digital twi
 
 Please do not use it for navigation, to catch a ferry, or to plan anything that matters.
 
+> **People and traffic are aggregated trends, not an emulation of real life.** The number of people, joggers, cars and buses follows what is known in general: official yearly traffic counts, published timetables, regular events such as match days or the Saturday morning run, and typical patterns for the hour, the season and the weather. Rules turn these into a believable street. The game does not observe the city while you play, apart from the weather and the sea level. Nobody in it stands for a real person, no car for a real car, and a crowd in the game does not show that a real place is busy at that moment.
+
 ## Everything at a glance
 
 The third column uses six words:
@@ -254,7 +256,7 @@ The signals stand where OpenStreetMap has them, and they use the British order: 
 
 ## People
 
-**This part is an estimate.** The game uses no census, no mobile phone data and no footfall counters. It does not know how many people live in a street. It knows what is there, and it knows the hour and the weather. The number of people follows from those.
+**This part is an estimate, and it shows a trend for the whole city, not real people.** The game uses no census, no mobile phone data and no footfall counters. It does not know how many people live in a street. It knows what is there, and it knows the hour and the weather. The number of people follows from those.
 
 **Step 1: the place.** Every 20 metres of pavement, footpath and promenade has a score for five kinds of life: shops, evening, sea front, station and homes. A pedestrian street starts high and an ordinary street low. Each mapped place then adds to the ways around it.
 
