@@ -93,7 +93,7 @@ export class Street {
       s.left = 0;
       return false;
     }
-    this.ctx.events.emit('speech', { text, at: s.at, who: 'person' });
+    this.ctx.events.emit('speech', { text, at: s.at, who: 'person', by: p });
     return true;
   }
 
@@ -101,7 +101,7 @@ export class Street {
     const s = this.speaker(null, view);
     const bus = view.kind === 'bus';
     const text = this.ctx.audio.say('driver', s.at, bus ? VOICE.busdriver : DRIVERS[(view.vehicle?.driver ?? view.id) % DRIVERS.length]!);
-    if (text) this.ctx.events.emit('speech', { text, at: s.at, who: 'driver' });
+    if (text) this.ctx.events.emit('speech', { text, at: s.at, who: 'driver', by: view.vehicle ?? view });
     else s.left = 0;
   }
 

@@ -41,7 +41,7 @@ export function mapPanel(ui: Ui): Panel {
   const pins = h('div', { class: 'map-pins' });
   const gull = h('div', { class: 'map-gull', html: '<svg viewBox="-26 -26 52 52"><circle r="25"/><path d="M0-15 11 11 0 5-11 11z"/></svg>' });
   const mark = h('div', { class: 'map-mark', hidden: true, html: '<svg viewBox="0 0 24 24"><path d="M12 22.500c-5-6-7.500-9.500-7.500-13a7.500 7.500 0 0 1 15 0c0 3.500-2.500 7-7.500 13z"/><circle cx="12" cy="9.500" r="2.800"/></svg>' });
-  const stage = h('div', { class: 'map-stage', tabindex: '0', role: 'group', 'aria-label': 'Map of Portsmouth. Arrow keys move the map, plus and minus change the size, Enter sets a marker in the middle.' }, sheet.canvas, over, pins, mark, gull);
+  const stage = h('div', { class: 'map-stage', tabindex: '0', role: 'group', 'aria-label': 'Map of Portsmouth. Arrow keys move the map, plus and minus change the size, Enter sets a marker in the middle.' }, sheet.small, sheet.canvas, over, pins, mark, gull);
   const o = over.getContext('2d')!;
 
   const names = new MapNames(ctx.city);
@@ -50,6 +50,8 @@ export function mapPanel(ui: Ui): Panel {
   let view: View = { x: 0, z: 0, k: 0, w: 1, h: 1 };
   /** The view of the last order to paint. */
   let ordered: View | null = null;
+  /** The view of the names. They go away during a long zoom and come back at its end. */
+  let written: View | null = null;
   let dirty = true;
   let restTimer = 0;
   let chosen: Place | null = null;
@@ -69,19 +71,26 @@ export function mapPanel(ui: Ui): Panel {
 
   const dpr = () => Math.min(devicePixelRatio || 1, 2);
 
-  function paint(): void {
+  function paint(resting = true): void {
     clearTimeout(restTimer);
     restTimer = 0;
     const ratio = dpr();
     ordered = { ...view, w: Math.ceil(view.w * (1 + 2 * MARGIN)), h: Math.ceil(view.h * (1 + 2 * MARGIN)) };
     sheet.paint(ordered, ratio);
-    layout();
+    if (resting) layout();
     dirty = true;
   }
 
-  /** Paints again when the map has come to rest. Until then the old painting moves and grows with the view. */
+  /**
+   * Paints again when the map has come to rest. Until then the old painting moves and grows with the view. One that is much
+   * too large or too small looks blurred, so a long change of the scale paints again on the way too.
+   */
   const later = () => {
-    restTimer ||= window.setTimeout(paint, 140);
+    if (ordered && Math.abs(Math.log(view.k / ordered.k)) > 0.3) restTimer ||= window.setTimeout(() => paint(false), 60);
+    else {
+      clearTimeout(restTimer);
+      restTimer = window.setTimeout(() => paint(), 140);
+    }
   };
 
   const placeOf = (l: LandmarkInfo): Place => ({ name: nameOf(l), x: l.x, z: l.z, landmark: l });
@@ -94,7 +103,7 @@ export function mapPanel(ui: Ui): Panel {
 
   /** Decides which icons have room and which names appear, and writes the names. They move with the sheet until the next time. */
   function layout(): void {
-    const all = ordered!;
+    const all = (written = ordered!);
     const ratio = dpr();
     const width = Math.round(all.w * ratio);
     const height = Math.round(all.h * ratio);
@@ -155,13 +164,18 @@ export function mapPanel(ui: Ui): Panel {
     if (!old) return;
     const [x, y] = toScreen(view, old.x, old.z);
     const s = view.k / old.k;
-    canvas.style.transform = `translate(${(x - (old.w * s) / 2).toFixed(2)}px,${(y - (old.h * s) / 2).toFixed(2)}px) scale(${s})`;
+    // Between two pixels of the screen the picture would lose its sharp lines.
+    const grid = s === 1 ? devicePixelRatio || 1 : 64;
+    const put = (at: number) => (Math.round(at * grid) / grid).toFixed(3);
+    canvas.style.transform = `translate(${put(x - (old.w * s) / 2)}px,${put(y - (old.h * s) / 2)}px) scale(${s})`;
   }
 
   function draw(): void {
     dirty = false;
+    follow(sheet.small, sheet.smallView);
     follow(sheet.canvas, sheet.view);
-    follow(over, ordered);
+    follow(over, written);
+    over.classList.toggle('away', !!written && Math.abs(Math.log(view.k / written.k)) > 0.3);
     for (const l of CATALOGUE) {
       const [x, y] = toScreen(view, l.x, l.z);
       const pin = pinOf.get(l.id)!;
@@ -221,9 +235,14 @@ export function mapPanel(ui: Ui): Panel {
   let speedTime = 0;
   /** The last tap, and what was chosen before it: the second tap of a double tap takes the marker of the first one back. */
   let lastTap: { time: number; x: number; y: number; before: Place | null } = { time: 0, x: 0, y: 0, before: null };
+  // To ask for the place of the stage makes the browser arrange the whole page again, so a move does it only now and then.
+  let corner = { left: 0, top: 0 }, cornerRead = -Infinity;
   const at = (e: PointerEvent | WheelEvent) => {
-    const r = stage.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
+    if (e.type === 'pointerdown' || e.timeStamp - cornerRead > 400) {
+      corner = stage.getBoundingClientRect();
+      cornerRead = e.timeStamp;
+    }
+    return { x: e.clientX - corner.left, y: e.clientY - corner.top };
   };
   stage.addEventListener('pointerdown', (e) => {
     if (e.button) return;

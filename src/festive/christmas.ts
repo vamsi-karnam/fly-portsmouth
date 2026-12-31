@@ -11,8 +11,7 @@ import { Kit } from '../landmarks/kit';
 import { ropeMaterial } from '../landmarks/material';
 import { Rng } from '../core/rng';
 import { again } from '../core/again';
-import { compileApart, IN_PLAY } from '../world/render/warm';
-import type { Solid } from '../world/query';
+import type { World } from '../world';
 import type { FestivePart } from '.';
 import { Decor } from './christmas/decor';
 import { bulbMaterial, decorMaterial, mood, skinMaterial, streetMirror, washMaterial, waterMirror } from './christmas/light';
@@ -191,10 +190,9 @@ export class Christmas implements FestivePart {
 
   async init(ctx: GameContext): Promise<void> {
     this.root.name = 'christmas';
-    const { renderer, camera, scene } = ctx;
     const warm = samples();
-    await compileApart(renderer, () => void renderer.compile(warm, camera, scene), IN_PLAY);
-    const world = ctx.world as GameContext['world'] & { addSolid(solid: Solid): void };
+    const world = ctx.world as World;
+    await world.prepareToDraw(ctx, warm);
     // Two more files, so that no single one is large.
     const [{ centre }, { streets }, { Homes }] = await again(() => Promise.all([import('./christmas/centre'), import('./christmas/streets'), import('./christmas/homes')]));
     for (const place of [...centre, ...streets]) {

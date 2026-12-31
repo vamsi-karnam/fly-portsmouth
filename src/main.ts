@@ -132,6 +132,7 @@ async function main(): Promise<void> {
     work = performance.now() - start;
   };
   renderer.setAnimationLoop(frame);
+  void world.drawAhead(ctx);
 
   // For tests and for the console. Not part of the game.
   Object.assign(window, { __fp: { ctx, systems, stats: () => ({ fps, frames, ...renderer.info.render, ...renderer.info.memory }), setQuality: (l: 'low' | 'medium' | 'high') => (applyLevel(quality, l), resize()) } });
