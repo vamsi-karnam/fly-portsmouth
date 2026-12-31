@@ -108,7 +108,12 @@ export class Postcards {
     store.save();
     this.rest = REST;
     const { camera, renderer, scene } = ctx;
-    void photograph(renderer, scene, this.lens(t, camera, renderer.domElement), WIDTH, (WIDTH * 2) / 3, 0.78).then((picture) => {
+    // The card shows the place and not the back of the gull in front of it. The picture is drawn at once and only its data comes later.
+    const own = [scene.getObjectByName('gull')?.parent, scene.getObjectByName('gull-shadow')].filter((o) => o?.visible);
+    for (const o of own) o!.visible = false;
+    const taken = photograph(renderer, scene, this.lens(t, camera, renderer.domElement), WIDTH, (WIDTH * 2) / 3, 0.78);
+    for (const o of own) o!.visible = true;
+    void taken.then((picture) => {
       if (picture) store.keepPicture(t.l.id, picture);
       this.show(t.l, date, picture);
       ctx.events.emit('postcard:found', { id: t.l.id });

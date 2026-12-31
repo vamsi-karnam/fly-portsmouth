@@ -7,7 +7,7 @@ A pilot flies with the keys only (tools/qa/pilot.js). The way to the landmarks c
 for about a minute; give long lists in parts. Do not put a hard time limit around it: when the browser is stopped from outside,
 Chrome says that the page crashed. The exit code is 1 when something is missing.
 """
-import argparse, json, re, sys, time
+import argparse, base64, json, re, sys, time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -24,6 +24,7 @@ p.add_argument("--size", default="1000x560")
 p.add_argument("--extra", default="")
 p.add_argument("--only", default="", help="names of challenges, landmarks or posters, with commas between them")
 p.add_argument("--turn", type=int, default=0, help="0 to 11: the gull comes to the landmarks from another side")
+p.add_argument("--keep", default="", help="folder for the pictures of the postcards")
 a = p.parse_args()
 SMALL = "['nelson-statue','dickens-statue']"
 faults: list[str] = []
@@ -123,6 +124,9 @@ def cards(g) -> None:
             time.sleep(0.25)
             o = g.evaluate(f"(id)=>({{...__card,picture:({UI}.store.picture(id)||'').length,shown:document.querySelector('.new-card')?.innerText.replace(/\\s+/g,' ').slice(0,60)}})", l["id"])
             print(l["id"], f"{o['seconds']:.1f} s, {o['from']:.0f} m away", o["at"], o["picture"], "|", near, "|", o["shown"], flush=True)
+            if a.keep:
+                Path(a.keep).mkdir(parents=True, exist_ok=True)
+                (Path(a.keep) / f"{l['id']}.jpg").write_bytes(base64.b64decode(g.evaluate(f"(id)=>{UI}.store.picture(id)", l["id"]).split(",")[1]))
             if o["picture"] < 2000: fault(f"{l['id']}: the postcard has no picture")
             if l["name"][:10].lower() not in (o["shown"] or "").lower(): fault(f"{l['id']}: the card shows '{o['shown']}'")
         except Exception:
