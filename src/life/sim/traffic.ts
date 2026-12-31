@@ -151,6 +151,9 @@ export class Traffic {
   /** Parts of the bus routes near the player: route and place in its round. */
   private readonly served: { route: Route; at: number; length: number }[] = [];
   private readonly waitingJunctions: Junction[] = [];
+  /** Where the list above was made. */
+  private builtX = Infinity;
+  private builtZ = Infinity;
   ready = false;
 
   constructor(readonly net: Network, seed: number) {
@@ -1012,8 +1015,10 @@ export class Traffic {
 
   /** Builds junctions near the player before somebody needs them: one in each call. */
   prebuild(x: number, z: number): void {
-    if (!this.waitingJunctions.length) {
-      for (const j of this.net.junctions) if (!j.connectors && j.entries.length && (j.x - x) ** 2 + (j.z - z) ** 2 < 420 ** 2) this.waitingJunctions.push(j);
+    if (!this.waitingJunctions.length && Math.hypot(x - this.builtX, z - this.builtZ) > 30) {
+      this.builtX = x;
+      this.builtZ = z;
+      for (const j of this.net.junctions) if (!j.connectors && j.entries.length && (j.x - x) ** 2 + (j.z - z) ** 2 < 450 ** 2) this.waitingJunctions.push(j);
     }
     const j = this.waitingJunctions.pop();
     if (j && !j.connectors) this.net.build(j);

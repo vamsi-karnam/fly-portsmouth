@@ -3,7 +3,8 @@
  *
  * 1. The number of pixels, in small steps. On a sharp screen nobody sees the first steps, and most graphics chips spend
  *    their time on pixels. A step that does not help (a slow processor, a phone that saves its battery) is taken back.
- * 2. The quality level, when fewer pixels are not enough.
+ * 2. The shadows of moving things, for every second picture, when the processor and not the pixels take the time.
+ * 3. The quality level, when all this is not enough.
  *
  * When there is time to spare, the pixels come back. A step up that was too much makes the next try wait twice as long, so
  * the picture never swings between two sizes.
@@ -125,6 +126,11 @@ export class Pace {
         this.trial = { from: q.pixelRatio, mean, up: false, age: 0 };
         // The time follows the number of pixels, so the ratio follows its root. A little more, to stay clear of the limit.
         return this.resize(Math.min(q.pixelRatio * 0.93, q.pixelRatio * Math.max(0.6, Math.sqrt((DUE * 0.93) / mean))));
+      }
+      if (busy && !q.sparing && this.bad >= 2 && mean > SLOW_NORMAL) {
+        q.sparing = true;
+        this.reset();
+        return null;
       }
       if (mean > (small ? TOO_SLOW : TOO_SLOW_ANYWAY) && this.bad >= 3) return this.lower();
       return null;

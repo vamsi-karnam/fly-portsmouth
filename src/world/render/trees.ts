@@ -120,6 +120,33 @@ export function plots({ data, kind }: TreeList): Plot[] {
   return out;
 }
 
+/** Width of one step of the distance below, metres. */
+const RING = 40;
+const bins = new Uint32Array(256);
+
+/**
+ * Distance inside which fewer than "limit" trees stand, in whole steps of 40 m. The squares come with the nearest first,
+ * so the count can end early: most of the 75,000 trees of the city are never looked at.
+ */
+export function reachOf(plots: readonly Plot[], x: number, z: number, limit: number): number {
+  bins.fill(0);
+  /** No later square has a tree in these steps, and this many trees stand there. */
+  let closed = 0, sure = 0;
+  for (const { tree, distance } of plots) {
+    while (closed < 255 && (closed + 1) * RING <= distance) sure += bins[closed++]!;
+    if (sure >= limit || distance > 256 * RING) break;
+    for (let k = 0; k < tree.length; k += TREE_STRIDE) {
+      const dx = tree[k]! - x, dz = tree[k + 2]! - z;
+      const b = (Math.sqrt(dx * dx + dz * dz) / RING) | 0;
+      if (b < 256) bins[b]!++;
+    }
+  }
+  let total = 0;
+  let last = 0;
+  while (last < 255 && total + bins[last]! < limit) total += bins[last++]!;
+  return Math.max(1, last) * RING;
+}
+
 interface Slot {
   mesh: Mesh<InstancedBufferGeometry, MeshLambertMaterial>;
   tree: InstancedBufferAttribute;
@@ -152,7 +179,6 @@ export class Trees {
   private readonly farMore = instanced(MAX_FAR, 2);
   private readonly far: Mesh<InstancedBufferGeometry>;
   private readonly shade: Mesh<InstancedBufferGeometry>;
-  private readonly bins = new Uint32Array(256);
   private lastX = Infinity;
   private lastY = Infinity;
   private lastZ = Infinity;
@@ -442,25 +468,11 @@ export class Trees {
 
   /** The trees that get a picture. The furthest distance follows from the allowed number of trees. */
   private pickFar(x: number, z: number): void {
-    const { bins, plots } = this;
-    const width = 40;
-    bins.fill(0);
-    for (const p of plots) {
-      const { tree } = p;
-      p.distance = Math.hypot(Math.max(0, p.x0 - x, x - p.x1), Math.max(0, p.z0 - z, z - p.z1));
-      if (p.distance > 256 * width) continue;
-      for (let k = 0; k < tree.length; k += TREE_STRIDE) {
-        const dx = tree[k]! - x, dz = tree[k + 2]! - z;
-        const b = (Math.sqrt(dx * dx + dz * dz) / width) | 0;
-        if (b < 256) bins[b]!++;
-      }
-    }
-    let total = 0;
-    let last = 0;
-    while (last < 255 && total + bins[last]! < this.limit) total += bins[last++]!;
-    const reach = (this.uReach.value = Math.max(1, last) * width);
+    const { plots } = this;
+    for (const p of plots) p.distance = Math.hypot(Math.max(0, p.x0 - x, x - p.x1), Math.max(0, p.z0 - z, z - p.z1));
     // Whole squares, the nearest first. The shader hides what is outside the limits, so the picture is exact.
     plots.sort((a, b) => a.distance - b.distance);
+    const reach = (this.uReach.value = reachOf(plots, x, z, this.limit));
     const far = this.farTree.array, more = this.farMore.array;
     let n = 0;
     for (const p of plots) {
