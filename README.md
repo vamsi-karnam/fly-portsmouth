@@ -1,6 +1,6 @@
 # Fly Portsmouth
 
-**Be Pompey Billy. Steal some chips. See the city.**
+**Be a Herring Gull. Steal some chips. See the city.**
 
 Fly Portsmouth is a free browser game. You are Pompey Billy, the cheekiest herring gull in town, on top of the Spinnaker
 Tower, and below you lies the real Portsmouth: a full-scale 3D copy of the city on the south coast of England, with its

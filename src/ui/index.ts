@@ -287,8 +287,9 @@ export class Screens implements GameSystem {
 
   /** The moments between two pictures of the city while a panel is open: the panel itself stays smooth. */
   between(): void {
-    this.readPad();
-    this.ui.panels.tick(this.pass());
+    const real = this.pass();
+    this.readPad(real);
+    this.ui.panels.tick(real);
   }
 
   /** Real seconds since the last call. */
