@@ -8,6 +8,8 @@ import { farGround, groundChunk } from '../build/ground';
 import { triangleHeight, type HeightGrid } from '../build/heights';
 import { lakes } from '../build/lakes';
 import { markings, roadTopology, type RoadTopology } from '../build/markings';
+import { gardenThings, gardenWalls } from '../build/gardens';
+import { PlotMaker, type Plot } from '../build/plots';
 import { groundAreas, LAMP_STRIDE, openCoast, paintOverview, prepare, typeRaster, wallLines, type Area, type BaseData } from '../build/prepare';
 import { chunkProps } from '../build/props';
 import { SolidBuffer } from '../build/solid-buffer';
@@ -56,6 +58,23 @@ function buildingsAround(cx: number, cz: number): Building[] {
     }
   }
   return out;
+}
+
+/** Gardens of the last chunks. The ground pictures of a chunk and its walls ask for the same ones. */
+const plotsOf = new Map<number, readonly Plot[]>();
+const KEEP_PLOTS = 12;
+function plotsAt(cx: number, cz: number): readonly Plot[] {
+  const key = chunkKey(cx, cz);
+  let plots = plotsOf.get(key);
+  if (!plots) {
+    plots = new PlotMaker(cx, cz, {
+      roads: base.roads, areas, streets, edges: new Set(around(edgesOf, cx, cz)), buildings: buildingsAround(cx, cz),
+      indexOf: (b) => regions.get(`${b.region.i}_${b.region.j}`),
+    }).plots;
+  } else plotsOf.delete(key);
+  plotsOf.set(key, plots);
+  if (plotsOf.size > KEEP_PLOTS) plotsOf.delete(plotsOf.keys().next().value!);
+  return plots;
 }
 
 function useShared(s: Shared): void {
@@ -125,6 +144,8 @@ const run: { [K in TaskName]: (args: Tasks[K]['args']) => Tasks[K]['result'] } =
   region(region) {
     const index = new RegionIndex(region);
     regions.set(`${region.i}_${region.j}`, index);
+    // Gardens at the border of this region were made without its houses.
+    plotsOf.clear();
     // A mapped shop or cafe inside a building gives it a shop front.
     const { places } = base;
     for (let i = 0; i < places.count; i++) {
@@ -159,6 +180,7 @@ const run: { [K in TaskName]: (args: Tasks[K]['args']) => Tasks[K]['result'] } =
     });
     const chunk = groundChunk(cx, cz, size, step || (walled ? 10 : 20), {
       height: grid, coast: shared.coast, areas, walls, open: beaches, roads: base.roads, edges, lamps: shared.lamps, lampList: around(lampsOf, cx, cz), buildings: buildingsAround(cx, cz),
+      plots: plotsAt(cx, cz),
     });
     const out = new SolidBuffer();
     quayWalls(out, walls, cx, cz, height);
@@ -178,6 +200,10 @@ const run: { [K in TaskName]: (args: Tasks[K]['args']) => Tasks[K]['result'] } =
     const paint = markings(own, controlsOf, placeList, own2, { roads: base.roads, topology, places: base.places, areas, height, deckHeight });
     const out = new SolidBuffer();
     const extra = chunkProps(out, cx, cz, touching, controlsOf, lampList, placeList, own2, { roads: base.roads, topology, places: base.places, lamps: shared.lamps, height, region: regionAt(cx, cz) ?? null });
+    const plots = plotsAt(cx, cz);
+    gardenWalls(out, cx, cz, plots, height);
+    out.startFine();
+    gardenThings(out, cx, cz, plots, height);
     return { markings: paint, props: out.build(), ...extra, bulbs: bulbStrings(shared.lamps, lampList, around(lampsOf, cx, cz)) };
   },
 };

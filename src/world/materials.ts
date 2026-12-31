@@ -87,17 +87,42 @@ export function depthMaterial(): ShaderMaterial {
   });
 }
 
-/** Plain coloured things: street furniture, quay walls, bridges, trunks. */
+/** Bricks, boards and leaves for the garden walls. The number stands in the alpha of the colour, see PATTERN. */
+const SOLID_GLSL = /* glsl */ `
+vec3 surface( vec3 c, float kind ) {
+  vec2 size = kind < 1.5 ? vec2( 0.225, 0.075 ) : kind < 2.5 ? vec2( 0.125, 9.0 ) : vec2( 0.3 );
+  vec2 p = kind > 2.5 ? vWorld.xz + vWorld.yy * vec2( 0.7, - 0.6 ) : vWall.xy;
+  float w = max( length( fwidth( vWorld ) ), 1e-4 );
+  float close = 1.0 - smoothstep( 0.25, 0.9, w / min( size.x, size.y ) );
+  if ( kind > 2.5 ) {
+    // Leaves: light and dark tufts, or the grain of roofing felt.
+    float tuft = texture2D( uNoise, p * 0.42 ).a;
+    float leaf = texture2D( uNoise, p * 1.9 ).r;
+    return kind < 3.5 ? c * ( 0.62 + 0.55 * tuft + 0.5 * ( leaf - 0.5 ) * close ) : c * ( 0.85 + 0.3 * leaf );
+  }
+  vec2 b = p / size;
+  if ( kind < 1.5 ) b.x += 0.5 * mod( floor( b.y ), 2.0 );
+  vec2 f = fract( b );
+  float tone = hash21( floor( b ) + 3.0 );
+  float joint = 1.0 - rect( f, vec2( kind < 1.5 ? 0.05 : 0.07, kind < 1.5 ? 0.11 : 0.0 ), vec2( kind < 1.5 ? 0.95 : 0.93, 1.0 ), vec2( w ) / size );
+  return c * mix( 1.0, ( 0.82 + 0.36 * tone ) * ( 1.0 - ( kind < 1.5 ? - 0.22 : 0.5 ) * joint ), close );
+}`;
+
+/** Plain coloured things: street furniture, quay walls, bridges, trunks, garden walls. */
 export function solidMaterial(): MeshLambertMaterial {
   return patch(new MeshLambertMaterial({ side: DoubleSide }), {
     key: 'fp-solid',
-    vertexHead: 'attribute vec4 tint; varying vec4 vTint; varying vec3 vWorld;',
-    vertex: 'vTint = vec4( pow( tint.rgb, vec3( 2.2 ) ), tint.a ); vWorld = world.xyz;',
-    fragmentHead: `varying vec4 vTint; varying vec3 vWorld; ${LAMP_MAP_GLSL}`,
+    vertexHead: 'attribute vec4 tint; varying vec4 vTint; varying vec3 vWorld; varying vec3 vWall;',
+    // On an upright face the wall coordinate runs along the wall. The third number is the slope, for the snow.
+    vertex: 'vTint = vec4( pow( tint.rgb, vec3( 2.2 ) ), tint.a ); vWorld = world.xyz; vWall = vec3( dot( world.xz, normalize( vec2( - normal.z, normal.x ) + 1e-5 ) ), world.y, normal.y );',
+    fragmentHead: `varying vec4 vTint; varying vec3 vWorld; varying vec3 vWall; ${LAMP_MAP_GLSL} ${SOLID_GLSL}`,
     colour: /* glsl */ `
+      float glow = vTint.a < 0.03 ? 0.0 : vTint.a;
       diffuseColor.rgb = vTint.rgb * ( 0.86 + 0.2 * texture2D( uNoise, ( vWorld.xz + vWorld.y ) * 0.21 ).g + 0.06 * texture2D( uNoise, vWorld.xy * 1.7 + vWorld.z ).r );
-      diffuseColor.rgb *= 1.0 - 0.2 * uWet;`,
-    light: 'totalEmissiveRadiance += vTint.rgb * vTint.a * uLamps * vec3( 1.0, 0.86, 0.62 ) * 3.2 + vTint.rgb * uLamps * LAMP_LIGHT * ( 0.05 + 0.6 * lampAt( vWorld.xz ) );',
+      if ( glow == 0.0 && vTint.a > 0.002 ) diffuseColor.rgb = surface( diffuseColor.rgb, vTint.a * 255.0 );
+      diffuseColor.rgb *= 1.0 - 0.2 * uWet;
+      if ( uSnow > 0.0 && glow == 0.0 ) diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.86, 0.89, 0.93 ), smoothstep( 0.4, 0.8, vWall.z ) * smoothstep( 0.0, 0.4, uSnow ) );`,
+    light: 'totalEmissiveRadiance += vTint.rgb * glow * uLamps * vec3( 1.0, 0.86, 0.62 ) * 3.2 + diffuseColor.rgb * uLamps * LAMP_LIGHT * ( 0.05 + 0.6 * lampAt( vWorld.xz ) );',
   });
 }
 

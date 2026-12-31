@@ -11,6 +11,8 @@ import { isMotor } from './city-index';
 import { BLOCK } from './far-buildings';
 import { groundColour, NATURAL } from './ground-colours';
 import { bilinearRow, triangleHeight, type HeightGrid } from './heights';
+import { paintPlots, paintEdges } from './plot-paint';
+import { pavementWidth, type Plot } from './plots';
 import { CUT, LAMP_STRIDE, type Area, type LampList } from './prepare';
 import { fillPolygon, stampLight, stampSegment, stampSigned, type Grid } from './raster';
 
@@ -44,9 +46,9 @@ export interface ChunkSources {
   lamps: LampList;
   lampList: readonly number[];
   buildings: readonly Building[];
+  /** The gardens that touch the chunk. */
+  plots: readonly Plot[];
 }
-
-export const pavementWidth = (cls: number): number => (cls <= ROAD.secondary ? 2.6 : cls === ROAD.tertiary ? 2.2 : 1.9);
 
 export function groundChunk(cx: number, cz: number, size: number, step: number, s: ChunkSources): GroundChunk {
   const x0 = cx * CHUNK_SIZE;
@@ -116,7 +118,7 @@ function paint(g: Grid, s: ChunkSources): { paint: Uint8Array; field: Uint8Array
     if (a.x1 < g.x0 || a.x0 > x1 || a.z1 < g.z0 || a.z0 > z1) continue;
     const [r, gr, b] = groundColour(a.type);
     const natural = 128 + 127 * (NATURAL[a.type] ?? 0.2);
-    const garden = a.type === GROUND.garden || a.type === GROUND.allotment;
+    const allotment = a.type === GROUND.allotment;
     const lake = a.type === GROUND.lake;
     fillPolygon(g, a.rings, mpp > 1 ? 2 : 3, (y, xa, xb, cover) => {
       for (let x = xa; x <= xb; x++) {
@@ -124,8 +126,8 @@ function paint(g: Grid, s: ChunkSources): { paint: Uint8Array; field: Uint8Array
         const p = y * w + x;
         const q = p * 4;
         let cr = r, cg = gr, cb = b, cn = natural;
-        if (garden) {
-          // Back gardens and forecourts: a patchwork of lawn, slabs, soil and gravel.
+        if (allotment) {
+          // Beds of soil, grass and vegetables.
           const v = patch(g.x0 + x * mpp, g.z0 + y * mpp);
           if (v > 0.74) [cr, cg, cb, cn] = [130, 130, 108, 175];
           else if (v > 0.68) [cr, cg, cb, cn] = [116, 113, 82, 230];
@@ -140,6 +142,8 @@ function paint(g: Grid, s: ChunkSources): { paint: Uint8Array; field: Uint8Array
       }
     });
   }
+
+  paintPlots(g, pixels, kinds, s.plots);
 
   const road = new Float32Array(n).fill(FIELD_RANGE);
   const path = new Float32Array(n).fill(FIELD_RANGE);
@@ -193,6 +197,7 @@ function paint(g: Grid, s: ChunkSources): { paint: Uint8Array; field: Uint8Array
     const r = b.ring;
     for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) stampSegment(shade, g, r[j]!, r[j + 1]!, r[i]!, r[i + 1]!, 0, 5);
   }
+  paintEdges(g, pixels, shade, s.plots);
   const light = new Float32Array(n);
   for (const i of s.lampList) {
     const q = i * LAMP_STRIDE;
@@ -233,7 +238,7 @@ function paint(g: Grid, s: ChunkSources): { paint: Uint8Array; field: Uint8Array
 
 const clamp = (d: number) => (d < -FIELD_RANGE ? -FIELD_RANGE : d > FIELD_RANGE ? FIELD_RANGE : d);
 
-/** Plot-sized blocks with a stable random value. */
+/** Beds of an allotment: small blocks with a stable random value. */
 function patch(east: number, south: number): number {
   // Turned and bent a little, because no street of the city runs exactly north.
   const x = east * 0.94 + south * 0.34 + 1.6 * Math.sin(south * 0.11);
