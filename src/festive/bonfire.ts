@@ -12,7 +12,7 @@ import { StepKit } from '../landmarks/step-kit';
 import { calm } from '../ui/dom';
 import { atmosphere, shared } from '../world/atmosphere';
 import type { Solid } from '../world/query';
-import { compileApart, IN_PLAY } from '../world/render/warm';
+import type { World } from '../world';
 import { attendance, Crowd, CROWD, ramp, standing } from './bonfire/crowd';
 import { fair } from './bonfire/ground';
 import { Lawn } from './bonfire/lawn';
@@ -68,7 +68,7 @@ export class Bonfire implements FestivePart {
   private readonly push = new Vector3();
 
   async init(ctx: GameContext): Promise<void> {
-    const { world, scene, renderer, camera } = ctx;
+    const { world, scene } = ctx;
     const work = writing(calm.matches);
     for (let step = work.next(); ; step = work.next()) {
       if (step.done) {
@@ -108,7 +108,7 @@ export class Bonfire implements FestivePart {
       if ((o as HemisphereLight).isHemisphereLight) this.skyLight = o as HemisphereLight;
     });
     await pause();
-    await compileApart(renderer, () => void renderer.compile(this.root, camera, scene), IN_PLAY);
+    await (ctx.world as World).prepareToDraw(ctx, this.root);
   }
 
   private sink(down: boolean): void {

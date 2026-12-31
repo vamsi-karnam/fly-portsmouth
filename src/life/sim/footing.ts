@@ -1,6 +1,7 @@
 /** Finds the surface that feet stand on: the ground, a bridge, a pier or a pontoon. No rendering here. */
 import { ROAD_FLAG, type RoadData } from '../../core/city';
 import type { SurfaceHit } from '../../core/contracts';
+import { insideRing } from '../../world/build/polygon';
 import type { Footing } from './people';
 
 /** The part of the world that this needs. */
@@ -18,6 +19,7 @@ const HIGHEST = 9.5;
 export class CityFooting implements Footing {
   private readonly kind: Uint8Array;
   private level = NaN;
+  private closed: readonly (readonly number[])[] = [];
 
   constructor(private readonly roads: RoadData, private readonly world: Floor) {
     this.kind = new Uint8Array(roads.count);
@@ -31,6 +33,12 @@ export class CityFooting implements Footing {
     this.kind.fill(0);
   }
 
+  /** Closes the ways that go through these outlines, each a list of x, z. A marquee can stand on a path for a season. */
+  close(outlines: readonly (readonly number[])[]): void {
+    this.closed = outlines;
+    this.kind.fill(0);
+  }
+
   private look(edge: number): number {
     const { roads, world } = this;
     if (roads.flags[edge]! & ROAD_FLAG.bridge) return BRIDGE;
@@ -41,6 +49,7 @@ export class CityFooting implements Footing {
       const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 6));
       for (let i = 0; i <= n; i++) {
         const x = xs[k]! + (dx * i) / n, z = zs[k]! + (dz * i) / n;
+        for (const ring of this.closed) if (insideRing(ring, x, z)) return NONE;
         if (!world.isWater(x, z)) continue;
         if (world.surface(x, z, HIGHEST).kind === 'water') return NONE;
         kind = DECK;

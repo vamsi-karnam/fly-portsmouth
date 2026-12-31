@@ -127,7 +127,8 @@
 .top-right { position: absolute; top: var(--top); right: var(--right); display: flex; flex-direction: column; align-items: flex-end; gap: .5rem; }
 .top-right .row { display: flex; gap: .4rem; }
 .top-right .column { display: grid; gap: .5rem; }
-.touch .top-right .key-button { background: rgba(13, 26, 36, .5); }
+/* Amber words need the darker glass: over a white cloud they have 4.8 to 1 on it. */
+.clock-button, .score { background: var(--glass-deep); }
 .clock-text { font-variant-numeric: tabular-nums; padding-right: .15rem; }
 .clock-button.shifted .clock-text { color: var(--bill); }
 .sources-button .wide-only { padding-right: .2rem; }
@@ -142,7 +143,7 @@
 .wanted { display: flex; gap: .15rem; margin-top: .2rem; }
 .beak { width: 1.35rem; height: .9rem; display: block; }
 .deeds { display: grid; justify-items: start; gap: .25rem; }
-.deed { padding: .15rem .7rem; border-radius: .6rem; background: var(--glass); font-weight: 550; animation: deed 3.2s both; }
+.deed { padding: .15rem .7rem; border-radius: .6rem; background: var(--glass-deep); font-weight: 550; animation: deed 3.2s both; }
 .deed .beak { display: inline-block; margin-right: .5rem; vertical-align: -.1rem; }
 .deed b { color: var(--bill); margin-right: .45rem; font-variant-numeric: tabular-nums; }
 
@@ -398,12 +399,14 @@
 .map-stage { position: absolute; z-index: 0; inset: 0; overflow: hidden; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
 .map-stage:active { cursor: grabbing; }
 .ui .map-stage:focus-visible { outline-width: 2px; outline-offset: -2px; }
+.map-small { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .map-sheet { position: absolute; left: 0; top: 0; transform-origin: 0 0; opacity: 0; transition: opacity var(--soft-move); }
 .map-sheet.ready { opacity: 1; }
 /* Names and icons wait for the paper that they stand on. */
 .map-sheet ~ * { transition: opacity var(--soft-move); }
 .map-sheet:not(.ready) ~ * { opacity: 0; }
 .map-over { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+.map-stage .map-over.away { opacity: 0; }
 .pin { position: absolute; left: -.85rem; top: -.85rem; width: 1.7rem; height: 1.7rem; padding: .2rem; border: 2px solid #56646e; border-radius: 50%; background: #fdfaf1; box-shadow: 0 .1rem .35rem rgba(20, 35, 46, .45); cursor: pointer; }
 .ui .pin { color: #56646e; }
 .pin svg { display: block; width: 100%; height: 100%; }

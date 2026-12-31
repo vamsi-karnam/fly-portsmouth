@@ -23,7 +23,7 @@ import { noiseTexture } from './render/noise';
 import { Signals } from './render/signals';
 import { Sky, type Compile } from './render/sky';
 import { Trees } from './render/trees';
-import { compileApart, compileShadows, IN_PLAY, warmShadows, warmUp } from './render/warm';
+import { compileApart, compileShadows, drawAhead, IN_PLAY, warmShadows, warmUp } from './render/warm';
 import { Weather } from './render/weather';
 import { Streamer, type Chunk } from './stream';
 import { setDepth, Water } from './water';
@@ -131,14 +131,29 @@ export class World extends CityQuery implements GameSystem {
   private prepared = false;
   private compile: Compile = async () => {};
   private adding = false;
-  /** Work for the next frame only, before the picture. */
-  private chore: (() => void) | null = null;
+  /** Work for the next frames before the picture, one piece in each. */
+  private readonly chores: (() => void)[] = [];
+  private readonly inFrame = (work: () => void) => new Promise<void>((resolve) => void this.chores.push(() => (work(), resolve())));
+
+  /** For parts that arrive while the player flies: compiles their shaders and draws each once, before they come into view. */
+  async prepareToDraw(ctx: GameContext, object: Object3D): Promise<void> {
+    await this.compile(object);
+    await drawAhead(ctx, [object], this.inFrame);
+  }
+
+  /** All systems are in the scene now. The people, boats and birds bring their shaders some seconds later. */
+  async drawAhead(ctx: GameContext): Promise<void> {
+    for (const wait of [0, 4000, 8000]) {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      await drawAhead(ctx, [...this.warm, ctx.scene], this.inFrame).catch((error: unknown) => console.error(error));
+    }
+  }
 
   /** A game that started without shadows gets shaders with shadows, beside the running game. */
   private async addShadows(ctx: GameContext): Promise<void> {
     if (this.adding) return;
     this.adding = true;
-    await compileShadows(ctx, this.lights.sun, this.warm, (work) => new Promise((resolve) => (this.chore = () => (work(), resolve())))).catch((error: unknown) => console.error(error));
+    await compileShadows(ctx, this.lights.sun, this.warm, this.inFrame).catch((error: unknown) => console.error(error));
     this.lights.start();
     this.adding = false;
   }
@@ -231,9 +246,7 @@ export class World extends CityQuery implements GameSystem {
     ctx.renderer.toneMappingExposure = atmosphere.exposure;
 
     if (quality.shadows && !this.lights.sun.castShadow) void this.addShadows(ctx);
-    const { chore } = this;
-    this.chore = null;
-    chore?.();
+    this.chores.shift()?.();
     this.sky.update(env, real, quality.waterDetail, camera, this.compile);
     this.lights.update(ctx, Math.max(this.groundHeight(player.position.x, player.position.z), this.seaLevel));
     this.water.update(env, camera.position, quality.waterDetail, this.compile);

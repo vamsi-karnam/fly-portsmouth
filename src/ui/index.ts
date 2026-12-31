@@ -163,7 +163,7 @@ export class Screens implements GameSystem {
       warned = ctx.time;
       ui.hud.toast('The wind turns you back to the city here.', 6, 'This area is coming soon');
     });
-    events.on('speech', ({ text, at, who }) => this.bubbles.say(text, at, who));
+    events.on('speech', ({ text, at, who, by }) => this.bubbles.say(text, at, who, by));
     addEventListener('keydown', (e) => this.onKey(e));
     addEventListener('gamepadconnected', () => (this.pads = true));
     document.addEventListener('visibilitychange', () => !document.hidden && void this.stayAwake());

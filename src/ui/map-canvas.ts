@@ -2,15 +2,18 @@
 import type { CityStore } from '../core/city';
 import { h } from './dom';
 import type { View } from './map-data';
-import { HOUSES_FROM, SheetPainter, squaresIn, type SheetData } from './map-sheet';
+import { HOUSES_FROM, MovingSheet, SheetPainter, smallView, squaresIn, type SheetData } from './map-sheet';
 import type { SheetAnswer, SheetOrder, SheetPicture } from './map-worker';
 
 export class MapCanvas {
   readonly canvas = h('canvas', { class: 'map-sheet' });
+  /** The whole city in small, below the large picture. */
+  readonly small = h('canvas', { class: 'map-small' });
+  smallView: View | null = null;
   /** The view of the painting that is on the screen now. */
   view: View | null = null;
   private worker: Worker | null = null;
-  private painter: SheetPainter | null = null;
+  private painter: MovingSheet<HTMLCanvasElement> | null = null;
   private readonly sent = new Set<string>();
   private busy = false;
   private next: { view: View; ratio: number } | null = null;
@@ -30,15 +33,25 @@ export class MapCanvas {
       // Old phones have the canvas but not its 2D pen. Then this side paints.
       this.worker.onerror = () => {
         this.worker = null;
-        this.painter = new SheetPainter(data);
+        this.paintHere(data);
         this.sent.clear();
         this.busy = false;
         const again = this.next ?? this.last;
         if (again) this.paint(again.view, again.ratio);
       };
       this.send({ data });
-    } else this.painter = new SheetPainter(data);
+    } else this.paintHere(data);
   }
+
+  private paintHere(data: SheetData): void {
+    this.painter = new MovingSheet(new SheetPainter(data), (width, height) => h('canvas', { width: String(width), height: String(height) }));
+    const { view, ratio } = smallView();
+    this.small.width = Math.round(view.w);
+    this.small.height = Math.round(view.h);
+    this.painter.painter.paint(this.small.getContext('2d')!, view, ratio);
+    this.smallView = view;
+  }
+
   private last: { view: View; ratio: number } | null = null;
 
   private send(order: SheetOrder): void {
@@ -49,10 +62,11 @@ export class MapCanvas {
     this.last = { view, ratio };
     this.askForHouses(view, ratio);
     if (this.painter) {
-      this.canvas.width = Math.round(view.w * ratio);
-      this.canvas.height = Math.round(view.h * ratio);
-      this.painter.paint(this.canvas.getContext('2d')!, view, ratio);
-      this.done(view);
+      const { view: seen, canvas } = this.painter.paint(view, ratio);
+      this.canvas.width = canvas.width;
+      this.canvas.height = canvas.height;
+      this.canvas.getContext('2d')!.drawImage(canvas, 0, 0);
+      this.done(seen);
     } else if (this.busy) this.next = this.last;
     else {
       this.busy = true;
@@ -68,7 +82,7 @@ export class MapCanvas {
       this.sent.add(key);
       this.city.region(i, j).then((r) => {
         const region = { i, j, count: r.count, rings: r.rings, type: r.type, flags: r.flags };
-        if (this.painter) this.painter.add(region);
+        if (this.painter) this.painter.painter.add(region);
         else this.send({ region });
         const now = this.next ?? this.last ?? { view, ratio };
         this.paint(now.view, now.ratio);
@@ -76,7 +90,15 @@ export class MapCanvas {
     }
   }
 
-  private show({ view, picture }: SheetPicture): void {
+  private show({ view, picture, small }: SheetPicture): void {
+    if (small) {
+      this.small.width = picture.width;
+      this.small.height = picture.height;
+      this.small.getContext('bitmaprenderer')!.transferFromImageBitmap(picture);
+      this.smallView = view;
+      this.onPainted();
+      return;
+    }
     this.canvas.width = picture.width;
     this.canvas.height = picture.height;
     this.canvas.getContext('bitmaprenderer')!.transferFromImageBitmap(picture);

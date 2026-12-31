@@ -28,7 +28,7 @@ export interface GameEvents {
   'snatch:end': { success: boolean };
 
   /** A person or driver said something. The screen shows a speech bubble at this place. */
-  speech: { text: string; at: Vector3; who: 'person' | 'driver' };
+  speech: { text: string; at: Vector3; who: 'person' | 'driver'; /** The speaker: nobody has two bubbles at the same time. */ by: object };
   'life:splat': { at: Vector3; on: 'person' | 'vehicle' | 'statue' | 'ground' };
   'life:startled': { at: Vector3; count: number };
   'life:shoo': { at: Vector3 };

@@ -254,7 +254,7 @@ export class HandoverScene implements SceneLead {
     officer.point(0, 1.98, 0, this.above);
     if (now(1, BEATS.thanks)) {
       audio.say('praise', this.above, VOICE.busdriver);
-      events.emit('speech', { text: THANKS, at: this.above, who: 'person' });
+      events.emit('speech', { text: THANKS, at: this.above, who: 'person', by: this.officer });
     }
     if (now(2, BEATS.chip)) chip.visible = true;
     if (now(3, BEATS.throw)) {
