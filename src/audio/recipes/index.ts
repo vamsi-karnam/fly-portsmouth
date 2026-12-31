@@ -42,6 +42,7 @@ export const RECIPES: Readonly<Record<string, Recipe>> = {
   tyres: mono(24000, (r) => M.tyres(r, false)),
   'tyres-wet': mono(24000, (r) => M.tyres(r, true)),
   wake: mono(16000, M.wake),
+  rails: mono(16000, M.rails),
   ...takes('shingle', 4, 32000, (r, k) => N.beachWave(r, k + 1, 1)),
   ...takes('sand', 2, 24000, (r, k) => N.beachWave(r, k + 8, 0)),
   ...takes('slap', 5, 24000, (r, k) => N.wallSlap(r, k + 1)),

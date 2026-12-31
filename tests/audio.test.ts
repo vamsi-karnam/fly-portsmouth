@@ -264,7 +264,7 @@ describe('who can be heard', () => {
 // ---------------------------------------------------------------- sounds that the code makes
 
 /** Sounds that play in a circle. */
-const LOOPS = Object.keys(RECIPES).filter((n) => /^(engine-|tyres|wake|sea-bed|rain-|city-hum|fairground)/.test(n));
+const LOOPS = Object.keys(RECIPES).filter((n) => /^(engine-|tyres|rails|wake|sea-bed|rain-|city-hum|fairground)/.test(n));
 
 describe('recipes', () => {
   const made = new Map(Object.keys(RECIPES).map((name) => [name, render(name)]));
