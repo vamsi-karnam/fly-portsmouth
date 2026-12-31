@@ -55,7 +55,8 @@ export class Bubbles {
     b.node.classList.toggle('driver', who === 'driver');
   }
 
-  update(dt: number, camera: PerspectiveCamera, on: boolean): void {
+  /** "top" is the height of the bar of buttons, pixels. No bubble lies on it. */
+  update(dt: number, camera: PerspectiveCamera, on: boolean, top = 60): void {
     this.taken.length = 0;
     // The newest line keeps its place, and older ones move up.
     this.list.sort((a, b) => b.left - a.left);
@@ -77,7 +78,7 @@ export class Bubbles {
       const half = Math.min(b.w / 2 + 8, innerWidth / 2);
       const x = Math.min(innerWidth - half, Math.max(half, (this.screen.x * 0.5 + 0.5) * innerWidth));
       const scale = Math.min(1, Math.max(0.72, 1.12 - distance / 90));
-      const box = { x, y: Math.min(innerHeight - 20, Math.max(b.h + 60, (0.5 - this.screen.y * 0.5) * innerHeight)), w: b.w * scale, h: b.h * scale };
+      const box = { x, y: Math.min(innerHeight - 20, Math.max(b.h + top, (0.5 - this.screen.y * 0.5) * innerHeight)), w: b.w * scale, h: b.h * scale };
       box.y = above(box, this.taken);
       if (box.y < box.h + 8) {
         b.node.classList.remove('on');

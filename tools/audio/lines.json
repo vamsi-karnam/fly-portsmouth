@@ -50,7 +50,8 @@
   "chat": "The person talks to a friend in the street, relaxed, natural and friendly, not shouting.",
   "fisher": "The person calls to a seagull near the fishing gear, amused and a little annoyed.",
   "tourist": "The person is delighted and amazed.",
-  "wanted": "The person warns the people nearby in a loud voice, urgent and funny."
+  "wanted": "The person warns the people nearby in a loud voice, urgent and funny.",
+  "praise": "The person is a friendly police officer who praises a clever seagull for bringing back a lost passport: warm, pleased and amused, clear and not shouting."
  },
  "lines": [
   {
@@ -906,6 +907,12 @@
    "group": "wanted",
    "voice": "trader",
    "text": "Pompey Billy! You're barred! You 'ear me? Barred!"
+  },
+  {
+   "id": "praise-busdriver-1",
+   "group": "praise",
+   "voice": "busdriver",
+   "text": "Good work, Billy!"
   }
  ]
 }

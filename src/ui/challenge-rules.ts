@@ -22,6 +22,8 @@ export type Challenge = Base & (
   | { kind: 'snatch'; need: number }
   /** Do one thing without a break, for as long as possible. */
   | { kind: 'streak'; test: 'low' | 'ride'; limit: number }
+  /** Carry one thing to the place "towards", quickly. There is no end of the time: somebody waits for it. */
+  | { kind: 'deliver' }
 );
 
 /** Height for "Skim the Solent", metres. */
@@ -130,11 +132,11 @@ export class Run {
 
   /** The attempt ends when no medal is possible any more. */
   get limit(): number {
-    return this.c.kind === 'streak' ? this.c.limit : this.c.seconds[0];
+    return this.c.kind === 'streak' ? this.c.limit : this.c.kind === 'deliver' ? Infinity : this.c.seconds[0];
   }
 
   get need(): number {
-    return this.c.kind === 'rings' ? this.c.rings.length : this.c.kind === 'snatch' ? this.c.need : 0;
+    return this.c.kind === 'rings' ? this.c.rings.length : this.c.kind === 'snatch' ? this.c.need : this.c.kind === 'deliver' ? 1 : 0;
   }
 
   /** The number that goes into the record: seconds. Infinity when it was not finished. */
@@ -158,6 +160,13 @@ export class Run {
     return this.turns[i] ?? 0;
   }
 
+  /** The thing is at its place: the clock stops. */
+  deliver(): void {
+    if (this.c.kind !== 'deliver' || this.over) return;
+    this.count = 1;
+    this.over = true;
+  }
+
   /** Returns true when this frame brought a ring or a snack. */
   step(f: Flown): boolean {
     if (this.over || f.dt <= 0) return false;
@@ -173,7 +182,7 @@ export class Run {
     } else if (c.kind === 'snatch') {
       good = f.snacks > 0;
       this.count = Math.min(c.need, this.count + f.snacks);
-    } else {
+    } else if (c.kind === 'streak') {
       const on = c.test === 'low' ? f.low : f.riding;
       // A gold stretch that ends cannot get better in this attempt.
       if (!on && this.streak >= c.seconds[2]) this.over = true;
