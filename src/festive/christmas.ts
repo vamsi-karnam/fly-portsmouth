@@ -21,7 +21,7 @@ import type { Homes } from './christmas/homes';
 import { showAmount, showColours } from './christmas/show';
 
 /** Milliseconds of one step of building while the player flies. */
-const SLICE = 4;
+const SLICE = 3;
 /** The market is open between these hours, the huts at Gunwharf Quays from noon to the evening. */
 const MARKET_HOURS = [10, 18] as const, QUAY_HOURS = [12, 20] as const;
 const within = (h: number, [opens, closes]: readonly [number, number]): boolean => h >= opens && h < closes;

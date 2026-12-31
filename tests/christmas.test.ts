@@ -194,6 +194,7 @@ describe.skipIf(!hasCity)('Christmas decorations in the real city', () => {
 
   it('puts the lights of the houses on their fronts', () => {
     let homes = 0;
+    const bad: string[] = [];
     for (const data of regions.filter((r) => r.count > 2000).slice(0, 3)) for (let index = 0; index < data.count; index += 37) {
       for (const pick of [0, 5, 37, 180]) {
         const bulbs = homeBulbs(data, { index, unit: 0, pick });
@@ -204,13 +205,13 @@ describe.skipIf(!hasCity)('Christmas decorations in the real city', () => {
         for (let k = start[index]!; k < start[index + 1]!; k++) ring.push(xs[k]!, zs[k]!);
         for (let i = 0; i < bulbs.length; i += 5) {
           const [x, y, z] = [bulbs[i]!, bulbs[i + 1]!, bulbs[i + 2]!];
-          expect(insideRing(ring, x, z)).toBe(false);
-          expect(gap(ring, x, z)).toBeLessThan(0.75);
-          expect(y - data.base[index]!).toBeGreaterThan(0.5);
-          expect(y - data.base[index]!).toBeLessThan(Math.max(1.8, data.eaves[index]!) + 0.7);
+          const up = y - data.base[index]!;
+          const good = !insideRing(ring, x, z) && gap(ring, x, z) < 0.75 && up > 0.5 && up < Math.max(1.8, data.eaves[index]!) + 0.7;
+          if (!good) bad.push(`house ${index} of ${data.i}_${data.j}, look ${pick}, ${up.toFixed(2)} m up`);
         }
       }
     }
     expect(homes).toBeGreaterThan(100);
+    expect(bad).toEqual([]);
   });
 });

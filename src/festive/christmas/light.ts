@@ -119,7 +119,7 @@ const mirror = (water: boolean) => new ShaderMaterial({
         spot.y = foot + 0.25;
         spot.x += sin( uTime * 1.1 + aBulb.y * 60.0 ) * 0.25;
       #else
-        float reach = 260.0, metres = high * 2.6 * t, show = uWet * 0.7, few = 0.3;
+        float reach = 260.0, metres = high * 2.6 * t, show = uWet * 0.2, few = 0.16;
         spot.y = foot + 0.06;
       #endif
       float bright = place( spot, metres, 0.6 + far * 0.03 );
