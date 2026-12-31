@@ -167,7 +167,10 @@ values directly, so these two services see your IP address. The web host receive
 
 - **Code:** [GPL-3.0](LICENSE) or later. Copyright (C) 2026 Vamsi Karnam.
 - **City data in `city/`:** [Open Database License 1.0](city/LICENSE.md). © OpenStreetMap contributors. The same licence covers
-  `src/landmarks/footprints.json`, which contains OpenStreetMap identifiers.
+  the OpenStreetMap data inside some files of `src/`, such as `src/landmarks/footprints.json` and `src/rail/tables/track.ts`.
+  The list is in [DATA-LICENCES.md](DATA-LICENCES.md).
+- **Live weather:** the free Open-Meteo service is for [non-commercial use](https://open-meteo.com/en/terms) only. A commercial
+  copy of the game needs a plan from Open-Meteo or another source.
 - **All sources, credits and the voices:** [DATA-LICENCES.md](DATA-LICENCES.md).
 
 Made by Vamsi Karnam, 2026. Ideas, corrections and local knowledge are welcome: open an

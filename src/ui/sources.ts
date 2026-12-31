@@ -27,7 +27,7 @@ export function sourcesPanel(): Panel {
     h('h3', null, 'The city'),
     h('ul', null,
       source('© OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright', link('Open Database License 1.0', 'https://opendatacommons.org/licenses/odbl/1-0/'),
-        'About 29,400 building outlines, 881 km of streets, 474 bus stops, the parks and the coast, as mapped on 30 December 2026.'),
+        'About 29,400 building outlines, 881 km of streets, 474 bus stops, the railway, the parks and the coast, as mapped on 30 December 2026.'),
       source('Environment Agency LiDAR Composite 2022 and National LiDAR Programme 2020', 'https://environment.data.gov.uk/survey', OGL(),
         'Laser surveys from the air: the heights of the ground, roofs and trees, and the outlines of about 45,600 buildings that the map does not have.', h('br'), '© Environment Agency copyright and/or database right 2022. All rights reserved.'),
       source('Department for Transport, road traffic statistics 2025', 'https://roadtraffic.dft.gov.uk/', OGL(),
@@ -38,7 +38,7 @@ export function sourcesPanel(): Panel {
         ') and the ferries to France, Spain and the Channel Islands (', link('Direct Ferries', 'https://www.directferries.com/'), '), read on 30 December 2026. The times in the game can be out of date.'), h('p', { class: 'licence' }, 'Facts only')),
       source('Train timetable', 'https://www.southwesternrailway.com/plan-my-journey/timetables', 'Facts only',
         'The published times of all trains between Portsmouth, Fareham and Havant from 13 December 2026 to 15 May 2027. Delays and changes are not shown.'),
-      source('Bus timetables', 'https://bustimes.org', 'Facts only',
+      source('Bus timetables', 'https://bustimes.org', h('span', null, 'Contains public sector information licensed under the ', OGL()),
         'The numbers, end points and intervals of six bus routes, read in December 2026. The game does not show where a real bus is now.')),
 
     h('h3', null, 'Live values'),
@@ -59,7 +59,8 @@ export function sourcesPanel(): Panel {
       source('Qwen3-TTS', 'https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign', 'Apache License 2.0',
         'Speaks the lines. All voices are synthetic, made from a written description, and copy no real person.'),
       ...sounds(),
-      h('li', null, h('h4', null, 'Landmark stories'), h('p', null, 'Checked against the official pages that each postcard links to, and Wikipedia. Opened on 30 and 31 December 2026.'))),
+      h('li', null, h('h4', null, 'Landmark stories'), h('p', null, 'Checked against the official pages that each postcard links to, and Wikipedia. Opened on 30 and 31 December 2026.')),
+      h('li', null, h('h4', null, 'Statues'), h('p', null, 'Charles Dickens is by ', link('Martin Jennings', 'https://martinjennings.com/projects/charlesdickens'), ' (2014), Nelson by F. Brook Hitch. The game shows simple models of both.'))),
 
     h('h3', null, 'What is real, and what is a guess'),
     h('ul', { class: 'plain-list' },
