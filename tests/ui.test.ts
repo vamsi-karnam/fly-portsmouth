@@ -13,7 +13,7 @@ import { clockText, distanceText, isPhone, visitDate } from '../src/ui/numbers';
 import { IDEAS, lightNow } from '../src/ui/photo-ideas';
 import { applyLook, cssOf, LENS, lensAt, lensShare, LOOKS, pictureOn, sheetIn } from '../src/ui/photo-look';
 import { clue, districtOf } from '../src/ui/clues';
-import { cropAround, fits, inFrame, lineFree, Look, LOOK_SECONDS, shows, staySeconds, type Sight } from '../src/ui/postcard-rule';
+import { cropAround, fits, inFrame, lineFree, Look, LOOK_SECONDS, shows, staySeconds, WANTED_SECONDS, type Sight } from '../src/ui/postcard-rule';
 import { COMBO_MAX, COMBO_SECONDS, Score, wordsFor } from '../src/ui/score';
 import { isFree, moveOut, type Rect } from '../src/ui/screen-room';
 import { defaultProgress, defaultSettings, readSave, SAVE_VERSION } from '../src/ui/store';
@@ -254,6 +254,11 @@ describe('postcards', () => {
     for (let i = 1; i < steps; i++) expect(look.step(0.25, [sight()])).toBeNull();
     expect(look.step(0.25, [sight()])).toBe('a');
     for (let i = 0; i < 20; i++) expect(look.step(0.25, [sight({ clear: () => false })])).toBeNull();
+  });
+  it('needs only a short look at the place where the arrow leads', () => {
+    const look = new Look();
+    for (let i = 1; i < WANTED_SECONDS / 0.25; i++) expect(look.step(0.25, [sight()], WANTED_SECONDS)).toBeNull();
+    expect(look.step(0.25, [sight()], WANTED_SECONDS)).toBe('a');
   });
   it('forgives a short moment without a view', () => {
     const look = new Look();
