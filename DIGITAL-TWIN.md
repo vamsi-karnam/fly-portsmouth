@@ -2,7 +2,7 @@
 
 Fly Portsmouth is a game about a hungry gull, but the city below the gull is a copy of a real one. This page lists what the game takes from real life, where each part comes from, how it works, and where the copying stops and the guessing starts.
 
-A copy of a real place that follows the real clock is often called a digital twin. This one is a modest example. It has two live connections, the weather and the sea level. It calculates the sun, the moon and the tide. It follows published boat timetables and official traffic counts. The rest is mapped, measured from the air, or estimated by rules.
+A copy of a real place that follows the real clock is often called a digital twin. This one is a modest example. It has two live connections, the weather and the sea level. It calculates the sun, the moon and the tide. It follows published boat, train and bus timetables and official traffic counts. The rest is mapped, measured from the air, or estimated by rules.
 
 Please do not use it for navigation, to catch a ferry, or to plan anything that matters.
 
@@ -61,6 +61,7 @@ The third column uses six words:
 | Unmapped buildings | 45,576 outlines from the survey. The map has gaps in the terraces of Fratton, Milton, Stamshaw and Copnor. A program walks along each street, finds the wall behind the pavement and cuts the row into houses. The rows are real; the exact party walls are estimates, good to about a metre. |
 | Trees | 26,000, of which about 3,500 are mapped. The rest are tree tops taller than 3 metres in the survey, with street and park trees first. Woods are filled in by the game. |
 | Streets | 881 km, with mapped one-way directions, lanes and speed limits where they are tagged. |
+| Road markings | Zebra crossings with their beacons, crossings with lights, and the stop lines at signals stand where they are mapped. Centre lines, give way lines, zigzag lines and yellow lines follow rules. They are guesses, so do not park by them. |
 | Street furniture | Bus stops, benches, post boxes, bike bays, flagpoles and similar items stand where they are mapped. |
 | Neighbours | Gosport, Portchester and the edge of Hayling Island are 9,614 plain boxes with heights from the survey. The Isle of Wight is a smooth shape through a few known hills. |
 
@@ -404,7 +405,7 @@ The game has 56 landmarks, each with a postcard, a fact and a link to an officia
 
 ## Christmas and Bonfire Night
 
-The city dresses up twice a year. Both follow the clock of the game, so you can visit them at any time of year: open the clock and choose the date. If you prefer the city without them, switch off **Decor and events** in the menu. This one switch takes away the decorations and the fireworks.
+The city dresses up twice a year. Both follow the clock of the game, so they come and go with the real date. To visit them at another time of the year, open the game with a date and a time in its address, for example `?time=2026-12-20T18:00`. If you prefer the city without them, switch off **Decor and events** in the menu. This one switch takes away the decorations and the fireworks.
 
 ### Christmas, 18 November to 5 January
 
@@ -463,7 +464,7 @@ In short, these things are invented or missing:
 - **Traffic signal timings, opening hours and bell times** are plausible but made up.
 - **House fronts** are guesses. Your own front door probably has the wrong colour.
 - **Inside** of buildings there is nothing.
-- **Outside the city boundary** there is only scenery. A strong wind turns the gull back.
+- **Outside the city boundary** there is only scenery for now. A strong wind turns the gull back.
 - **The gull** flies too fast, never gets tired and has a very good digestion. Its name and its posters are made up.
 
 ## How fresh the data is, and how to update it
