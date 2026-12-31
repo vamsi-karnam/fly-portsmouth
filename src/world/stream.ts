@@ -3,7 +3,7 @@
  * player, 500 m chunks with more detail take their place: ground pictures, facades, road paint, street furniture.
  * The workers build all of it. The main thread adds one heavy item for each frame.
  */
-import { BufferAttribute, DynamicDrawUsage, Group, Mesh, type BufferGeometry, type Material, type Object3D, type ShaderMaterial, type WebGLRenderer } from 'three';
+import { BufferAttribute, DynamicDrawUsage, Group, Mesh, type BufferGeometry, type Material, type Object3D, type ShaderMaterial, type Texture, type WebGLRenderer } from 'three';
 import { CHUNK_SIZE, REGION_SIZE } from '../core/city';
 import type { GameContext } from '../core/contracts';
 import type { Quality } from '../core/quality';
@@ -29,13 +29,14 @@ interface Layer {
 export interface Chunk {
   cx: number;
   cz: number;
+  region: Region | undefined;
   distance: number;
   /** Shapes of this chunk in the far mesh: 0 all, 1 coarse, 2 plain blocks, 3 the larger half of the blocks. */
   far: number;
   layers: Record<LayerName, Layer>;
   /** Ground classes on a 2 m raster, when the ground is loaded. */
   types: Uint8Array | null;
-  detail: Tasks['detail']['result'] | null;
+  detail: Omit<Tasks['detail']['result'], 'markings' | 'props'> | null;
 }
 
 interface Far {
@@ -115,20 +116,25 @@ export class Streamer {
 
   constructor(private readonly ctx: GameContext, private readonly pool: WorkerPool, private readonly tide: { value: number }) {
     this.root.name = 'city';
+    // Nothing in the city moves, and show() has set all places. Without this the renderer would visit some 230 meshes in
+    // each picture to find that out again.
+    this.root.updateMatrixWorld = () => {};
     this.depth = ctx.quality.touch ? null : depthMaterial();
-    const empty = (): Layer => ({ have: 0, asked: 0, objects: [], release: [] });
     const range = chunkRange(ctx.city.terrain);
-    for (let cx = range.x0; cx <= range.x1; cx++) {
-      for (let cz = range.z0; cz <= range.z1; cz++) {
-        const chunk: Chunk = { cx, cz, distance: Infinity, far: 2, layers: { ground: empty(), buildings: empty(), detail: empty() }, types: null, detail: null };
-        this.chunks.push(chunk);
-        this.byKey.set(key(cx, cz), chunk);
-      }
-    }
     const side = REGION_SIZE / CHUNK_SIZE;
     for (let i = Math.floor(range.x0 / side); i <= Math.floor(range.x1 / side); i++) {
       for (let j = Math.floor(range.z0 / side); j <= Math.floor(range.z1 / side); j++) {
         this.regions.push({ i, j, distance: Infinity, told: false, asked: false, treesAsked: false, exists: ctx.city.hasRegion(i, j), buildings: null, land: null, trees: null });
+      }
+    }
+    const empty = (): Layer => ({ have: 0, asked: 0, objects: [], release: [] });
+    for (let cx = range.x0; cx <= range.x1; cx++) {
+      for (let cz = range.z0; cz <= range.z1; cz++) {
+        const i = Math.floor(cx / side), j = Math.floor(cz / side);
+        const region = this.regions.find((r) => r.i === i && r.j === j);
+        const chunk: Chunk = { cx, cz, region, distance: Infinity, far: 2, layers: { ground: empty(), buildings: empty(), detail: empty() }, types: null, detail: null };
+        this.chunks.push(chunk);
+        this.byKey.set(key(cx, cz), chunk);
       }
     }
   }
@@ -156,13 +162,7 @@ export class Streamer {
   complete(x: number, z: number): boolean {
     const chunk = this.chunkAt(x, z);
     const near = this.regions.filter((r) => r.distance < 600);
-    return this.steps.length === 0 && near.every((r) => r.land && (!r.exists || r.buildings)) && (!chunk || (chunk.layers.ground.have > 0 && (this.held !== null || chunk.layers.buildings.have > 0 || !this.regionOf(chunk)?.exists)));
-  }
-
-  private regionOf(c: Chunk): Region | undefined {
-    const side = REGION_SIZE / CHUNK_SIZE;
-    const i = Math.floor(c.cx / side), j = Math.floor(c.cz / side);
-    return this.regions.find((r) => r.i === i && r.j === j);
+    return this.steps.length === 0 && near.every((r) => r.land && (!r.exists || r.buildings)) && (!chunk || (chunk.layers.ground.have > 0 && (this.held !== null || chunk.layers.buildings.have > 0 || !chunk.region?.exists)));
   }
 
   /** Milliseconds between two pictures, smoothed, and the time of the last one. */
@@ -234,17 +234,20 @@ export class Streamer {
     }
 
     const limit = limits(quality);
+    const edge = Math.max(...NAMES.map((name) => limit[name][0]!));
     camera.getWorldDirection(forward);
     for (const c of this.chunks) {
       c.distance = boxDistance(c.cx * CHUNK_SIZE, c.cz * CHUNK_SIZE, CHUNK_SIZE);
-      const region = this.regionOf(c);
+      const { region, layers } = c;
       const shapes = c.distance > SPARSE[quality.level] * (c.far > 2 ? 0.97 : 1.02) ? 3 : c.distance > HORIZON[quality.level] * (c.far > 1 ? 0.95 : 1.03) ? 2 : c.distance > COARSE[quality.level] * (c.far > 0 ? 0.94 : 1.04) ? 1 : 0;
       if (shapes !== c.far) {
         c.far = shapes;
         this.mark(c, 'buildings');
       }
+      // Most squares of the city are far away and have nothing that could change.
+      if (c.distance >= edge && !(layers.ground.asked || layers.buildings.asked || layers.detail.asked || layers.ground.have || layers.buildings.have || layers.detail.have)) continue;
       for (const name of NAMES) {
-        const layer = c.layers[name];
+        const layer = layers[name];
         const list = limit[name];
         let want = 0;
         for (let k = 0; k < list.length; k++) if (c.distance < list[k]!) want = k + 1;
@@ -261,9 +264,9 @@ export class Streamer {
         if (want === 0) this.clear(c, name);
         else if (want !== layer.have) this.ask(c, name, want);
       }
-      for (const o of c.layers.buildings.objects) if ((o as Mesh).material === this.facade) o.renderOrder = 1 + Math.min(60, Math.floor(c.distance / 100));
-      for (const o of c.layers.detail.objects) if (o.name.startsWith('props')) o.castShadow = c.distance < THIN_SHADOW[quality.level];
-      for (const o of c.layers.ground.objects) o.renderOrder = 1.5 + Math.min(60, Math.floor(c.distance / 100));
+      for (const o of layers.buildings.objects) if ((o as Mesh).material === this.facade) o.renderOrder = 1 + Math.min(60, Math.floor(c.distance / 100));
+      for (const o of layers.detail.objects) if (o.name.startsWith('props')) o.castShadow = c.distance < THIN_SHADOW[quality.level];
+      for (const o of layers.ground.objects) o.renderOrder = 1.5 + Math.min(60, Math.floor(c.distance / 100));
     }
   }
 
@@ -364,7 +367,7 @@ export class Streamer {
     // Room for the finest shapes of all chunks in this mesh.
     let size = 0;
     for (let k = 0; k < blocks.length; k += BLOCK) size += Math.max(blocks[k + 3]!, blocks[k + 5]!, blocks[k + 7]!);
-    const index = new BufferAttribute(new Uint32Array(size), 1);
+    const index = attribute(new Uint32Array(size), 1);
     index.setUsage(DynamicDrawUsage);
     mesh.geometry.setIndex(index);
     return { mesh, full, blocks, layer, dirty: false };
@@ -376,6 +379,8 @@ export class Streamer {
     // A near chunk can arrive before the far mesh of its region. That mesh is marked again when it comes.
     const index = far.mesh.geometry.index;
     if (!index) return 0;
+    // The list of the last time lives only on the graphics card. All lists together would take 17 MB.
+    if (!index.array.length) index.array = new Uint32Array(index.count);
     const out = index.array as Uint32Array;
     let used = 0;
     for (let k = 0; k < far.blocks.length; k += BLOCK) {
@@ -427,7 +432,7 @@ export class Streamer {
   }
 
   private mark(c: Chunk, name: LayerName): void {
-    const region = this.regionOf(c);
+    const { region } = c;
     const far = name === 'buildings' ? region?.buildings?.[quarter(c.cx, c.cz)] : name === 'ground' ? region?.land : null;
     if (far) far.dirty = true;
   }
@@ -464,18 +469,7 @@ export class Streamer {
           mesh.castShadow = mesh.receiveShadow = true;
           mesh.name = `buildings ${c.cx}_${c.cz}`;
           mesh.renderOrder = 1 + Math.min(60, Math.floor(c.distance / 100));
-          if (end > fine) {
-            // Chimney pots and copings are drawn only from close by, and never in the shadow map.
-            const { center } = g.boundingSphere;
-            const far = side / 2 + FINE;
-            mesh.onBeforeShadow = () => g.setDrawRange(first, fine - first);
-            mesh.onAfterShadow = () => g.setDrawRange(first, end - first);
-            mesh.onBeforeRender = (_r, _s, camera) => {
-              const eye = camera.position;
-              const near = Math.abs(center.x - eye.x) < far && Math.abs(center.z - eye.z) < far && eye.y - center.y < FINE + 20;
-              g.setDrawRange(first, (near ? end : fine) - first);
-            };
-          }
+          if (end > fine) hideFine(mesh, first, fine, end, side / 2 + FINE);
           meshes.push(mesh);
           if (!this.depth) continue;
           const depth = new Mesh(g, this.depth);
@@ -493,7 +487,9 @@ export class Streamer {
     const paint = picture(m.paint, size, size, sharp);
     const field = picture(m.field, size, size, sharp);
     const renderer: WebGLRenderer = this.ctx.renderer;
-    const stale = () => c.layers.ground.asked !== level;
+    // Once out of date is always out of date: a picture with a missing piece must not come back.
+    let old = false;
+    const stale = () => (old ||= c.layers.ground.asked !== level);
     for (const p of [paint, field]) for (const { bytes, run } of piecesOf(renderer, p)) this.later(bytes, () => void (stale() || run()));
     this.later(m.position.byteLength + m.index.byteLength + m.structures.position.length * 6, () => {
       if (stale()) {
@@ -514,7 +510,7 @@ export class Streamer {
         s.name = `structures ${c.cx}_${c.cz}`;
         meshes.push(s);
       }
-      this.swap(c, 'ground', level, meshes, [() => disposeMaterial(material), () => paint.dispose(), () => field.dispose()]);
+      this.swap(c, 'ground', level, meshes, [farewell(material, paint, field)]);
       c.types = m.types;
     });
   }
@@ -538,7 +534,7 @@ export class Streamer {
         meshes.push(mesh);
       }
       this.swap(c, 'detail', 1, meshes, []);
-      c.detail = m;
+      c.detail = { heads: m.heads, flags: m.flags, bulbs: m.bulbs };
       this.onDetail(c, true);
     });
   }
@@ -547,6 +543,29 @@ export class Streamer {
   get busy(): number {
     return this.pool.pending + this.steps.length + this.loading;
   }
+}
+
+// These two stand alone on purpose. A function that lives as long as its mesh keeps everything alive that stands around
+// it, and inside the methods above that would be all the arrays from the worker: some 60 MB for the whole neighbourhood.
+
+/** Chimney pots and copings are drawn only from close by, and never in the shadow map. */
+function hideFine(mesh: Mesh, first: number, fine: number, end: number, far: number): void {
+  const g = mesh.geometry;
+  const { center } = g.boundingSphere!;
+  mesh.onBeforeShadow = () => g.setDrawRange(first, fine - first);
+  mesh.onAfterShadow = () => g.setDrawRange(first, end - first);
+  mesh.onBeforeRender = (_r, _s, camera) => {
+    const eye = camera.position;
+    const near = Math.abs(center.x - eye.x) < far && Math.abs(center.z - eye.z) < far && eye.y - center.y < FINE + 20;
+    g.setDrawRange(first, (near ? end : fine) - first);
+  };
+}
+
+function farewell(material: Material, ...pictures: Texture[]): () => void {
+  return () => {
+    disposeMaterial(material);
+    for (const p of pictures) p.dispose();
+  };
 }
 
 function terrainGeometry(m: { position: Float32Array; normal: Int8Array; index: Uint32Array }) {

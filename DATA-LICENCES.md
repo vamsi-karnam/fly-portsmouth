@@ -34,10 +34,17 @@ for any use of it.
 | Item | Used for | Licence |
 |---|---|---|
 | [Three.js](https://threejs.org/) | 3D drawing | MIT |
+| [Fraunces](https://github.com/undercasetype/Fraunces), Copyright 2020 The Fraunces Project Authors | Headings | [SIL Open Font License 1.1](public/fonts/OFL-Fraunces.txt) |
+| [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans), Copyright 2020 The Plus Jakarta Sans Project Authors | All other text | [SIL Open Font License 1.1](public/fonts/OFL-PlusJakartaSans.txt) |
 | [Qwen3-TTS VoiceDesign](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign) | The spoken lines. All voices are synthetic and made from a written description. They do not copy a real person. | Model: Apache 2.0. The finished voice files are part of this project: GPL-3.0. |
 
+The two fonts are the Latin parts of the original files as packaged by [Fontsource](https://fontsource.org/), unchanged. The game
+serves them itself, so no font service sees your visit.
+
 Models of the gull, the landmarks, the vehicles and the people, the textures and most sounds are made by the code of this
-game. Recordings that the game uses are listed in [public/audio/CREDITS.md](public/audio/CREDITS.md). The production build writes the
+game. So are the Christmas decorations, the fireworks and their sounds. Public web pages and photographs showed what stands
+where, for example on [HMS Warrior](https://shapingportsmouth.co.uk/hms-warriors-tree-mendous-lights-make-a-festive-return/), and the date and time of the fireworks come from
+announcements of Portsmouth City Council. No text, picture, name of a shop or logo was copied. Recordings that the game uses are listed in [public/audio/CREDITS.md](public/audio/CREDITS.md). The production build writes the
 full licence texts of the packages to `third-party-licences.md`.
 
 ## Not official

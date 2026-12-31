@@ -40,6 +40,8 @@ The third column uses six words:
 | Yachts in the marinas | Mapped pontoons, filled by rule | Modelled |
 | Birds and fish | Typical places and seasons | Modelled |
 | Landmarks | Built by hand from maps, surveys and public facts | Measured, and modelled |
+| Christmas lights, trees and market, 18 November to 5 January | Public reports and pictures of the real ones | Modelled |
+| Bonfire Night fireworks on Southsea Common | Date, time and length announced by the council; the show itself is our own | Published, and invented |
 | Gull calls | Recordings of real herring gulls | Measured |
 | All other sounds, and all voices | Made by code, and by a speech model | Invented |
 
@@ -373,6 +375,40 @@ The game has 44 landmarks, each with a postcard, a fact and a link to an officia
 
 **Where to look:** [catalogue.ts](src/landmarks/catalogue.ts), [models/](src/landmarks/models), [glow.ts](src/landmarks/glow.ts), [hues.ts](src/landmarks/hues.ts)
 
+## Christmas and Bonfire Night
+
+The city dresses up twice a year. Both follow the clock of the game, so you can visit them at any time of year: open the clock and choose the date. If you prefer the city without them, switch off **Decor and events** in the menu. This one switch takes away the decorations and the fireworks.
+
+### Christmas, 18 November to 5 January
+
+The dates are our choice. They begin at about the time when the real lights go on and end on Twelfth Night.
+
+| Place | What is there | What we changed or guessed |
+|---|---|---|
+| HMS Warrior | About 1,000 lights along the masts and yards, and a star 2.5 metres wide | Some extra strings of lights |
+| Gunwharf Quays | A tall tree, a canopy of lights and a big wheel | Exact places and the number of bulbs |
+| Commercial Road | The Christmas market with its wooden stalls | The order of the stalls. They have no names. |
+| Guildhall Square | An ice rink | 34 by 22 metres instead of about 45 by 25, to fit between the things that stand there |
+| Palmerston Road, Cosham, the Hot Walls | Trees and lights | Exact places |
+| Southsea Castle | Blue light on the walls | Its strength |
+| London Road and Fratton Road | Strings of lights across the street | An estimate |
+| Houses | About one front in eleven has lights | Chosen by chance |
+
+Most colours, the hours of the light show and the number of bulbs are estimates. The Spinnaker Tower keeps its usual look and has no Christmas decorations. There is nothing special for New Year.
+
+### Bonfire Night
+
+On the evening of the council's display the game shows fireworks over Southsea Common.
+
+- **Real:** the event, its start at 19:00, its length of 20 minutes, and that the evening had a funfair, a night market and a stage. The dates of the known years are in a table; other years use the first Wednesday of November, which fits most of them.
+- **Estimated:** the place on the promenade from where the fireworks rise (within about 300 metres), the height of the bursts (about 75 to 125 metres), their colours and order, and the shapes and places of the stalls, the stage and the big wheel.
+- **Our own:** the programme. It copies no real show.
+- **Simplified:** up to 600 figures stand for the roughly 12,000 people that the council plans for. The promenade and the road are not closed, so traffic still runs. There is no bonfire, because we found no sign of one at this event.
+
+The bang arrives later than the flash, by the distance divided by 343 metres per second, as it does outside. With *reduced motion* set on your device, the fireworks are fewer and slower, and nothing twinkles or blinks.
+
+**Where to look:** [calendar.ts](src/festive/calendar.ts), [src/festive/christmas](src/festive/christmas), [src/festive/bonfire](src/festive/bonfire)
+
 ## Sound and voices
 
 **The gull calls are real.** They come from two public domain recordings of herring gulls, made in the USA in 1998 and 1999. The voices come from a speech model, and everything else is made by code.
@@ -396,7 +432,7 @@ In short, these things are invented or missing:
 
 - **No live positions.** No boat, bus, train, aircraft or car in the game shows where a real one is now.
 - **No real people.** Nobody is counted, tracked or copied.
-- **No events.** Football fixtures, concerts, races, road closures and ship visits are unknown to the game.
+- **No other events.** Apart from Christmas and Bonfire Night, the game knows nothing about football fixtures, concerts, races, road closures or ship visits.
 - **Traffic signal timings, opening hours and bell times** are plausible but made up.
 - **House fronts** are guesses. Your own front door probably has the wrong colour.
 - **Inside** of buildings there is nothing.
@@ -416,6 +452,7 @@ In short, these things are invented or missing:
 | Boat timetables | Read on 30 December 2026 | Edit the tables in [timetable.ts](src/life/sim/timetable.ts) by hand. This is the part that ages fastest. |
 | Average weather | 2016 to 2025 | Edit the table in [climate.ts](src/env/climate.ts) |
 | Landmark facts | 30 December 2026 | Edit [catalogue.ts](src/landmarks/catalogue.ts) |
+| Dates of the fireworks | Known for 2022 to 2026 | Edit the table in [calendar.ts](src/festive/calendar.ts) when the council announces a new date |
 
 The commands for a rebuild of the city are in [city/README.md](city/README.md#how-to-build-it-again). A rebuild needs Python, about 5 GB of disk space and up to half an hour. If you improve the map in [OpenStreetMap](https://www.openstreetmap.org/), your change can reach the game with the next rebuild, and every other user of the map gets it too.
 
