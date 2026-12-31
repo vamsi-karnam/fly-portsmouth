@@ -71,6 +71,7 @@ export class Life implements GameSystem, LifeApi {
   nature: Nature | null = null;
   private footing: CityFooting | null = null;
   private closed: readonly (readonly number[])[] = [];
+  private readonly closures = new Map<string, readonly (readonly number[])[]>();
   private work: Generator<void> | null = null;
   private started = false;
   private last = 0;
@@ -233,10 +234,11 @@ export class Life implements GameSystem, LifeApi {
     void warmLife(ctx.renderer, ctx.camera, ctx.scene, this.group, null).then(() => (this.drawable = true));
   }
 
-  /** Closes the footways that go through these outlines, each a list of x, z. An empty list opens them again. */
-  closeWays(outlines: readonly (readonly number[])[]): void {
-    this.closed = outlines;
-    this.footing?.close(outlines);
+  /** Closes the footways that go through these outlines, each a list of x, z. An empty list opens those of this owner again. */
+  closeWays(outlines: readonly (readonly number[])[], owner = 'decor'): void {
+    this.closures.set(owner, outlines);
+    this.closed = [...this.closures.values()].flat();
+    this.footing?.close(this.closed);
   }
 
   update(dt: number, ctx: GameContext): void {

@@ -22,6 +22,8 @@ export const ROAD = {
 export const ROAD_FLAG = {
   oneway: 1, bridge: 2, tunnel: 4, roundabout: 8, lit: 16, pavementLeft: 32, pavementRight: 64, cycleLane: 128,
   busOnly: 256, noMotor: 512, seafront: 1024,
+  /** Set by the game: a road or path that climbs to a bridge over the railway. It has deck heights like a bridge. */
+  ramp: 2048,
 } as const;
 
 /** Traffic controls that sit on an edge. */

@@ -1,6 +1,6 @@
 /** Height, surface and collision queries on the static city. No rendering here. */
 import { Vector3 } from 'three';
-import { BUILDING_FLAG, GROUND, REGION_SIZE, ROOF, type CityStore, type RegionData } from '../core/city';
+import { BUILDING_FLAG, GROUND, REGION_SIZE, ROAD_FLAG, ROOF, type CityStore, type RegionData } from '../core/city';
 import type { SurfaceHit, SurfaceKind, WorldQuery } from '../core/contracts';
 import { edgeWall } from './build/facade';
 import { bilinear as smoothAt, inGrid, triangleHeight, type HeightGrid } from './build/heights';
@@ -127,6 +127,8 @@ export class CityQuery implements WorldQuery {
       const half = deckHalf(roads, e);
       for (let k = start[e]!; k < start[e + 1]! - 1; k++) {
         const part: DeckPart = { ax: xs[k]!, ay: model.deck[k]!, az: zs[k]!, bx: xs[k + 1]!, by: model.deck[k + 1]!, bz: zs[k + 1]!, half };
+        // Most of a ramp road lies on the ground.
+        if (roads.flags[e]! & ROAD_FLAG.ramp && part.ay < this.groundHeight(part.ax, part.az) + 0.12 && part.by < this.groundHeight(part.bx, part.bz) + 0.12) continue;
         this.spread(this.decks, Math.min(part.ax, part.bx) - half, Math.max(part.ax, part.bx) + half, Math.min(part.az, part.bz) - half, Math.max(part.az, part.bz) + half, part);
       }
     }

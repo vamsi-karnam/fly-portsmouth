@@ -13,6 +13,7 @@ import { Screens } from './ui';
 import { graphics } from './ui/failure';
 import { storedQuality } from './ui/store';
 import { World } from './world';
+import { markRamps } from './world/build/railway';
 
 /** Seconds of play before the pace of the pictures counts: the first streets still arrive. */
 const SETTLE = 1.5;
@@ -43,6 +44,7 @@ async function main(): Promise<void> {
   const [{ Life }, { Audio }, { Landmarks }] = await Promise.all([
     again(() => import('./life')), again(() => import('./audio')), again(() => import('./landmarks')), city.loadBase((done, total) => progress((done / total) * 0.6)),
   ]);
+  markRamps(city.roads, city.terrain);
   const events = new EventBus();
   const env = new Environment(options);
   const world = new World(city);
