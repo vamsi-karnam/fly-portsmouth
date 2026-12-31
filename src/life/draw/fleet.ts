@@ -7,6 +7,7 @@ import type { Parked, Parking, Row } from '../sim/parking';
 import { wrapAngle } from '../sim/path';
 import type { Pose, Vehicle } from '../sim/traffic';
 import { Batch } from './batch';
+import { Blinds } from './blinds';
 import { beamDecals, shadowDecals, type Decals } from './decals';
 import { LampGlow } from './glow';
 import { LAMP } from './material';
@@ -16,9 +17,10 @@ import { lampPlaces, parkedScooter, vehicleModel, type Detail, type ModelKind } 
 const MOST_PARKED = 620;
 const MODELS: ModelKind[] = ['hatch', 'saloon', 'suv', 'estate', 'taxi', 'van', 'ambulance', 'lorry', 'artic', 'trailer', 'bus', 'doubledecker', 'motorcycle', 'bicycle', 'escooter', 'ebike'];
 const DETAILS = [0, 1, 2] as const;
-const PARKED: ModelKind[] = ['hatch', 'saloon', 'suv', 'estate', 'van'];
+const PARKED: ModelKind[] = ['hatch', 'saloon', 'suv', 'estate', 'van', 'bus', 'doubledecker'];
 export const CLOTHES = [0x2b4a6b, 0x7a2f2f, 0x33513f, 0x23262b, 0x8a8378, 0xc9b79a, 0x4d4a66, 0xb8432f, 0xd8d8d2, 0x1f5f74, 0xc79a2e, 0x5b3a55];
-const LIVERY: [number, number][] = [[0xe8e6df, 0xb5382a], [0x1f6f78, 0xf0c23a], [0x2a3f7a, 0xe9e4d4], [0x3e7d4b, 0xf1ead8]];
+/** Plain colours of the buses, close to those of the city: white with lilac or purple, and a dark blue one. */
+const LIVERY: [number, number][] = [[0xe8e6e4, 0x5b2f7c], [0xe4e3e6, 0x8d6bb0], [0x23356f, 0xdfe3ea]];
 
 /** Where a vehicle is drawn now. */
 export interface Drawn extends Pose {
@@ -84,6 +86,7 @@ export class Fleet {
   readonly group = new Group();
   readonly shadows: Decals;
   readonly glow: LampGlow;
+  private readonly blinds = new Blinds();
   readonly views = new Map<Vehicle, View>();
   readonly standing: View[] = [];
   private readonly beams: Decals;
@@ -127,7 +130,7 @@ export class Fleet {
     this.shadows = shadowDecals(700);
     this.beams = beamDecals(most + 4);
     this.glow = new LampGlow(most * 6 + 160);
-    this.group.add(this.solid.mesh, this.still.mesh, this.glass.mesh, this.shadows.mesh, this.beams.mesh, this.glow.points);
+    this.group.add(this.solid.mesh, this.still.mesh, this.glass.mesh, this.shadows.mesh, this.beams.mesh, this.glow.points, this.blinds.mesh);
   }
 
   view(v: Vehicle): View | undefined {
@@ -172,6 +175,7 @@ export class Fleet {
     shadows.begin();
     beams.begin();
     glow.begin();
+    this.blinds.begin();
     const eye = camera.position;
     for (const v of vehicles) {
       const view = this.views.get(v) ?? this.make(v);
@@ -209,6 +213,7 @@ export class Fleet {
       this.window(view, v.kind, seed, v.shown);
       const { width, length } = v.info;
       if (far < 220) shadows.add(view.x, view.y, view.z, view.yaw, width / 2 + 0.2, length / 2 + 0.16, (width < 1 ? 0.4 : 0.66) * v.shown, width < 1 ? 0 : 1);
+      if (v.line && far < 110) this.blinds.put(v, (out, up, back) => roofPoint(view, up, back, out), view.yaw);
       if (beam > 0.02 && far < 900) this.light(view, v, seed, beam, far);
     }
     this.levels(eye, near);
@@ -220,6 +225,7 @@ export class Fleet {
     glass.flush();
     this.still.flush();
     beams.end();
+    this.blinds.end();
   }
 
   /** The caller adds the shadows of people and the lamps of boats between update() and this. */
@@ -336,8 +342,9 @@ export class Fleet {
     if (view.solid < 0) return null;
     still.place(view.solid, car.x, car.y, car.z, car.yaw, car.pitch, 0);
     still.put(view.solid, 0, car.seed * 5, (hash2(car.id, 4) - 0.5) * (car.seed > 0.7 ? 0.7 : 0), LAMP.parked, car.seed);
-    still.colour(view.solid, 1, car.paint, 1);
-    still.colour(view.solid, 2, 0xffffff, 0);
+    const bus = KINDS[car.kind].carrier === 'bus' ? LIVERY[car.id % LIVERY.length]! : null;
+    still.colour(view.solid, 1, bus?.[0] ?? car.paint, 1);
+    still.colour(view.solid, 2, bus?.[1] ?? 0xffffff, 0);
     this.standing.push(view);
     return view;
   }
@@ -384,17 +391,19 @@ export class Fleet {
   /** Walls of buses, lorries and vans. A car is so low that the bird always passes above it. */
   collide(at: Vector3, radius: number, normal: Vector3): boolean {
     let contact = false;
-    for (const v of this.views.values()) {
+    const test = (v: View) => {
       const { height, width, length } = KINDS[v.model];
-      if (height < 2 || width < 1 || v.vehicle!.shown < 0.4) continue;
+      if (height < 2 || width < 1 || (v.vehicle && v.vehicle.shown < 0.4)) return;
       const dx = at.x - v.x, dz = at.z - v.z, reach = length / 2 + 1 + radius;
-      if (dx * dx + dz * dz > reach * reach) continue;
+      if (dx * dx + dz * dz > reach * reach) return;
       const s = Math.sin(v.yaw), c = Math.cos(v.yaw);
       box.side = dx * c + dz * s;
       box.along = -dx * s + dz * c;
       box.up = at.y - v.y + Math.sin(v.pitch) * box.along;
       if (pushOut(box, radius, width / 2, -length / 2, length / 2, -0.5, height)) contact = apply(at, normal, box, s, c);
-    }
+    };
+    for (const v of this.views.values()) test(v);
+    for (const v of this.standing) test(v);
     return contact;
   }
 }

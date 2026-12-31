@@ -637,7 +637,7 @@ function bus(detail: Detail, decks: 1 | 2): Model {
       const p: V[] = [[w + 0.006, 0.31, z + r + 0.07]];
       for (let i = 0; i <= 8; i++) p.push([w + 0.006, 0.48 + Math.sin((i / 8) * Math.PI) * (r + 0.07), z + Math.cos((i / 8) * Math.PI) * (r + 0.07)]);
       p.push([w + 0.006, 0.31, z - r - 0.07]);
-      t.poly(p);
+      t.poly(p.reverse());
     }
     wheel(t, side, w + 0.014, f + k.overhang, r, 0.3, detail, true, 0x8b8f92);
     wheel(t, side, w + 0.014, f + k.overhang + k.wheelbase, r, 0.3, detail, false, 0x8b8f92);

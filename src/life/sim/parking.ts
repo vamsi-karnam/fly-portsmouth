@@ -23,6 +23,11 @@ export interface Parked {
 const CELL = 120;
 const cellOf = (x: number, z: number): number => (Math.floor(x / CELL) + 512) * 1024 + Math.floor(z / CELL) + 512;
 
+/** Buses that wait at The Hard Interchange, in some of its ten bays (OpenStreetMap), with the front to the hall. */
+const HARD = { x: 62, z: -158, radius: 30 };
+const BAYS = [[49.8, -168.8], [55.3, -159.4], [58.4, -155.1], [65, -145.8], [69.2, -141.3]] as const;
+const BAY_YAW = Math.atan2(-33.8, 8);
+
 /** A row of cars that appears and disappears together. */
 export interface Row {
   readonly id: number;
@@ -82,6 +87,7 @@ export class Parking {
       this.put({ id: -1 - this.cells.size * 7 - n++, x: box.x, z: box.z, radius: Math.hypot(box.hl, box.hw), cars: null, chain: null, ring, holes });
       if ((++seen & 31) === 0) yield;
     }
+    this.put({ ...HARD, id: -1, cars: null, chain: null, ring: null, holes: [] });
     this.ready = true;
   }
 
@@ -109,7 +115,9 @@ export class Parking {
     if (row.cars) return row.cars;
     const cars: Parked[] = (row.cars = []);
     if (row.chain) this.street(row.chain, streets, cars);
-    else this.park(row, parks, cars);
+    else if (row.ring) this.park(row, parks, cars);
+    // More of them by day than at night.
+    else for (const [k, [x, z]] of BAYS.entries()) if (parks > 0.3 || k % 3 === 0) this.car(cars, k % 2 ? 'bus' : 'doubledecker', x, z, BAY_YAW, k);
     return cars;
   }
 

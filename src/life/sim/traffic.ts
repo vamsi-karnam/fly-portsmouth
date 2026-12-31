@@ -11,6 +11,7 @@ import { cycleLevel, trafficLevel, type Conditions } from './demand';
 import { fullLength, KINDS, MAIN_MIX, PAINTS, SIDE_MIX, type KindInfo, type VehicleKind } from './kinds';
 import { Junction, Network, Track, type Link, type Stop } from './network';
 import { clamp, wrapAngle, type PathPoint } from './path';
+import { busRate, findRoutes, isBusDay, ROUTES, type Route } from './routes';
 import { SignalSystem } from './signals';
 
 export interface Pose {
@@ -77,6 +78,11 @@ export class Vehicle {
   refused = false;
   /** Why it stands: for the tests and the resolver. */
   why: 'free' | 'leader' | 'signal' | 'crossing' | 'junction' | 'person' | 'stop' = 'free';
+  /** Route of a bus, its place in the round, and the last place that is planned. */
+  line: Route | null = null;
+  leg = 0;
+  planned = 0;
+  astray = false;
   busStop = -1;
   dwell = 0;
   /** Somebody comes the other way close by. */
@@ -139,6 +145,11 @@ export class Traffic {
   private nearZ = Infinity;
   private nearR = 0;
   private spawnIn = 0;
+  private busIn = 0;
+  /** Buses that should drive near the player now. */
+  busesWanted = 0;
+  /** Parts of the bus routes near the player: route and place in its round. */
+  private readonly served: { route: Route; at: number; length: number }[] = [];
   private readonly waitingJunctions: Junction[] = [];
   ready = false;
 
@@ -149,6 +160,7 @@ export class Traffic {
 
   /** Places where vehicles can appear, on a grid. Runs in small steps. */
   *prepare(): Generator<void> {
+    yield* findRoutes(this.net);
     const link: number[] = [], at: number[] = [], xs: number[] = [], zs: number[] = [];
     const { lines } = this.net.roads;
     for (const l of this.net.links) {
@@ -238,9 +250,28 @@ export class Traffic {
     return lane.next.length > 0 && lane.next.every((c) => c.speed < TIGHT);
   }
 
+  /** The way of a bus from a lane to the next street of its route. */
+  private follow(v: Vehicle, lane: Track): Track | null {
+    const { round } = v.line!, { net } = this, i = placeIn(round, lane === v.track ? v.leg : v.planned, lane.link!), n = round.length;
+    // In the wrong lane it takes the way of all others, and comes back to its route at the next street that it knows.
+    if (i < 0) return null;
+    const ways = lane.next.filter((c) => c.to!.link!.id === round[(i + 1) % n]);
+    if (ways.length > 1) {
+      // The lane that leads on to the street after the next one.
+      const to = ways[0]!.to!.link!;
+      net.build(net.junctions[to.junctionOut]!);
+      const good = ways.find((c) => c.to!.next.some((d) => d.to!.link!.id === round[(i + 2) % n]));
+      if (good) ways[0] = good;
+    }
+    v.planned = (i + 1) % n;
+    return ways[0] ?? null;
+  }
+
   private choose(v: Vehicle, lane: Track, avoid: Link | null): Track | null {
     const link = lane.link!;
     if (!lane.next.length) this.net.build(this.net.junctions[link.junctionOut]!);
+    const way = v.line && this.follow(v, lane);
+    if (way) return way;
     const major = v.info.wide && v.kind !== 'ambulance';
     let sum = 0;
     const weigh = (c: Track): number => {
@@ -584,6 +615,7 @@ export class Traffic {
 
   /** Takes another way when the first choice stays blocked. */
   private reroute(v: Vehicle, avoid: Link): void {
+    if (v.line) return;
     const other = this.choose(v, v.track, avoid);
     if (!other || other.to!.link === avoid) return;
     v.route.length = 0;
@@ -675,7 +707,14 @@ export class Traffic {
       for (const o of v.on) o.record.base += passed;
       v.track = v.route.shift()!;
       this.put(v, v.track, 0);
-      if (v.track.link) v.busStop = -1;
+      if (v.track.link) {
+        v.busStop = -1;
+        if (v.line) {
+          const at = placeIn(v.line.round, (v.leg + 1) % v.line.round.length, v.track.link);
+          v.astray = at < 0;
+          if (at >= 0) v.leg = at;
+        }
+      }
     }
     this.release(v);
     this.place(v);
@@ -755,8 +794,8 @@ export class Traffic {
     const busiest = (this.sums[this.sums.length - 1] ?? 0) * 0.08 / 3600;
     // The count at the busiest hour comes from the traffic counts, with some help for the quiet streets.
     const most = Math.min(limit, busiest * 1.2 + (this.near.length ? 3 : 0));
-    let jam = 0;
-    for (const v of this.vehicles) if (v.still > 4 && v.why !== 'signal') jam++;
+    let jam = 0, buses = 0;
+    for (const v of this.vehicles) if (v.still > 4 && v.why !== 'signal' && v.dwell <= 0) jam++;
     this.jam += (jam / Math.max(12, this.vehicles.length) - this.jam) * Math.min(1, dt * 0.2);
     this.wanted = Math.round(most * Math.pow(level, 0.8) * (1 - Math.min(0.55, Math.max(0, this.jam - 0.12) * 1.8)) + (level > 0.02 && this.near.length ? 0.6 : 0));
 
@@ -765,7 +804,14 @@ export class Traffic {
       const d = Math.hypot(v.pose.x - viewer.x, v.pose.z - viewer.z);
       const lost = v.still > 60 && v.why !== 'signal' && v.why !== 'stop';
       if (!v.held && !v.leaving && (d > radius * 1.18 + 15 || ((v.track.link?.dead || lost) && !viewer.sees(v.pose.x, v.pose.z)) || v.still > 85)) v.leaving = true;
-      if (!v.leaving) count++;
+      if (v.info.carrier === 'bus' && !v.held && !v.leaving && !viewer.sees(v.pose.x, v.pose.z)) {
+        // A bus that has passed makes room for the next one.
+        const away = (v.pose.x - viewer.x) * Math.sin(v.pose.yaw) - (v.pose.z - viewer.z) * Math.cos(v.pose.yaw);
+        if (v.astray || (d > radius * 0.6 && away > d * 0.5)) v.leaving = true;
+      }
+      if (v.leaving) continue;
+      count++;
+      if (v.info.carrier === 'bus') buses++;
     }
     if (count > this.wanted * 1.2 + 2) {
       // Fewer at nightfall: the ones that nobody sees go first.
@@ -773,6 +819,11 @@ export class Traffic {
       if (!v.held && !viewer.sees(v.pose.x, v.pose.z)) v.leaving = true;
     }
     this.spawnIn -= dt;
+    this.busesWanted = this.timetable(c.hours);
+    if (buses < this.busesWanted && (fresh || (this.busIn -= dt) <= 0)) {
+      this.busIn = 0.5;
+      if (this.spawnBus(viewer, radius, c, fresh > 0)) count++;
+    }
     if (fresh) {
       const enough = Math.min(this.wanted, count + fresh);
       let i = 0;
@@ -804,6 +855,47 @@ export class Traffic {
         }
       }
     }
+    this.served.length = 0;
+    const links = new Set(this.near.map((i) => this.sampleLink[i]!));
+    for (const route of ROUTES) route.round.forEach((id, at) => void (links.has(id) && this.served.push({ route, at, length: this.net.links[id]!.length })));
+  }
+
+  /**
+   * How many buses drive here at this hour. The timetable gives the number that is on the way between two moments; the
+   * game has twice as many, because a player stays for minutes and not for hours. By day one is always near a bus road.
+   */
+  private timetable(hours: number): number {
+    let sum = 0;
+    // 5 m/s with all stops.
+    for (const s of this.served) sum += (busRate(s.route, hours) * s.length) / (5 * 60);
+    const day = isBusDay(hours);
+    return Math.min(day ? 4 : 2, Math.max(this.served.length > 3 && hours > 6 && hours < 22 ? 1 : 0, Math.round(sum * (day ? 2 : 1.2))));
+  }
+
+  /** Puts a bus on its route, where it comes to the player soon. */
+  private spawnBus(viewer: Viewer, radius: number, c: Conditions, anywhere: boolean): boolean {
+    const { rng, served } = this;
+    const tries: { route: Route; at: number; way: number }[] = [];
+    for (let k = 0; k < 24; k++) {
+      const { route, at } = rng.pick(served), { xs, zs, round } = route, x = xs[at]!, z = zs[at]!;
+      if (rng.next() > busRate(route, c.hours) * 10 || (!anywhere && (viewer.sees(x, z) || Math.hypot(x - viewer.x, z - viewer.z) < radius * 0.3))) continue;
+      let way = 0, near = Infinity, best = 0;
+      for (let i = 0; i < 14; i++) {
+        const q = (at + i) % round.length, d = Math.hypot(xs[q]! - viewer.x, zs[q]! - viewer.z);
+        if (d < near - 5) {
+          near = d;
+          best = way;
+        }
+        way += this.net.links[round[q]!]!.length;
+      }
+      tries.push({ route, at, way: best + near * 3 + rng.next() * 60 });
+    }
+    tries.sort((a, b) => a.way - b.way);
+    for (const { route, at } of tries.slice(0, 6)) {
+      const link = this.net.links[route.round[at]!]!;
+      if (this.spawnOn(link, link.length * rng.range(0.2, 0.8), c, route.decks === 2 ? 'doubledecker' : 'bus', { route, at })) return true;
+    }
+    return false;
   }
 
   private spawn(viewer: Viewer, radius: number, c: Conditions, anywhere: boolean): boolean {
@@ -828,9 +920,15 @@ export class Traffic {
   }
 
   /** Puts one vehicle on a link when there is room. Tests can choose the kind. */
-  spawnOn(link: Link, at: number, c: Conditions | null, forced?: VehicleKind): Vehicle | null {
+  spawnOn(link: Link, at: number, c: Conditions | null, forced?: VehicleKind, bus?: { route: Route; at: number }): Vehicle | null {
     const { rng, net } = this;
-    const lane = rng.int(link.lanes);
+    let lane = rng.int(link.lanes);
+    if (bus) {
+      const { round } = bus.route;
+      net.build(net.junctions[link.junctionOut]!);
+      while (lane >= 0 && !net.lane(link, lane).next.some((n) => n.to!.link!.id === round[(bus.at + 1) % round.length])) lane--;
+      if (lane < 0) return null;
+    }
     const track = net.lane(link, lane);
     const s = Network.on(track, at);
     // Do not appear at a stop line, on a crossing or inside other vehicles.
@@ -843,7 +941,7 @@ export class Traffic {
       const mix = link.cls <= 4 ? MAIN_MIX : SIDE_MIX;
       const cycles = c ? cycleLevel(c) * (link.cls <= 1 ? 0 : 1) : 1;
       const night = c && (c.hours < 5.5 || c.hours > 23.5);
-      const weigh = (k: VehicleKind, w: number) => (KINDS[k].slim ? w * cycles : KINDS[k].wide && k !== 'ambulance' && (!link.major || (night && KINDS[k].carrier === 'bus')) ? 0 : k === 'taxi' && night ? w * 5 : w);
+      const weigh = (k: VehicleKind, w: number) => (KINDS[k].slim ? w * cycles : KINDS[k].wide && k !== 'ambulance' && !link.major ? 0 : k === 'taxi' && night ? w * 5 : w);
       let sum = 0;
       for (const [k, w] of mix) sum += weigh(k, w);
       let r = rng.next() * sum;
@@ -856,7 +954,6 @@ export class Traffic {
       }
       kind ??= 'hatch';
       if (KINDS[kind].wide && this.isTight(track)) kind = 'van';
-      if (KINDS[kind].carrier === 'bus' && this.vehicles.filter((v) => v.info.carrier === 'bus').length > 3) kind = 'hatch';
     }
     const length = fullLength(KINDS[kind]);
     if (s < length + 1 && link.length < length + 24) return null;
@@ -880,6 +977,10 @@ export class Traffic {
     const v = new Vehicle(this.ids++, kind, paint, rng.int(1 << 16), rng.range(0.86, 1.03), rng.range(0.95, 1.5));
     v.track = track;
     v.s = front;
+    if (bus) {
+      v.line = bus.route;
+      v.leg = v.planned = bus.at;
+    }
     this.put(v, track, 0);
     v.v = Math.min(KINDS[kind].top, link.speed) * 0.75 * Math.min(1, (track.length - front) / 60 + 0.2);
     // Slow enough for the vehicle in front.
@@ -917,6 +1018,13 @@ export class Traffic {
     const j = this.waitingJunctions.pop();
     if (j && !j.connectors) this.net.build(j);
   }
+}
+
+/** Place of a link in the round of a bus, from a place on. -1 = it is not a part of it. */
+function placeIn(round: readonly number[], from: number, link: Link): number {
+  if (round[from] === link.id) return from;
+  const next = round.indexOf(link.id, from);
+  return next < 0 ? round.indexOf(link.id) : next;
 }
 
 const cellOf = (x: number, z: number): number => (Math.floor(x / 100) + 2048) * 4096 + Math.floor(z / 100) + 2048;

@@ -47,9 +47,13 @@ export function streets(near: readonly (readonly [string, number, number])[] | n
 }
 export type Streets = ReturnType<typeof streets>;
 
-/** Traffic and people of one place, as the game runs them. */
+const last = new WeakMap<Network, Traffic>();
+
+/** Traffic and people of one place, as the game runs them. The vehicles of the last town leave the streets first. */
 export function town({ roads, ground, places, query, net, ways }: Streets, seed: number) {
+  last.get(net)?.clear();
   const traffic = new Traffic(net, seed), footing = new CityFooting(roads, query);
+  last.set(net, traffic);
   for (const _ of traffic.prepare());
   const spots = new Spots(ways, places, { height: (x, z) => query.groundHeight(x, z), type: (x, z) => query.groundType(x, z), tide: () => query.seaLevel, free: (x, z, room) => footing.free(x, z, room) });
   for (const _ of spots.prepare(ground));

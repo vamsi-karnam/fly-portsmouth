@@ -54,11 +54,11 @@ export const fullLength = (k: KindInfo): number => (k.trailer ? k.trailer.hitch 
 
 /**
  * Shares on main roads from the DfT 2025 counts in Portsmouth: cars 80.0 %, vans 14.8 %, lorries 2.9 %, buses 0.7 %,
- * motorcycles 0.8 %, cycles 0.8 %. The counts say little about side streets and the sea front, where more people cycle.
+ * motorcycles 0.8 %, cycles 0.8 %. The buses come from their timetables: see routes.ts. The counts say little about side streets and the sea front, where more people cycle.
  */
 export const MAIN_MIX: [VehicleKind, number][] = [
   ['hatch', 34], ['suv', 24], ['saloon', 10], ['estate', 8.5], ['taxi', 3.5], ['van', 14.6], ['ambulance', 0.2], ['lorry', 2.2], ['artic', 0.7],
-  ['bus', 0.4], ['doubledecker', 0.6], ['motorcycle', 0.8], ['bicycle', 0.8], ['escooter', 0.4], ['ebike', 0.3],
+  ['motorcycle', 0.8], ['bicycle', 0.8], ['escooter', 0.4], ['ebike', 0.3],
 ];
 export const SIDE_MIX: [VehicleKind, number][] = [
   ['hatch', 37], ['suv', 22], ['saloon', 9], ['estate', 8], ['taxi', 3], ['van', 13], ['motorcycle', 1], ['bicycle', 4], ['escooter', 1.8], ['ebike', 1.2],
