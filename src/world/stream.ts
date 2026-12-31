@@ -10,7 +10,7 @@ import type { Quality } from '../core/quality';
 import { BLOCK } from './build/far-buildings';
 import { chunkRange, type FarGround } from './build/ground';
 import { depthMaterial, disposeMaterial, facadeMaterial, farMaterial, groundMaterial, markingMaterial, solidMaterial } from './materials';
-import { attribute, bounds, facadeParts, farGeometry, FAR_SCALE, FAR_Y0, markingGeometry, picture, solidGeometry } from './render/meshes';
+import { attribute, bounds, facadeParts, farGeometry, FAR_SCALE, FAR_Y0, markingGeometry, picture, piecesOf, solidGeometry } from './render/meshes';
 import type { TreeList } from './build/trees';
 import type { WorkerPool } from './worker/pool';
 import type { Tasks } from './worker/protocol';
@@ -494,8 +494,7 @@ export class Streamer {
     const field = picture(m.field, size, size, sharp);
     const renderer: WebGLRenderer = this.ctx.renderer;
     const stale = () => c.layers.ground.asked !== level;
-    this.later(size * size * 5, () => void (stale() || renderer.initTexture(paint)));
-    this.later(size * size * 5, () => void (stale() || renderer.initTexture(field)));
+    for (const p of [paint, field]) for (const { bytes, run } of piecesOf(renderer, p)) this.later(bytes, () => void (stale() || run()));
     this.later(m.position.byteLength + m.index.byteLength + m.structures.position.length * 6, () => {
       if (stale()) {
         paint.dispose();
