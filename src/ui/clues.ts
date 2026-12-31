@@ -1,0 +1,25 @@
+/** What a player may know about a place before they find it. No browser needed. */
+import type { LandmarkInfo, LandmarkKind } from '../landmarks/catalogue';
+import { areaAt } from './areas';
+
+const KIND_WORDS: Record<LandmarkKind, string> = {
+  tower: 'Something very tall', ship: 'A famous ship', museum: 'A museum', history: 'Old walls with a story', church: 'A church', stage: 'A stage', sport: 'A football ground',
+  travel: 'A place where journeys start', seaside: 'A day by the sea', fort: 'A fort', shopping: 'Shops and cafes', civic: 'A grand city building', statue: 'Somebody made of bronze',
+};
+
+/** The short clue: "A famous ship". The map uses it for the arrow to a place that the player has not found. */
+export const kindWords = (l: LandmarkInfo): string => KIND_WORDS[l.kind];
+
+const WITH_THE = /Dockyard|Base|Centre|International Port/;
+
+/** The district of a landmark, or the sea for the forts. The album puts the places that are still to find together by it. */
+export const districtOf = (l: LandmarkInfo): string => (l.z > 2300 ? 'The Solent' : areaAt(l.x, l.z, false));
+
+/** The second half of the clue: "near the Historic Dockyard". */
+export const nearWords = (l: LandmarkInfo): string => {
+  const area = districtOf(l);
+  return l.z > 2300 ? 'far out in the Solent' : `near ${WITH_THE.test(area) ? 'the ' : ''}${area}`;
+};
+
+/** What the album tells about a place that the player has not found: the kind and the district, from the catalogue alone. */
+export const clue = (l: LandmarkInfo): string => `${KIND_WORDS[l.kind]} ${nearWords(l)}`;

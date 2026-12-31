@@ -393,7 +393,12 @@ export class Photo {
     const panel = this.panel.getBoundingClientRect();
     const gap = Math.max(8, Math.min(innerWidth, innerHeight) * 0.02);
     const beside = panel.left > innerWidth * 0.3;
-    this.box = sheetIn({ x: gap, y: gap, w: (beside ? panel.left : innerWidth) - 2 * gap, h: (beside ? innerHeight : panel.top) - 2 * gap });
+    // The padding holds the edges that a notch or a round corner takes away.
+    const { paddingLeft, paddingTop, paddingRight, paddingBottom } = getComputedStyle(this.root);
+    const [left, top] = [Math.max(gap, parseFloat(paddingLeft)), Math.max(gap, parseFloat(paddingTop))];
+    const right = beside ? panel.left - gap : innerWidth - Math.max(gap, parseFloat(paddingRight));
+    const bottom = beside ? innerHeight - Math.max(gap, parseFloat(paddingBottom)) : panel.top - gap;
+    this.box = sheetIn({ x: left, y: top, w: right - left, h: bottom - top });
     this.note.style.left = `${this.box.x + this.box.w / 2}px`;
     this.note.style.top = `${this.box.y + this.box.h * 0.84}px`;
     this.paint();

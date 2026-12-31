@@ -5,6 +5,7 @@
 import { again } from '../core/again';
 import type { GameEvents } from '../core/events';
 import { h, iconButton } from './dom';
+import { nextIn, type Way } from './focus-move';
 import type { Ui } from './ui';
 
 export type PanelName = Exclude<GameEvents['ui:open']['panel'], 'photo'>;
@@ -23,6 +24,8 @@ export interface Panel {
   close?(): void;
   /** Called every frame while it is open. */
   tick?(real: number): void;
+  /** The stick of a gamepad, -1 to 1 each way. Without this it scrolls the text. */
+  stick?(x: number, y: number, real: number): void;
 }
 
 const LOAD: Record<PanelName, () => Promise<(ui: Ui) => Panel>> = {
@@ -33,6 +36,11 @@ const LOAD: Record<PanelName, () => Promise<(ui: Ui) => Panel>> = {
   postcards: () => import('./album').then((m) => m.albumPanel),
   challenges: () => import('./challenge-panel').then((m) => m.challengePanel),
 };
+
+const FOCUS = ':is(button, a[href], input, [tabindex="0"]):not([tabindex="-1"], :disabled)';
+const ARROWS: Record<string, Way> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+/** Pixels that the text moves in a second with the stick pushed all the way. */
+const SCROLL = 900;
 
 interface Ready {
   panel: Panel;
@@ -76,6 +84,7 @@ export class Panels {
       this.stack = [...this.stack.filter((n) => n !== name), name];
       entry.dialog.classList.toggle('panel-second', this.stack.length > 1);
       entry.panel.open?.();
+      this.ui.root.classList.add('panel-open');
       entry.dialog.showModal();
       entry.scroller.scrollTop = 0;
       // Start on the text and not on a button: a screen reader reads the title, and the arrow keys and Page Down scroll.
@@ -108,7 +117,41 @@ export class Panels {
     }
     if (this.opener instanceof HTMLElement && this.opener !== document.body && this.opener.isConnected) this.opener.focus({ preventScroll: true });
     this.opener = null;
+    this.ui.root.classList.remove('panel-open');
     this.ui.release();
+  }
+
+  /** Moves the focus. Returns false when there is nothing in that direction. */
+  private go(dialog: HTMLElement, way: Way): boolean {
+    const all = [...dialog.querySelectorAll<HTMLElement>(FOCUS)].filter((n) => n.offsetParent);
+    const at = document.activeElement as HTMLElement | null;
+    if (!at || !all.includes(at)) {
+      all.find((n) => n.closest('.panel-body'))?.focus();
+      return all.length > 0;
+    }
+    const boxes = all.map((n) => n.getBoundingClientRect()).map((r) => ({ l: r.left, t: r.top, r: r.right, b: r.bottom }));
+    const next = nextIn(boxes, boxes[all.indexOf(at)]!, way);
+    all[next]?.focus();
+    return next >= 0;
+  }
+
+  /** The cross of a gamepad: moves the focus, changes a slider, and scrolls where nothing is left to go to. */
+  move(way: Way): void {
+    const entry = this.current && this.ready.get(this.current);
+    if (!entry) return;
+    const { dialog, scroller } = entry;
+    const at = document.activeElement;
+    if (at instanceof HTMLInputElement && at.type === 'range' && (way === 'left' || way === 'right')) {
+      way === 'left' ? at.stepDown() : at.stepUp();
+      at.dispatchEvent(new Event('input', { bubbles: true }));
+    } else if (!this.go(dialog, way) && (way === 'up' || way === 'down')) scroller.scrollBy({ top: (way === 'up' ? -0.5 : 0.5) * scroller.clientHeight });
+  }
+
+  stick(x: number, y: number, real: number): void {
+    const entry = this.current && this.ready.get(this.current);
+    if (!entry || (!x && !y)) return;
+    if (entry.panel.stick) entry.panel.stick(x, y, real);
+    else entry.scroller.scrollTop += y * SCROLL * real;
   }
 
   tick(real: number): void {
@@ -137,6 +180,12 @@ export class Panels {
     dialog.addEventListener('cancel', (e) => {
       e.preventDefault();
       this.close();
+    });
+    // From one button to the next with the arrows. Sliders, tabs, the text and the map have their own use for them.
+    dialog.addEventListener('keydown', (e) => {
+      const way = ARROWS[e.key];
+      if (!way || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !(e.target as Element).matches('button:not([role]), a')) return;
+      if (this.go(dialog, way)) e.preventDefault();
     });
     // A press and release outside the panel closes it. A drag that ends outside does not.
     let outside = false;

@@ -1,6 +1,5 @@
 /** The look of a postcard: picture, stamp, postmark and the few words about the place. Used in the air and in the album. */
-import type { LandmarkInfo, LandmarkKind } from '../landmarks/catalogue';
-import { areaAt } from './areas';
+import type { LandmarkInfo } from '../landmarks/catalogue';
 import { h, link } from './dom';
 import { ICONS, kindIcon } from './icons';
 
@@ -12,22 +11,6 @@ export function dateText(date: string): string {
   const [y, m, d] = date.split('-').map(Number);
   return `${d} ${LONG[m! - 1] ?? ''} ${y}`;
 }
-
-const KIND_WORDS: Record<LandmarkKind, string> = {
-  tower: 'Something very tall', ship: 'A famous ship', museum: 'A museum', history: 'Old walls with a story', church: 'A church', stage: 'A stage', sport: 'A football ground',
-  travel: 'A place where journeys start', seaside: 'A day by the sea', fort: 'A fort', shopping: 'Shops and cafes', civic: 'A grand city building', statue: 'Somebody made of bronze',
-};
-
-/** The short clue: "A famous ship". The map uses it for the arrow to a place that the player has not found. */
-export const kindWords = (l: LandmarkInfo): string => KIND_WORDS[l.kind];
-
-const WITH_THE = /Dockyard|Base|Centre|International Port/;
-
-/** What the album tells about a place that the player has not found: the kind and the district, from the catalogue alone. */
-export const clue = (l: LandmarkInfo): string => {
-  const area = areaAt(l.x, l.z, false);
-  return `${KIND_WORDS[l.kind]} ${l.z > 2300 ? 'far out in the Solent' : `near ${WITH_THE.test(area) ? 'the ' : ''}${area}`}`;
-};
 
 let count = 0;
 

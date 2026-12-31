@@ -9,11 +9,11 @@
 .aim-on svg { animation: aim-lock .42s cubic-bezier(.2, .9, .25, 1.15) both; }
 .aim svg g { transition: transform .3s; }
 .aim-dive svg g { transform: rotate(45deg) scale(.62); }
-.aim-label { position: absolute; left: 0; top: 46px; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; padding: 3px 11px 3px 4px; border-radius: 99px; background: #0b1a24d9; color: #f6f9fb; font-size: 14px; font-weight: 550; line-height: 1.4; white-space: nowrap; box-shadow: 0 1px 6px #0006; }
+.aim-label { position: absolute; left: 0; top: 46px; transform: translateX(-50%); display: flex; align-items: center; gap: .44rem; padding: .19rem .7rem .19rem .25rem; border-radius: 99px; background: #0b1a24d9; color: #f6f9fb; font-size: .9rem; font-weight: 550; line-height: 1.4; white-space: nowrap; box-shadow: 0 1px 6px #0006; }
 .aim-low .aim-label { top: auto; bottom: 46px; }
 .aim-on .aim-label { animation: aim-label .3s .12s ease-out both; }
 .aim-label b { font-weight: 550; }
-.aim-label kbd { min-width: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 99px; background: #ffd54a; color: #1c1503; font: inherit; font-size: 13px; font-weight: 700; line-height: 22px; text-align: center; }
+.aim-label kbd { min-width: 1.4rem; padding: 0 .4rem; box-sizing: border-box; border-radius: 99px; background: #ffd54a; color: #1c1503; font: inherit; font-size: .82rem; font-weight: 700; line-height: 1.4rem; text-align: center; }
 .aim-dive .aim-label { opacity: 0; transition: opacity .15s; animation: none; }
 /* Fingers need a larger mark than a mouse pointer. */
 .aim-touch button { left: -64px; top: -64px; width: 128px; height: 128px; }

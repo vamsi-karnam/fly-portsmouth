@@ -22,7 +22,7 @@ const GULL = 9;
 /** Heights above the gull from which the picture can be taken, metres. A wall at the quay is often no longer in the way. */
 const LIFTS = [0, 3, 6];
 /** The layout of a small screen: a small card, and a touch on it opens the large one in the album. */
-const small = matchMedia('(max-width: 900px), (max-height: 480px)');
+const small = matchMedia('(max-width: 56.25em), (max-height: 30em)');
 
 interface Target {
   l: LandmarkInfo;
