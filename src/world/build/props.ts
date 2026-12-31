@@ -3,7 +3,7 @@ import { CHUNK_SIZE, CONTROL, GROUND, PLACE, ROAD_FLAG, type PlaceData, type Roa
 import { LOWEST_STREET } from '../../core/geo';
 import { hash2 } from '../../core/rng';
 import { isMotor, type RegionIndex } from './city-index';
-import { pointAt, tightBox, type RoadTopology } from './markings';
+import { crossingsOn, pointAt, tightBox, type RoadTopology } from './markings';
 import { LAMP_STRIDE, type Area, type LampList } from './prepare';
 import type { SolidBuffer } from './solid-buffer';
 
@@ -82,22 +82,23 @@ export function chunkProps(
     for (let k = start[e]!; k < start[e + 1]!; k++) line.push(xs[k]!, zs[k]!);
     const length = s.topology.length[e]!;
     const half = s.roads.width[e]! / 2;
+    const crossings = crossingsOn(e, controls, s.roads, s.topology);
     for (const c of list) {
       const type = s.roads.controls.type[c]!;
       const at = s.roads.controls.at[c]!;
       const dir = s.roads.controls.dir[c]!;
-      if (type === CONTROL.zebra) {
-        if (at < 1.2 || at > length - 1.2) continue;
-        const p = pointAt(line, at);
+      const people = type === CONTROL.crossingSignal;
+      const crossing = crossings.find((o) => o.control === c);
+      if (crossing?.zebra) {
+        if (!crossing.middle) continue;
+        const p = pointAt(line, crossing.at);
         for (const side of [1, -1]) {
           const x = p.x - p.tz * (half + 0.6) * side, z = p.z + p.tx * (half + 0.6) * side;
           if (inside(x, z)) belisha(out.at(x, s.height(x, z), z));
         }
         continue;
       }
-      if (type !== CONTROL.signal && type !== CONTROL.crossingSignal) continue;
-      const people = type === CONTROL.crossingSignal;
-      if (people && (at < 1.2 || at > length - 1.2)) continue;
+      if (type !== CONTROL.signal && !(people && crossing)) continue;
       const tb = s.topology.trim[e * 2 + 1]!, ta = s.topology.trim[e * 2]!;
       const oneway = (s.roads.flags[e]! & ROAD_FLAG.oneway) !== 0;
       const post = (where: number, direction: number) => {
@@ -120,9 +121,9 @@ export function chunkProps(
           headKind.push(1);
         }
       };
-      if (people) {
-        post(at - 2.4, 1);
-        post(at + 2.4, -1);
+      if (crossing) {
+        if (crossing.before) post(crossing.at - Math.min(2.4, crossing.at * 0.6), 1);
+        if (crossing.behind) post(crossing.at + Math.min(2.4, (length - crossing.at) * 0.6), -1);
       } else {
         const b = Math.min(at, length - tb - 1.2), a = Math.max(at, ta + 1.2);
         if (dir >= 0 && at > length * 0.4 && b > 3) post(b, 1);

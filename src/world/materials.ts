@@ -450,6 +450,11 @@ export function markingMaterial(): MeshLambertMaterial {
         paint = vec3( 0.68, 0.47, 0.06 );
       }
       else if ( ${is(MARK.zebra)} ) { a = dash( s - 0.35, 0.55, 1.1, fw.y ) * span( x, - hw, hw, fw.x ); }
+      else if ( ${is(MARK.zigzag)} ) {
+        // Each stroke is 2 m long and goes from one side of the strip to the other.
+        float lean = hw - 0.07;
+        a = span( x - lean * ( abs( mod( s, 4.0 ) - 2.0 ) - 1.0 ), - 0.06, 0.06, fw.x + lean * fw.y );
+      }
       else if ( ${is(MARK.giveWay)} ) {
         // Two broken lines at a give way, one before a zebra crossing.
         float lines = hw > 0.3 ? span( abs( x ), 0.12, 0.32, fw.x ) : span( abs( x ), 0.0, 0.1, fw.x );

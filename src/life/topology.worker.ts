@@ -3,6 +3,6 @@ import type { RoadData } from '../core/city';
 import { roadTopology } from '../world/build/markings';
 
 self.onmessage = (e: MessageEvent<RoadData>) => {
-  const t = roadTopology(e.data);
-  postMessage(t, { transfer: [t.trim.buffer, t.yields.buffer, t.length.buffer] });
+  const { trim, yields, length } = roadTopology(e.data);
+  postMessage({ trim, yields, length }, { transfer: [trim.buffer, yields.buffer, length.buffer] });
 };

@@ -11,7 +11,7 @@ import type { Area } from './prepare';
 
 /** Patterns of the marking shader (render/markings.ts uses the same numbers). */
 export const MARK = {
-  dash: 0, solid: 1, doubleYellow: 2, zebra: 3, giveWay: 4, stop: 5, studs: 6, busBox: 7, pitch: 8, longDash: 9, rail: 10, cycle: 11, bay: 12, arrow: 13,
+  dash: 0, solid: 1, doubleYellow: 2, zebra: 3, giveWay: 4, stop: 5, studs: 6, busBox: 7, pitch: 8, longDash: 9, rail: 10, cycle: 11, bay: 12, zigzag: 13,
 } as const;
 
 export interface MarkingMesh {
@@ -28,6 +28,8 @@ export interface RoadTopology {
   trim: Float32Array;
   /** 1 when this end gives way to a bigger road. */
   yields: Uint8Array;
+  /** The other edge end where exactly two roads meet: one street in two pieces. Otherwise -1. */
+  joint: Int32Array;
   length: Float32Array;
 }
 
@@ -40,6 +42,7 @@ export function roadTopology(roads: RoadData): RoadTopology {
   const length = new Float32Array(roads.count);
   const trim = new Float32Array(roads.count * 2);
   const yields = new Uint8Array(roads.count * 2);
+  const joint = new Int32Array(roads.count * 2).fill(-1);
   const ends = new Map<number, number[]>();
   for (let e = 0; e < roads.count; e++) {
     for (let k = start[e]!; k < start[e + 1]! - 1; k++) length[e]! += Math.hypot(xs[k + 1]! - xs[k]!, zs[k + 1]! - zs[k]!);
@@ -60,6 +63,7 @@ export function roadTopology(roads: RoadData): RoadTopology {
     return [dx / l, dz / l];
   };
   for (const list of ends.values()) {
+    if (list.length === 2) [joint[list[0]!], joint[list[1]!]] = [list[1]!, list[0]!];
     if (list.length < 3) continue;
     for (const end of list) {
       const e = end >> 1;
@@ -90,8 +94,68 @@ export function roadTopology(roads: RoadData): RoadTopology {
       yields[end] = bigger ? 1 : 0;
     }
   }
-  return { trim, yields, length };
+  return { trim, yields, joint, length };
 }
+
+/** A place on this edge where people cross. */
+export interface CrossingHere {
+  control: number;
+  zebra: boolean;
+  /** Metres from the start of the edge. */
+  at: number;
+  /** The road before the crossing (towards a) and behind it (towards b) belongs to this edge. */
+  before: boolean;
+  behind: boolean;
+  /** This edge draws the things that stand in the middle. */
+  middle: boolean;
+  /** At traffic lights, where the zigzag lines are left out. */
+  lights: boolean;
+}
+
+/** Nearer to the end of an edge than this, a crossing lies on the end, metres. */
+const ON_END = 1.2;
+
+/**
+ * The crossings on an edge. Most of them lie exactly where the map cuts a street into two pieces. Both pieces know such
+ * a crossing: each draws its own side, and the first one the middle. At the node of a junction there is no room for it.
+ */
+export function crossingsOn(e: number, controls: ReadonlyMap<number, readonly number[]>, roads: RoadData, topology: RoadTopology): CrossingHere[] {
+  const out: CrossingHere[] = [];
+  const length = topology.length[e]!;
+  const { type, at } = roads.controls;
+  const lights = (edge: number) => (controls.get(edge) ?? []).some((c) => type[c] === CONTROL.signal);
+  for (const c of controls.get(e) ?? []) {
+    if (type[c] !== CONTROL.zebra && type[c] !== CONTROL.crossingSignal) continue;
+    const zebra = type[c] === CONTROL.zebra;
+    const start = at[c]! <= ON_END, end = at[c]! >= length - ON_END;
+    if (!start && !end) {
+      out.push({ control: c, zebra, at: at[c]!, before: true, behind: true, middle: true, lights: lights(e) });
+      continue;
+    }
+    const other = topology.joint[e * 2 + (start ? 0 : 1)]!;
+    if (other < 0 || (start && end)) continue;
+    out.push({ control: c, zebra, at: start ? 0 : length, before: end, behind: start, middle: e < other >> 1, lights: lights(e) || lights(other >> 1) });
+  }
+  return out;
+}
+
+/** What is left of a line when some parts of it are taken away. */
+export function remains(from: number, to: number, taken: readonly (readonly [number, number])[]): [number, number][] {
+  const out: [number, number][] = [];
+  let at = from;
+  for (const [a, b] of [...taken].sort((p, q) => p[0] - q[0])) {
+    if (b <= at || a >= to) continue;
+    if (a > at) out.push([at, a]);
+    at = b;
+  }
+  if (at < to) out.push([at, to]);
+  return out;
+}
+
+/** The zigzag lines end here, metres from the crossing. Nobody parks nearer than that (src/life/sim/parking.ts). */
+const ZIGZAG_END = 13;
+/** From the middle of a crossing to the line where the traffic waits, metres. */
+const WAIT = { zebra: 2.6, signal: 3 } as const;
 
 type Height = (x: number, z: number) => number;
 
@@ -216,10 +280,31 @@ export function markings(edges: readonly number[], controls: ReadonlyMap<number,
     const yieldA = topology.yields[e * 2]! && ta > 0;
     const yieldB = topology.yields[e * 2 + 1]! && tb > 0;
 
+    // At a crossing the zigzag lines take the place of the middle line and of the yellow ones.
+    const crossings = crossingsOn(e, controls, roads, topology);
+    const middle = !oneway && lanes > 2 && roads.lanesB[e]! > 0 ? -half + (width * roads.lanesF[e]!) / lanes : 0;
+    const taken: [number, number][] = [];
+    for (const c of crossings) {
+      const wait = c.zebra ? WAIT.zebra : WAIT.signal;
+      for (const way of [c.before && -1, c.behind && 1]) {
+        if (!way) continue;
+        const room = way < 0 ? c.at - (ta ? ta + 2.2 : 0) : length - (tb ? tb + 2.2 : 0) - c.at;
+        const far = Math.min(room, ZIGZAG_END), zigzag = !c.lights && far - wait > 4;
+        const [a, b] = way < 0 ? [c.at - far, c.at - wait - 0.4] : [c.at + wait + 0.4, c.at + far];
+        const reach = zigzag ? far : Math.min(room, wait);
+        taken.push(way < 0 ? [c.at - reach, c.at] : [c.at, c.at + reach]);
+        if (!zigzag) continue;
+        for (const offset of oneway ? [0.45 - half, half - 0.45] : [0.45 - half, middle, half - 0.45]) out.along(line, a, b, offset, 0.24, MARK.zigzag, 0, height);
+      }
+    }
+    /** A line along the street with gaps at the crossings. Its dashes go on as if there were no gap. */
+    const street = (a: number, b: number, offset: number, halfWidth: number, kind: number) => {
+      for (const [p, q] of remains(a, b, taken)) out.along(line, p, q, offset, halfWidth, kind, p - a, height);
+    };
+
     // Middle and lane lines.
     if (main && !oneway && width > 5) {
-      const middle = lanes > 2 && roads.lanesB[e]! > 0 ? -half + (width * roads.lanesF[e]!) / lanes : 0;
-      out.along(line, yieldA ? from : 0, yieldB ? to : length, middle, 0.06, lanes > 2 || length < 40 ? MARK.longDash : MARK.dash, 0, height);
+      street(yieldA ? from : 0, yieldB ? to : length, middle, 0.06, lanes > 2 || length < 40 ? MARK.longDash : MARK.dash);
     } else if (cls === ROAD.residential && !oneway && width > 4.8) {
       // Side streets have a short warning line at the mouth only.
       if (yieldA) out.along(line, from, Math.min(to, from + 9), 0, 0.05, MARK.longDash, 0, height);
@@ -241,10 +326,10 @@ export function markings(edges: readonly number[], controls: ReadonlyMap<number,
       for (const side of [1, -1]) {
         const at = side * (half - 0.32);
         const a = ta ? ta + 2.2 : 0, b = length - (tb ? tb + 2.2 : 0);
-        if (all) out.along(line, a, b, at, 0.16, MARK.doubleYellow, 0, height);
+        if (all) street(a, b, at, 0.16, MARK.doubleYellow);
         else {
-          if (ta) out.along(line, a, Math.min(b, a + 9), at, 0.16, MARK.doubleYellow, 0, height);
-          if (tb) out.along(line, Math.max(a, b - 9), b, at, 0.16, MARK.doubleYellow, 0, height);
+          if (ta) street(a, Math.min(b, a + 9), at, 0.16, MARK.doubleYellow);
+          if (tb) street(Math.max(a, b - 9), b, at, 0.16, MARK.doubleYellow);
         }
       }
     }
@@ -261,21 +346,25 @@ export function markings(edges: readonly number[], controls: ReadonlyMap<number,
     if (yieldA && !(oneway && !roads.lanesB[e]) && length > 8) across(ta + 0.7, -1, MARK.giveWay, 0.35);
     if (yieldB && length > 8) across(length - tb - 0.7, 1, MARK.giveWay, 0.35);
 
+    for (const { zebra, at, before, behind, middle: whole } of crossings) {
+      const wait = zebra ? WAIT.zebra : WAIT.signal;
+      if (zebra && whole) {
+        const p = pointAt(line, at);
+        out.line(p.x - p.tz * -half, p.z + p.tx * -half, p.x - p.tz * half, p.z + p.tx * half, 1.5, MARK.zebra, 0, height);
+      }
+      for (const way of [before && -1, behind && 1]) {
+        if (!way) continue;
+        const room = way < 0 ? at : length - at;
+        if (!zebra && room > 1.6) across(at + 1.4 * way, 1, MARK.studs, 0.1, true);
+        // Only the traffic that arrives has a line to wait at.
+        if (room > wait + 0.6 && !(oneway && way > 0)) across(at + wait * way, -way, zebra ? MARK.giveWay : MARK.stop, zebra ? 0.2 : 0.15);
+      }
+    }
     for (const c of controls.get(e) ?? []) {
       const type = roads.controls.type[c]!;
       const at = roads.controls.at[c]!;
       const dir = roads.controls.dir[c]!;
-      if (type === CONTROL.zebra && at > 1.2 && at < length - 1.2) {
-        const p = pointAt(line, at);
-        out.line(p.x - p.tz * -half, p.z + p.tx * -half, p.x - p.tz * half, p.z + p.tx * half, 1.5, MARK.zebra, 0, height);
-        across(at - 2.6, 1, MARK.giveWay, 0.2);
-        if (!oneway) across(at + 2.6, -1, MARK.giveWay, 0.2);
-      } else if (type === CONTROL.crossingSignal && at > 1.2 && at < length - 1.2) {
-        across(at - 1.4, 1, MARK.studs, 0.1, true);
-        across(at + 1.4, 1, MARK.studs, 0.1, true);
-        across(at - 3, 1, MARK.stop, 0.15);
-        if (!oneway) across(at + 3, -1, MARK.stop, 0.15);
-      } else if (type === CONTROL.signal || type === CONTROL.stop) {
+      if (type === CONTROL.signal || type === CONTROL.stop) {
         // A signal on the junction node stands at the end of the edge: move the line back out of the junction.
         const b = Math.min(at, length - tb - 1.6), a = Math.max(at, ta + 1.6);
         if (dir >= 0 && at > length * 0.4 && b > 3) across(b, 1, MARK.stop, 0.15);
