@@ -1,5 +1,5 @@
 /** The running lines: smooth curves with heights, made from the knots in data/track.ts. No drawing here. */
-import { PIECES, ROUTES } from './data/track';
+import { PIECES, ROUTES } from './tables/track';
 
 const ABC = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_';
 

@@ -4,7 +4,7 @@
 
 trains.json: calls of every train in the published table "Fareham and Havant to Portsmouth, 13 December 2026 until 15 May
 2027". notices: folder with the text (pdftotext -table) of the carriage working notices, for length, unit and platform of
-the trains of one operator. plan.json and profile.json: from track.py and heights.mjs. Writes src/rail/data/trains.ts.
+the trains of one operator. plan.json and profile.json: from track.py and heights.mjs. Writes src/rail/tables/trains.ts.
 
 Exact: which trains run, where they call and at what minute. From the notices of autumn 2026, matched by the minute: length and
 unit class of most trains. Worked out here: platforms where the notices do not fit, the seconds, the empty trains that
@@ -301,6 +301,7 @@ def holds(t):
     yield from single
     if t.first in END:
         yield from ({"start": v, -1: w} for v in (40, 60, 90, 120) for w in (30, 60, 90, 120))
+        yield from ({"start": v, -1: w, -2: u} for v in (60, 90, 120) for w in (90, 120, 150) for u in (30, 60, 90))
     yield from ({**a, **b} for a in single[:20] for b in single[:20] if a.keys() != b.keys())
 
 
@@ -419,16 +420,19 @@ for day in ("wk", "sa", "su"):
     extra = []
     for terminal, platforms in (("PMH", "3451"), ("PMS", "34")):
         # Long turns as the notices show them, but shorter ones when the platforms would not be enough.
+        fewest = None
         for limit in (75, 60, 50, 40, 30, 20):
-            stays = turnrounds(trains, terminal, limit)
-            free = {p: -99 for p in platforms}
-            for a, b, *_ in stays:
+            option = turnrounds(trains, terminal, limit)
+            free, short = {p: -99 for p in platforms}, 0
+            for a, b, *_ in option:
                 p = min(platforms, key=lambda p: free[p])
                 if free[p] + 2 > a:
-                    break
-                free[p] = b
-            else:
-                break
+                    short += 1
+                else:
+                    free[p] = b
+            if fewest is None or short < fewest[0]:
+                fewest = short, limit, option
+        _, limit, stays = fewest
         report[f"{day} {terminal} longest turn, minutes"] = limit
         for *_, i, o in stays:
             report[f"{day} {terminal} {'turns' if i and o else 'empty in' if o else 'empty out'}"] += 1
@@ -437,12 +441,15 @@ for day in ("wk", "sa", "su"):
             wish = (s[3] and s[3].want) or (s[2] and s[2].want)
             options = [p for p in platforms if free[p] + 2 <= s[0]]
             if not options:
-                p = min(platforms, key=lambda p: free[p])
-                report[f"{day} {terminal} NO PLATFORM"] += 1
-                print("no platform", day, terminal, s[0] // 60, s[0] % 60, free)
-            else:
-                p = wish if wish in options else options[-1] if s[2] and s[2].op != "SW" else options[0]
-                report[f"{day} {terminal} platform {'as in the notice' if p == wish else 'chosen'}"] += 1
+                # No track is free for these trains, so the game leaves them out.
+                for t in s[2:]:
+                    if t:
+                        report[f"{day} {terminal} left out, no platform"] += 1
+                        print("left out", day, t.op, t.calls)
+                        trains.remove(t)
+                continue
+            p = wish if wish in options else options[-1] if s[2] and s[2].op != "SW" else options[0]
+            report[f"{day} {terminal} platform {'as in the notice' if p == wish else 'chosen'}"] += 1
             free[p] = s[1]
             for t in s[2:]:
                 if t:
@@ -553,7 +560,7 @@ def write(days):
         tables[day] = out
     size = sum(map(len, order)) + sum(map(len, tables.values()))
     print(len(order), "kinds of run,", size, "characters")
-    Path("src/rail/data/trains.ts").write_text(f'''/**
+    Path("src/rail/tables/trains.ts").write_text(f'''/**
  * Trains of a weekday, a Saturday and a Sunday. Made by tools/rail/timetable.py; do not edit by hand.
  * Source: the published table 18 of South Western Railway, "Fareham and Havant to Portsmouth, 13 December 2026 until 15 May
  * 2027", with the trains of all three operators:

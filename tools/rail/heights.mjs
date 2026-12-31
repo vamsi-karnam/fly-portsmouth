@@ -3,7 +3,7 @@
  *
  *   node tools/rail/heights.mjs C:/tmp/fp/rail-tmp/plan.json
  *
- * Reads the plan of track.py and the packed city files, and writes src/rail/data/track.ts. The heights come from the drawn
+ * Reads the plan of track.py and the packed city files, and writes src/rail/tables/track.ts. The heights come from the drawn
  * ground and bridge decks: the line never goes below them, fills the dips under short bridges and has gentle slopes. Two
  * places are set by hand, because their station models stand higher than the ground: the harbour pier and the viaduct of
  * Portsmouth & Southsea. At the level crossing of Cosham the rails lie in the road.
@@ -150,8 +150,8 @@ const text = knots.map((line) => [0, 1, 2].map((c) => {
   }).join('');
 }).join(' '));
 const routes = Object.entries(plan.routes).map(([name, list]) => `${name}:${list.join(',')}`).join(' ');
-mkdirSync('src/rail/data', { recursive: true });
-writeFileSync('src/rail/data/track.ts', `/**
+mkdirSync('src/rail/tables', { recursive: true });
+writeFileSync('src/rail/tables/track.ts', `/**
  * Railway lines of the city. Made by tools/rail/track.py and tools/rail/heights.mjs; do not edit by hand.
  * Lines: (c) OpenStreetMap contributors, ODbL. Heights: from the terrain of the game (Environment Agency LIDAR).
  *

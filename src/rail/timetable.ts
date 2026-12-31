@@ -1,11 +1,11 @@
 /**
  * Which trains run now, and where. Everything is a pure function of the clock, so a jump in time or the time lapse is
- * always right. The data is in data/trains.ts. No drawing here.
+ * always right. The data is in tables/trains.ts. No drawing here.
  *
  * Exact: the trains, their calls and the minutes. Between two calls a train speeds up, runs at the speed that fits the
  * minutes, and brakes; so the running speed is worked out, not measured.
  */
-import { DAYS, RUNS } from './data/trains';
+import { DAYS, RUNS } from './tables/trains';
 import { lines, unpack, type Route } from './line';
 
 const DAY = 86_400, TEN = 10;
