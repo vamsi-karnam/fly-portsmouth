@@ -110,7 +110,7 @@ export function buildNear(model: Model, kit = nearKit(model)): { group: Group; k
 }
 
 /** Time in one frame to build shapes while the player flies, milliseconds. */
-const SLICE = 4;
+const SLICE = 3;
 
 /** Frames at the start in which every material is drawn once, out of sight. */
 export const WARM_FRAMES = 12;
