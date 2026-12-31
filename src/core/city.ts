@@ -2,6 +2,7 @@
  * City data: loads the .fpb files in /city and gives typed, decoded views to all systems.
  * The data is an ODbL derivative of OpenStreetMap. See city/README.md.
  */
+import { clearTracks } from './on-track';
 import { decodeLines, loadContainer, type Column, type Container, type Lines } from './container';
 
 export const REGION_SIZE = 2000;
@@ -458,7 +459,7 @@ export class CityStore {
     const key = `${i}_${j}`;
     let promise = this.regions.get(key);
     if (!promise) {
-      promise = loadContainer<{ i: number; j: number }>(this.url(`region_${key}`)).then(decodeRegion);
+      promise = loadContainer<{ i: number; j: number }>(this.url(`region_${key}`)).then(decodeRegion).then(clearTracks);
       promise.catch(() => this.regions.delete(key));
       this.regions.set(key, promise);
     }
