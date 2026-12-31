@@ -236,7 +236,7 @@ with sync_playwright() as pw:
     g.on("pageerror", lambda e: log.append("pageerror " + str(e)[:200]))
     g.on("crash", lambda *_: fault("the page crashed"))
     empty = "" if a.what in ("streaks", "snacks") else "&empty=1"
-    g.goto(f"{a.url}?autostart=1&debug=1&seed=7&tide=1&wind=2,-1&quality={a.level}&time={a.time}&weather={a.weather}{empty}{a.extra}")
+    g.goto(f"{a.url}?autostart=1&debug=1&seed=7&tide=1&wind=2,-1&quality={a.level}&time={a.time}&weather={a.weather}{empty}{a.extra}", wait_until="commit")
     g.wait_for_function("window.__fp && window.__fp.ctx.world.ready", timeout=60000)
     time.sleep(1.5)
     g.evaluate((HERE / "pilot.js").read_text(encoding="utf8") + "; 1")
