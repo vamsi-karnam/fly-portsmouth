@@ -463,6 +463,8 @@ export function makePlots(cx: number, cz: number, { roads, areas, streets, edges
     const terrace = b.type === BUILDING.terrace || shop;
     const X = (u: number, v: number) => ax + tx * u + nx * v, Z = (u: number, v: number) => az + tz * u + nz * v;
     const own = kindAt(X((w0 + w1) / 2, rear - 1.2), Z((w0 + w1) / 2, rear - 1.2));
+    // A hut in a railway yard has no garden.
+    if (own === GROUND.rail && kindAt(X((w0 + w1) / 2, 1.5), Z((w0 + w1) / 2, 1.5)) === GROUND.rail) return null;
 
     // Side to side. Houses of one row share the line between them; the house on the right side of it draws it.
     const mid = rear / 2;
