@@ -1,5 +1,4 @@
 import { readFileSync, statSync } from 'node:fs';
-import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { plainHunt } from '../src/audio/ambience';
 import { chime } from '../src/audio/chime';
@@ -18,7 +17,8 @@ import { HumMap, songbirds, thunderAt, trafficAt } from '../src/audio/town';
 import { engineRate, motorFor, MOTORS, Vehicles } from '../src/audio/vehicles';
 import { Voices } from '../src/audio/voices';
 import { decodeGround, decodeRoads, decodeTerrain } from '../src/core/city';
-import { parseContainer, type Container } from '../src/core/container';
+import type { Container } from '../src/core/container';
+import { readCity } from './city-file';
 import type { LineGroup, SoundId } from '../src/core/contracts';
 import { Rng } from '../src/core/rng';
 
@@ -331,8 +331,7 @@ describe('recipes', () => {
 // ---------------------------------------------------------------- the city around the gull
 
 const open = <M>(name: string): Container<M> => {
-  const raw = gunzipSync(readFileSync(file(`city/${name}.fpb`)));
-  return parseContainer<M>(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
+  return readCity<M>(file(`city/${name}.fpb`));
 };
 
 describe('shore and streets', () => {

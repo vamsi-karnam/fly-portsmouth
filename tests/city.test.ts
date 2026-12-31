@@ -5,19 +5,18 @@
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { gunzipSync } from 'node:zlib';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   BUILDING, BUILDING_FLAG, decodeGround, decodePlaces, decodeRegion, decodeRoads, decodeTerrain, GROUND, PLACE, REGION_SIZE, ROAD, ROAD_FLAG, ROOF,
   type GroundData, type Manifest, type PlaceData, type RegionData, type RoadData, type TerrainData,
 } from '../src/core/city';
-import { parseContainer, type Container } from '../src/core/container';
+import type { Container } from '../src/core/container';
+import { readCity } from './city-file';
 
 const folder = resolve(process.env.FP_CITY_OUT ?? 'city');
 
 function open<M>(name: string): Container<M> {
-  const raw = gunzipSync(readFileSync(resolve(folder, `${name}.fpb`)));
-  return parseContainer<M>(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
+  return readCity<M>(resolve(folder, `${name}.fpb`));
 }
 
 let manifest: Manifest;
@@ -74,8 +73,9 @@ describe('files', () => {
     const region = files.filter((f: string) => f.startsWith('region')).reduce((a: number, f: string) => a + size[f]!, 0);
     console.log(`terrain ${size['terrain.fpb']}, roads ${size['roads.fpb']}, ground ${size['ground.fpb']}, places ${size['places.fpb']}, `
       + `${regions.length} regions ${region}, total ${total} bytes`);
-    expect(total).toBeLessThan(2_000_000);
-    expect(size['roads.fpb']).toBeLessThan(330_000);
+    // The build writes gzip files. The game gets them from the coder in src/core/squeeze.
+    expect(total).toBeLessThan(process.env.FP_CITY_OUT ? 2_000_000 : 1_120_000);
+    expect(size['roads.fpb']).toBeLessThan(process.env.FP_CITY_OUT ? 330_000 : 170_000);
   });
 
   it('lists every region once with the right count', () => {

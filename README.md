@@ -94,7 +94,7 @@ you will find out about. Start opens the menu and Select opens the map.
 | Gosport ferry, hovercraft, and the boats to the Isle of Wight and Hayling Island | The published timetables, read in December 2026 |
 | How many vehicles of each type | Department for Transport counts for 2025 |
 
-The city has about 75,000 buildings, 26,000 trees and 881 km of streets, in less than 2 MB of data.
+The city has about 75,000 buildings, 26,000 trees and 881 km of streets, in 1.1 MB of data.
 
 Some things are estimates. About 45,600 houses, mostly in the long terraces, have no outline in the open map, so their
 outlines come from the laser survey. Windows, doors, colours and the backs of buildings are a best guess from the type and age of a building. Traffic

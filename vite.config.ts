@@ -1,4 +1,5 @@
-import { defineConfig, type Plugin } from 'vite';
+import type { Plugin } from 'vite';
+import { defineConfig } from 'vitest/config';
 
 /**
  * Link previews need full addresses. Render gives its own address of the site to each build. SITE_URL is for a domain of your own.
@@ -33,6 +34,8 @@ export default defineConfig({
     license: { fileName: 'third-party-licences.md' },
   },
   worker: { format: 'es' },
+  // The ignored folder data/ can hold old experiments.
+  test: { include: ['tests/**/*.test.ts'], testTimeout: 30_000, hookTimeout: 60_000 },
   server: {
     host: '127.0.0.1',
     watch: {

@@ -32,8 +32,10 @@ export function checkBrowser(): boolean {
     return false;
   }
   // Some browsers do not call their software slow, but they give its name.
-  const names = gl.getExtension('WEBGL_debug_renderer_info');
-  if (BY_PROCESSOR.test(String(gl.getParameter(names ? names.UNMASKED_RENDERER_WEBGL : gl.RENDERER)))) graphics.software = true;
+  let name = String(gl.getParameter(gl.RENDERER));
+  const more = name.startsWith('WebKit') && gl.getExtension('WEBGL_debug_renderer_info');
+  if (more) name = String(gl.getParameter(more.UNMASKED_RENDERER_WEBGL));
+  if (BY_PROCESSOR.test(name)) graphics.software = true;
   gl.getExtension('WEBGL_lose_context')?.loseContext();
   return true;
 }

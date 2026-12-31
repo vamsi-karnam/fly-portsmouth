@@ -53,7 +53,7 @@ Businesses have no names in the data, so that the game shows no real brands.
 ## Files
 
 `manifest.json` lists the files, the number of buildings by source and the attribution. The binary format is described in
-[docs/data-format.md](../docs/data-format.md). The total download is below 2 MB.
+[docs/data-format.md](../docs/data-format.md). The total download is 1.1 MB.
 
 ## How to build it again
 

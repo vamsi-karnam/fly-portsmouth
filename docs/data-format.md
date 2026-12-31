@@ -1,7 +1,8 @@
 # City data format
 
 The game loads the city from `/city`. All files are made by `tools/citydata/build_city.py` from open data. The build
-writes to `data/cache/city-build`; `publish.py` then swaps the finished files into `/city` and compares their hashes.
+writes to `data/cache/city-build`; `publish.py` then packs the finished files for the game, swaps them into `/city` and
+compares their hashes.
 
 Code reads these files only through `src/core/city.ts`. The columns below can change; the decoded types there stay.
 
@@ -15,14 +16,15 @@ Code reads these files only through `src/core/city.ts`. The columns below can ch
 
 ## Container (`.fpb`)
 
-`gzip( "FPB1" | uint32 headerLength | JSON header | zero padding to 4 bytes | sections )`
+A plain file is `"FPB1" | uint32 headerLength | JSON header | zero padding to 4 bytes | sections`. The build stores it with
+gzip. The files in `/city` are packed again: `"FPB2"` and then one stream of the coder in `src/core/squeeze`.
 
 The header is `{ "kind", "meta", "sections": { name: [type, byteOffset, length] } }`. Offsets count from the
 first byte after the padding. Types: `i8 u8 i16 u16 i32 u32 f32`, little-endian. Sections start on 4-byte limits.
 
 ### How numbers are packed
 
-gzip works best on columns where most bytes are equal, so larger integers are stored in three ways.
+Columns where most bytes are equal pack best, so larger integers are stored in three ways.
 
 - **Byte columns.** `name` is stored as `namel` (low byte), `nameh` (high byte) and, for 3-byte numbers, `namet` (top
   byte), in two's complement.
@@ -35,6 +37,24 @@ gzip works best on columns where most bytes are equal, so larger integers are st
 - **Grids.** Row by row. `guess = (left + up) >> 1` (a missing `up` counts as 0; the `left` of the first column is the
   value above it; the very first is 0). The value is `guess + stored * step`, with `step` = 3 for `guess >= 20`, 5 for
   `guess > -35`, else 9. Land is exact to 0.1 m, the ground between the tides to 0.2 m, the sea bed to 0.4 m.
+
+### How the files are packed for the game
+
+gzip looks for repeated bytes, but the city is numbers. The coder in `src/core/squeeze` knows what each column means:
+
+- `columns.ts` says which earlier numbers are a hint for the next one. A wall runs along the wall two places before it, so the
+  second coordinate follows from the first. A height follows from the slopes around it. The height of a roof follows from its shape.
+- `coder.ts` turns each number into a few yes-or-no questions. Every hint gives a guess from what came in similar places
+  before, a small mixer weighs the guesses, and an arithmetic coder stores only how wrong the mix was.
+- `file.ts` writes the plain file again, byte for byte. The rest of the game does not know that the file was packed.
+- `tools/citydata/squeeze.ts` packs. It runs the same functions, unpacks each result and compares it with the source.
+
+All files together: 1.63 MB with gzip, 1.07 MB with the coder. Terrain needs about 0.2 s on a laptop, a full region less than
+0.1 s, in workers (`src/core/unpack.ts`). The arithmetic is the same in every browser because it uses only integers, `+ - * /`
+and tables made from them. Do not use `Math.exp`, `Math.log`, `Math.pow` or `Math.hypot` there: their last digits differ.
+
+A new column needs an entry in the lists of `file.ts` and a line in `columns.ts`. A change of the coder needs all files packed
+again: `publish.py` does it.
 
 ## Files
 

@@ -1,10 +1,9 @@
 /// <reference types="node" />
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { BUILDING_FLAG, decodeRegion, type CityStore, type Manifest, type RegionData } from '../src/core/city';
-import { parseContainer } from '../src/core/container';
+import { readCity } from './city-file';
 import { SPAWN } from '../src/core/geo';
 import { CATALOGUE } from '../src/landmarks/catalogue';
 import footprints from '../src/landmarks/footprints.json';
@@ -128,8 +127,7 @@ describe('footprints', () => {
     const land = built.filter((b) => !b.model.floats);
     const found: { id: string; x: number; z: number; text: string }[] = [];
     for (const { i, j } of manifest.regions) {
-      const raw = gunzipSync(readFileSync(resolve(city, `region_${i}_${j}.fpb`)));
-      const r = decodeRegion(parseContainer(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer));
+      const r = decodeRegion(readCity(resolve(city, `region_${i}_${j}.fpb`)));
       for (let b = 0; b < r.count; b++) {
         if (r.flags[b]! & BUILDING_FLAG.landmark) continue;
         const from = r.rings.start[b]!, to = r.rings.start[b + 1]!;

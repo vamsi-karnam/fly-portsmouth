@@ -13,7 +13,7 @@ import { Coder } from '../../src/core/squeeze/coder.ts';
 import { pass, readPlain, unsqueeze } from '../../src/core/squeeze/file.ts';
 
 /** Writes bits where the coder of the game reads them. */
-class Packer extends Coder {
+export class Packer extends Coder {
   private readonly out: number[] = [];
   private low = 0;
   private range = 0x7fffffff;

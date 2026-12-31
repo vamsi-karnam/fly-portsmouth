@@ -1,8 +1,9 @@
 /**
  * Reader for the ".fpb" container (Fly Portsmouth binary). See docs/data-format.md.
- * File = gzip( "FPB1" | uint32 headerLength | JSON header | padding to 4 | sections ).
+ * Plain file = "FPB1" | uint32 headerLength | JSON header | padding to 4 | sections. The coder in src/core/squeeze packs it.
  */
 import { again } from './again';
+import { unpack } from './unpack';
 
 export type Column = Int8Array | Uint8Array | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array;
 
@@ -16,11 +17,6 @@ export interface Container<M = Record<string, unknown>> {
   meta: M;
   col<T extends Column = Column>(name: string): T;
   has(name: string): boolean;
-}
-
-export async function gunzip(data: ArrayBuffer): Promise<ArrayBuffer> {
-  const stream = new Response(data).body!.pipeThrough(new DecompressionStream('gzip'));
-  return new Response(stream).arrayBuffer();
 }
 
 export function parseContainer<M>(raw: ArrayBuffer): Container<M> {
@@ -48,7 +44,7 @@ export function loadContainer<M>(url: string): Promise<Container<M>> {
   return again(async () => {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-    return parseContainer<M>(await gunzip(await response.arrayBuffer()));
+    return parseContainer<M>(await unpack(await response.arrayBuffer()));
   });
 }
 

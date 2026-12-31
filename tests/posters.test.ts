@@ -1,10 +1,9 @@
 /// <reference types="node" />
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { decodeRegion } from '../src/core/city';
-import { parseContainer } from '../src/core/container';
+import { readCity } from './city-file';
 import { PHONE } from '../src/ui/poster-art';
 import { before, foundPosters, HUNT, huntMedal, inPicture, nearestPoster, nextMedal, openView, POSTERS, readable, WIDTH } from '../src/ui/poster-rule';
 import { defaultProgress, readSave } from '../src/ui/store';
@@ -83,8 +82,7 @@ describe('posters of Pompey Billy', () => {
 
   it.skipIf(!hasCity)('hangs on real walls, and the boards stand in the open', () => {
     const regions = readdirSync(CITY).filter((f) => /^region_.*\.fpb$/.test(f)).map((f) => {
-      const raw = gunzipSync(readFileSync(resolve(CITY, f)));
-      return decodeRegion(parseContainer(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer));
+      return decodeRegion(readCity(resolve(CITY, f)));
     });
     /** Distance to the nearest wall of any building, and whether the point is inside of one. */
     const nearest = (x: number, z: number) => {

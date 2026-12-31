@@ -12,7 +12,8 @@
     "skipLibCheck": true,
     "noEmit": true,
     "isolatedModules": true,
+    "allowImportingTsExtensions": true,
     "resolveJsonModule": true
   },
-  "include": ["src", "tests", "dev", "vite.config.ts"]
+  "include": ["src", "tests", "dev", "tools/**/*.ts", "vite.config.ts"]
 }

@@ -1,7 +1,10 @@
-"""Copy a finished build to /city and check it there.
+"""Pack a finished build for the game, copy it to /city and check it there.
 
-The build writes to data/cache/city-build. A build that stops halfway leaves the running game alone. The temporary
-file of each swap stays in the build folder, so /city never holds anything but the city.
+The build writes to data/cache/city-build. squeeze.ts packs its files into data/cache/city-packed and compares each of
+them with its source, so nothing is lost. A build that stops halfway leaves the running game alone. The temporary file
+of each swap stays in the folder of the packed files, so /city never holds anything but the city.
+
+Needs Node 22.18 or later.
 
 Usage:
     .venv/Scripts/python tools/citydata/publish.py [build folder]
@@ -11,6 +14,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -18,13 +23,21 @@ import fpb
 from common import BUILD, ROOT
 
 TARGET = ROOT / "city"
+PACKED = BUILD.parent / "city-packed"
 
 
 def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else ""
 
 
+def pack(build: Path, packed: Path = PACKED) -> Path:
+    subprocess.run(["node", str(ROOT / "tools/citydata/squeeze.ts"), str(build), str(packed)], check=True)
+    shutil.copyfile(build / "manifest.json", packed / "manifest.json")
+    return packed
+
+
 def publish(build: Path = BUILD, target: Path = TARGET) -> None:
+    build = pack(build)
     # The manifest goes last: it lists regions that must exist by then.
     regions = json.loads((build / "manifest.json").read_text("utf-8"))["regions"]
     names = ["terrain.fpb", "roads.fpb", "ground.fpb", "places.fpb", *(f"region_{r['i']}_{r['j']}.fpb" for r in regions), "manifest.json"]

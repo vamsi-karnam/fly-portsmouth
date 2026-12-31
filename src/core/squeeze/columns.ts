@@ -80,11 +80,9 @@ function grid(w: Walk, name: string, nx: number, nz: number): void {
       // Water and level ground: nothing changes around, so nearly always nothing changes here.
       if (!(a | b | c | d | slope | turn) && !coder.flag(v ? 1 : 0, kind * 3 + zone)) v = 0;
       else {
-        const farUp = row > 1 ? value[at - 2 * nx]! : up, farLeft = k > 1 ? value[at - 2]! : left;
         const e1 = clip(Math.round((slope * 2) / unit), 40), e2 = clip(Math.round((turn * 2) / unit), 40);
-        const e3 = clip(Math.round((2 * left - farLeft + 2 * up - farUp - 2 * guess) / unit), 40);
         const rough = Math.min(15, Math.abs(a) + Math.abs(b) + Math.abs(c) + Math.abs(d)) * 4 + zone;
-        coder.look(kind, 5, e1 * 64 + rough, e2 * 64 + rough, clip(a, 6) * 1024 + clip(b, 6) * 64 + clip(c, 3) * 8 + zone, e3 * 128 + e2, clip(e1, 12) * 1024 + clip(e2, 12) * 32 + clip(d, 7));
+        coder.look(kind, 3, e2 * 64 + rough, clip(a, 6) * 1024 + clip(b, 6) * 64 + clip(c, 3) * 8 + zone, clip(e1, 12) * 1024 + clip(e2, 12) * 32 + clip(d, 7));
         v = coder.number(v);
       }
       steps[at] = v;
@@ -116,12 +114,11 @@ function outlines(w: Walk): void {
       let end = 0;
       if (k === walls - 1 && k > 2) end = Math.round((1 - (sx * ax + sz * az) / (ax * ax + az * az || 1)) * main);
       const turn = Math.min(k, 5), left = Math.min(walls - k, 4), large = size(Math.abs(main));
-      const lastOne = k > 2 ? size(one[d - 1]!) : 0, lastTwo = k > 2 ? size(two[d - 1]!) : 0;
-      coder.look(along, 5, turn * 100 + corners, k * 1000 + n[i]!, turn * 10000 + lastOne * 100 + lastTwo, turn * 1000 + left * 100 + large, (paired ? 100000 : 0) + clip(k > 3 ? one[d - 2]! : 99, 100) * 10 + left);
+      coder.look(along, 3, turn * 100 + corners, turn * 1000 + left * 100 + large, (paired ? 100000 : 0) + clip(k > 3 ? one[d - 2]! : 99, 100) * 10 + left);
       const a = (one[d] = coder.number(one[d]! - end) + end);
       const short = main ? Math.round((a * side) / main) : 0;
       const share = main ? Math.min(20, Math.round((4 * Math.abs(a)) / Math.abs(main))) : 21, long = size(Math.abs(a - end));
-      coder.look(across, 5, turn * 100 + long, turn * 1000 + share * 10, turn * 100 + large, turn * 10000 + clip(miss, 9) * 100 + long, Math.min(3, k) * 100000 + clip(a, 30) * 100 + clip(short, 30));
+      coder.look(across, 4, turn * 1000 + share * 10, turn * 100 + large, turn * 10000 + clip(miss, 9) * 100 + long, Math.min(3, k) * 100000 + clip(a, 30) * 100 + clip(short, 30));
       miss = coder.number(two[d]! - short);
       two[d] = miss + short;
       wx[d] = dx[d]! - (paired ? ax : 0);
@@ -147,12 +144,12 @@ function borders(w: Walk, prefix: string, type: Int32Array): void {
       const xFirst = Math.abs(ax) >= Math.abs(az);
       const main = xFirst ? ax : az, side = xFirst ? az : ax, main2 = xFirst ? bx : bz, side2 = xFirst ? bz : bx, one = xFirst ? dx : dz, two = xFirst ? dz : dx;
       const turn = Math.min(k, 3), before = size(main) * 100 + size(side);
-      coder.look(along, 5, turn * 100 + t, before, before * 1000 + size(main2) * 30 + size(side2), clip(main, 60) * 200 + turn, t * 1000 + size(main));
+      coder.look(along, 3, turn * 100 + t, before, clip(main, 60) * 200 + turn);
       const a = (one[d] = coder.number(one[d]!));
       const straight = main ? clip(Math.round((a * side) / main), 3000) : 0;
       const bent = main2 && main ? clip(Math.round(a * ((2 * side) / main - side2 / main2)), 3000) : straight;
       const long = size(a);
-      coder.look(across, 5, long * 100 + t, long * 100 + size(straight), clip(a, 40) * 100 + clip(straight, 40), long * 10000 + before, clip(straight, 60) * 200 + clip(bent, 60));
+      coder.look(across, 4, long * 100 + t, long * 100 + size(straight), long * 10000 + before, clip(straight, 60) * 200 + clip(bent, 60));
       two[d] = coder.number(two[d]!);
       bx = ax;
       bz = az;
@@ -165,8 +162,8 @@ function borders(w: Walk, prefix: string, type: Int32Array): void {
 /** Points in the order of a walk through the city. */
 function points(w: Walk, x: string, z: string, hint: (i: number) => number): void {
   const { coder } = w;
-  const xs = w.numbers(x, (kind, i, p, q) => coder.look(kind, 4, 0, size(p), size(p) * 100 + size(q), hint(i)));
-  w.numbers(z, (kind, i, p) => coder.look(kind, 4, size(xs[i]!), size(p), size(xs[i]!) * 100 + size(p), hint(i) * 100 + size(xs[i]!)));
+  const xs = w.numbers(x, (kind, i) => coder.look(kind, 2, 0, hint(i)));
+  w.numbers(z, (kind, i, p) => coder.look(kind, 2, size(xs[i]!), size(p)));
 }
 
 // ---------------------------------------------------------------- files
@@ -178,9 +175,9 @@ const terrain = (w: Walk, meta: { fine: number[]; far: number[] }): void => {
 
 const ground = (w: Walk): void => {
   const { coder } = w;
-  const type = w.codes('type', (kind, _, p, q) => coder.look(kind, 3, p, p * 256 + q, 0));
-  w.codes('ring', (kind, i, p) => coder.look(kind, 3, type[i]!, type[i]! * 2 + p, type[i]! * 256 + (type[i - 1] ?? 0)));
-  w.numbers('n', (kind, i, p) => coder.look(kind, 4, type[i]!, size(p), type[i]! * 100 + size(p), 0));
+  const type = w.codes('type', (kind, _, p) => coder.look(kind, 1, p));
+  w.codes('ring', (kind, i, p) => coder.look(kind, 1, type[i]! * 2 + p));
+  w.numbers('n', (kind, i, p) => coder.look(kind, 2, type[i]!, size(p)));
   points(w, 'x', 'z', (i) => type[i]!);
   borders(w, '', type);
   const kinds = w.codes('ckind', (kind, _, p) => coder.look(kind, 1, p));
@@ -200,16 +197,16 @@ const ground = (w: Walk): void => {
 const roads = (w: Walk): void => {
   const { coder } = w;
   const cls = w.codes('cls', (kind, _, p, q) => coder.look(kind, 3, p, p * 256 + q, 0));
-  const name = w.numbers('name', (kind, i, p, q) => coder.look(kind, 4, p, cls[i]!, cls[i]! * 65536 + p, q));
+  const name = w.numbers('name', (kind, i, p, q) => coder.look(kind, 3, p, cls[i]!, q));
   // 1 when the edge before belongs to the same street.
   const same = (i: number) => (i && name[i] && name[i] === name[i - 1] ? 1 : 0);
-  const flags = w.numbers('flags', (kind, i, p) => coder.look(kind, 4, cls[i]!, cls[i]! * 65536 + p, name[i]! * 16 + cls[i]!, (p * 2 + same(i)) * 16 + cls[i]!));
-  w.numbers('layer', (kind, i, p) => coder.look(kind, 2, flags[i]!, cls[i]! * 16 + p));
-  const width = w.codes('width', (kind, i, p) => coder.look(kind, 4, cls[i]!, cls[i]! * 512 + p * 2 + same(i), flags[i]! * 16 + cls[i]!, name[i]! * 16 + cls[i]!));
+  const flags = w.numbers('flags', (kind, i, p) => coder.look(kind, 3, cls[i]!, cls[i]! * 65536 + p, name[i]! * 16 + cls[i]!));
+  w.numbers('layer', (kind, i) => coder.look(kind, 1, flags[i]!));
+  const width = w.codes('width', (kind, i) => coder.look(kind, 2, cls[i]!, flags[i]! * 16 + cls[i]!));
   w.codes('speed', (kind, i, p) => coder.look(kind, 3, cls[i]!, cls[i]! * 512 + p * 2 + same(i), name[i]! * 16 + cls[i]!));
-  const there = w.codes('lanesF', (kind, i) => coder.look(kind, 3, cls[i]! * 256 + width[i]!, flags[i]! * 16 + cls[i]!, width[i]! * 2048 + flags[i]!));
-  w.codes('lanesB', (kind, i) => coder.look(kind, 3, there[i]! * 4096 + (flags[i]! & 1) * 256 + width[i]!, flags[i]! * 16 + there[i]!, cls[i]! * 256 + width[i]!));
-  w.numbers('flow', (kind, i, p) => coder.look(kind, 4, cls[i]!, same(i) * 65536 + p, name[i]!, name[i]! * 65536 + p));
+  const there = w.codes('lanesF', (kind, i) => coder.look(kind, 2, cls[i]! * 256 + width[i]!, width[i]! * 2048 + flags[i]!));
+  w.codes('lanesB', (kind, i) => coder.look(kind, 1, there[i]! * 4096 + (flags[i]! & 1) * 256 + width[i]!));
+  w.numbers('flow', (kind, i, p) => coder.look(kind, 3, cls[i]!, same(i) * 65536 + p, name[i]!));
   points(w, 'nodeX', 'nodeZ', () => 0);
   const a = w.numbers('a', (kind, i, p, q) => coder.look(kind, 3, p, p * 256 + q, cls[i]!));
   const b = w.numbers('b', (kind, i, p, q) => {
@@ -261,15 +258,15 @@ const places = (w: Walk): void => {
   const { coder } = w;
   const type = w.codes('type', (kind, _, p, q) => coder.look(kind, 2, p, p * 256 + q));
   points(w, 'x', 'z', (i) => type[i]!);
-  w.codes('yaw', (kind, i, p) => coder.look(kind, 3, type[i]!, type[i]! * 256 + p, p));
+  w.codes('yaw', (kind, i, p) => coder.look(kind, 2, type[i]!, p));
   w.numbers('name', (kind, i, p) => coder.look(kind, 2, type[i]!, type[i]! * 65536 + p));
 };
 
 const region = (w: Walk): void => {
   const { coder } = w;
-  const type = w.codes('type', (kind, _, p, q) => coder.look(kind, 3, p, p * 256 + q, 0));
+  const type = w.codes('type', (kind, _, p) => coder.look(kind, 2, p, 0));
   const flags = w.codes('flags', (kind, i, p, q) => coder.look(kind, 3, type[i]!, type[i]! * 256 + p, p * 256 + q));
-  const n = w.codes('n', (kind, i, p) => coder.look(kind, 4, type[i]!, p, type[i]! * 256 + flags[i]!, type[i]! * 256 + p));
+  const n = w.codes('n', (kind, i, p) => coder.look(kind, 2, type[i]!, p));
   points(w, 'x', 'z', (i) => type[i]!);
   outlines(w);
   const x = w.col('x'), z = w.col('z'), dx = w.col('dx'), dz = w.col('dz');
@@ -280,17 +277,17 @@ const region = (w: Walk): void => {
     const most = Math.max(one, two), long = size(most);
     large[i] = long * 2 + (long > 1 ? (most >> (long - 2)) & 1 : 0);
   }
-  w.numbers('base', (kind, i, p, q) => coder.look(kind, 4, 0, clip(p, 40), size(x[i]!) * 100 + size(z[i]!), size(p) * 100 + size(q)));
-  const roof = w.codes('roof', (kind, i, p) => coder.look(kind, 4, type[i]!, type[i]! * 256 + p, flags[i]! * 256 + n[i]!, type[i]! * 4096 + Math.min(n[i]!, 9) * 100 + large[i]!));
-  const eaves = w.numbers('eaves', (kind, i, p) => coder.look(kind, 5, type[i]!, type[i]! * 1000 + p, p, type[i]! * 256 + large[i]!, roof[i]! * 64 + (flags[i]! >> 4)));
-  w.numbers('rise', (kind, i, p) => coder.look(kind, 5, roof[i]! * 256 + large[i]!, type[i]! * 256 + roof[i]!, roof[i]! * 1000 + p, roof[i]! * 256 + size(eaves[i]!), (roof[i]! * 128 + type[i]!) * 4096 + eaves[i]!));
-  w.codes('ridge', (kind, i, p) => coder.look(kind, 4, roof[i]!, roof[i]! * 256 + p, roof[i]! * 256 + n[i]!, roof[i]! * 256 + type[i]!));
-  const wall = w.codes('wall', (kind, i, p, q) => coder.look(kind, 4, type[i]!, type[i]! * 256 + p, p * 256 + q, flags[i]! * 256 + p));
-  w.codes('roofColour', (kind, i, p, q) => coder.look(kind, 4, roof[i]! * 256 + type[i]!, wall[i]! * 256 + roof[i]!, roof[i]! * 256 + p, p * 256 + q));
+  w.numbers('base', (kind, i) => coder.look(kind, 2, 0, size(x[i]!) * 100 + size(z[i]!)));
+  const roof = w.codes('roof', (kind, i) => coder.look(kind, 3, type[i]!, flags[i]! * 256 + n[i]!, type[i]! * 4096 + Math.min(n[i]!, 9) * 100 + large[i]!));
+  const eaves = w.numbers('eaves', (kind, i, p) => coder.look(kind, 3, type[i]!, p, roof[i]! * 64 + (flags[i]! >> 4)));
+  w.numbers('rise', (kind, i) => coder.look(kind, 3, type[i]! * 256 + roof[i]!, roof[i]! * 256 + size(eaves[i]!), (roof[i]! * 128 + type[i]!) * 4096 + eaves[i]!));
+  w.codes('ridge', (kind, i) => coder.look(kind, 2, roof[i]!, roof[i]! * 256 + n[i]!));
+  const wall = w.codes('wall', (kind, i, p) => coder.look(kind, 2, type[i]!, type[i]! * 256 + p));
+  w.codes('roofColour', (kind, i, p) => coder.look(kind, 2, wall[i]! * 256 + roof[i]!, roof[i]! * 256 + p));
 
   // Rows of joined houses.
-  const count = w.codes('rN', (kind, _, p, q) => coder.look(kind, 3, 0, p, p * 256 + q));
-  const rowType = w.codes('rT', (kind, i, p) => coder.look(kind, 3, count[i]!, p, Math.min(3, count[i]!) * 256 + p));
+  const count = w.codes('rN', (kind) => coder.look(kind, 1, 0));
+  const rowType = w.codes('rT', (kind, i, p) => coder.look(kind, 2, count[i]!, Math.min(3, count[i]!) * 256 + p));
   w.codes('rL', (kind, i, p) => coder.look(kind, 3, rowType[i]!, rowType[i]! * 256 + p, count[i]!));
   points(w, 'rX', 'rZ', (i) => Math.min(count[i]!, 30));
   const u = w.col('rU'), v = w.col('rV'), along = w.kind('rU'), across = w.kind('rV');
@@ -299,7 +296,7 @@ const region = (w: Walk): void => {
     const uFirst = Math.abs(au) >= Math.abs(av);
     const main = uFirst ? au : av, side = uFirst ? av : au, one = uFirst ? u : v, two = uFirst ? v : u, houses = Math.min(40, count[i]!);
     const about = size(Math.round((main / Math.max(1, count[i - 1] ?? 0)) * count[i]!));
-    coder.look(along, 4, houses, houses * 2 + (main > 0 ? 1 : 0), rowType[i]! * 256 + houses, about * 100 + (houses > 1 ? 1 : 0));
+    coder.look(along, 3, houses, rowType[i]! * 256 + houses, about * 100 + (houses > 1 ? 1 : 0));
     const a = (one[i] = coder.number(one[i]!));
     const level = main ? Math.round((a * side) / main) : 0, long = size(a);
     coder.look(across, 4, long * 100 + houses, size(level) * 100 + long, houses, clip(level, 60) * 256 + clip(a, 60));
@@ -307,21 +304,20 @@ const region = (w: Walk): void => {
     au = u[i]!;
     av = v[i]!;
   }
-  // Width of one house, in steps of about 0.4 m. No square root of floats: it must be the same everywhere.
+  // Width of one house, in steps of about 0.4 m.
   const wide = new Int32Array(count.length);
   for (let i = 0; i < wide.length; i++) {
     const a = Math.abs(u[i]!), b = Math.abs(v[i]!), long = Math.max(a, b) + ((Math.min(a, b) * 3) >> 3);
     wide[i] = Math.round(long / Math.max(1, count[i]!) / 4);
   }
-  const deep = w.numbers('rD', (kind, i, p, q) => coder.look(kind, 5, p, wide[i]! * 256 + Math.min(3, count[i]!), rowType[i]! * 1000 + wide[i]!, p * 1000 + q, 0));
-  const rx = w.col('rX'), rz = w.col('rZ');
-  const low = w.numbers('rB', (kind, i, p) => coder.look(kind, 3, 0, clip(p, 40), size(rx[i]!) * 100 + size(rz[i]!)));
-  w.numbers('rS', (kind, i, p) => coder.look(kind, 4, Math.min(40, count[i]!), p, size(u[i]!) * 100 + size(v[i]!), size(low[i]!)));
-  const rowRoof = w.codes('rF', (kind, i, p) => coder.look(kind, 4, rowType[i]!, p, rowType[i]! * 256 + p, count[i]!));
-  const high = w.numbers('rE', (kind, i, p, q) => coder.look(kind, 5, p, rowType[i]! * 256 + rowRoof[i]!, p * 1000 + q, rowType[i]! * 256 + wide[i]!, 0));
-  w.numbers('rR', (kind, i, p, q) => coder.look(kind, 5, rowRoof[i]! * 1000 + deep[i]!, rowRoof[i]! * 1000 + p, rowRoof[i]! * 1000 + high[i]!, rowRoof[i]!, (rowRoof[i]! * 512 + p) * 1024 + q));
-  const reach = w.numbers('rG', (kind, i, p, q) => coder.look(kind, 5, p, rowType[i]! * 256 + wide[i]!, deep[i]!, p * 1000 + q, 0));
-  w.numbers('rH', (kind, i, p) => coder.look(kind, 4, high[i]!, reach[i] ? 1 : 0, p * 1000 + high[i]!, (reach[i] ? 1000 : 0) + p));
+  const deep = w.numbers('rD', (kind, _, p) => coder.look(kind, 2, p, 0));
+  const low = w.numbers('rB', (kind) => coder.look(kind, 1, 0));
+  w.numbers('rS', (kind, i, p) => coder.look(kind, 2, p, size(low[i]!)));
+  const rowRoof = w.codes('rF', (kind, i) => coder.look(kind, 2, rowType[i]!, count[i]!));
+  w.numbers('rE', (kind, i, p) => coder.look(kind, 3, p, rowType[i]! * 256 + rowRoof[i]!, 0));
+  w.numbers('rR', (kind, i) => coder.look(kind, 2, rowRoof[i]! * 1000 + deep[i]!, rowRoof[i]!));
+  const reach = w.numbers('rG', (kind, i, p) => coder.look(kind, 4, p, rowType[i]! * 256 + wide[i]!, deep[i]!, 0));
+  w.numbers('rH', (kind, i, p) => coder.look(kind, 2, reach[i] ? 1 : 0, (reach[i] ? 1000 : 0) + p));
 
   // Each house: which row, and which place in it.
   const houses = w.col('hw').length, row = new Int32Array(houses), place = new Int32Array(houses);
@@ -329,21 +325,16 @@ const region = (w: Walk): void => {
     row[k] = i;
     place[k] = Math.min(j, 3);
   }
-  const rowWall = w.codes('hw', (kind, k, p, q) => coder.look(kind, 4, place[k]! * 256 + p, (place[k]! * 256 + p) * 256 + q, rowType[row[k]!]! * 256 + p, ((rowThird(k) * 256) + p) * 256 + q));
-  function rowThird(k: number): number {
-    return k > 2 ? w.col('hw')[k - 3]! : 0;
-  }
-  const tiles = w.col('hc');
-  w.codes('hc', (kind, k, p, q) => coder.look(kind, 5, place[k]! * 256 + p, (place[k]! * 256 + p) * 256 + q, rowWall[k]! * 256 + p, rowType[row[k]!]!, ((k > 2 ? tiles[k - 3]! : 0) * 256 + p) * 256 + q));
+  const rowWall = w.codes('hw', (kind, k, p, q) => coder.look(kind, 3, place[k]! * 256 + p, (place[k]! * 256 + p) * 256 + q, rowType[row[k]!]! * 256 + p));
+  w.codes('hc', (kind, k, p, q) => coder.look(kind, 3, place[k]! * 256 + p, (place[k]! * 256 + p) * 256 + q, rowWall[k]! * 256 + p));
   w.codes('hs', (kind, k, p, q) => {
-    const last = k + 1 === houses || row[k + 1] !== row[k] ? 1000 : 0, r = row[k]!;
-    coder.look(kind, 5, place[k]! * 256 + p, (place[k]! * 256 + p) * 256 + q, last + p, (rowType[r]! * 2 + (reach[r] ? 1 : 0)) * 256 + p, q);
+    const r = row[k]!;
+    coder.look(kind, 4, place[k]! * 256 + p, (place[k]! * 256 + p) * 256 + q, (rowType[r]! * 2 + (reach[r] ? 1 : 0)) * 256 + p, q);
   });
 
-  const kinds = w.codes('tk', (kind, _, p, q) => coder.look(kind, 2, p, p * 256 + q));
+  const kinds = w.codes('tk', (kind, _, p) => coder.look(kind, 1, p));
   points(w, 'tx', 'tz', () => 0);
-  const tx = w.col('tx'), tz = w.col('tz');
-  w.codes('th', (kind, i, p, q) => coder.look(kind, 4, kinds[i]!, kinds[i]! * 256 + p, p * 256 + q, size(tx[i]!) * 100 + size(tz[i]!)));
+  w.codes('th', (kind, i, p) => coder.look(kind, 2, kinds[i]!, kinds[i]! * 256 + p));
 };
 
 const FILES: Record<string, (w: Walk, meta: never) => void> = { terrain, ground, roads, places, region };

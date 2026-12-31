@@ -1,10 +1,9 @@
 /// <reference types="node" />
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { decodeGround, decodePlaces, decodeRegion, decodeRoads, decodeTerrain, type Manifest, type RegionData } from '../src/core/city';
-import { parseContainer } from '../src/core/container';
+import { readCity } from './city-file';
 import { BoatView } from '../src/life/draw/boats';
 import { Boats, meets, wallClock, type Boat } from '../src/life/sim/boats';
 import { footLevel, trafficLevel, type Conditions, type Place } from '../src/life/sim/demand';
@@ -281,8 +280,7 @@ describe('how busy the city is', () => {
 const CITY = resolve(import.meta.dirname, '../city');
 const hasCity = existsSync(resolve(CITY, 'manifest.json'));
 const read = <M>(name: string) => {
-  const raw = gunzipSync(readFileSync(resolve(CITY, name)));
-  return parseContainer<M>(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
+  return readCity<M>(resolve(CITY, name));
 };
 const AREAS: readonly (readonly [string, number, number])[] = [
   ['Guildhall', 1005, -26], ['Commercial Road', 1331, -737], ['Southsea', 1255, 1330], ['Fratton', 2250, 200], ['Hilsea', 2381, -4613],

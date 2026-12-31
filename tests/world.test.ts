@@ -1,12 +1,11 @@
 /// <reference types="node" />
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { gunzipSync } from 'node:zlib';
 import { ShaderChunk, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { BUILDING, BUILDING_FLAG, decodeGround, decodeRegion, decodeRoads, decodeTerrain, GROUND, ROAD, ROAD_FLAG, ROOF, type GroundData, type Manifest, type RegionData, type RoadData } from '../src/core/city';
 import type { EnvironmentState } from '../src/core/contracts';
-import { parseContainer } from '../src/core/container';
+import { readCity } from './city-file';
 import { SPAWN } from '../src/core/geo';
 import { Rng } from '../src/core/rng';
 import { atmosphere, updateAtmosphere } from '../src/world/atmosphere';
@@ -25,8 +24,7 @@ import { plots } from '../src/world/render/trees';
 const CITY = resolve(import.meta.dirname, '../city');
 const hasCity = existsSync(resolve(CITY, 'manifest.json'));
 const read = <M>(name: string) => {
-  const raw = gunzipSync(readFileSync(resolve(CITY, name)));
-  return parseContainer<M>(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
+  return readCity<M>(resolve(CITY, name));
 };
 
 /** Footprints with the south side on z > 0, counter-clockwise when seen from above. */

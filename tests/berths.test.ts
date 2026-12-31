@@ -1,10 +1,9 @@
 /// <reference types="node" />
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { gunzipSync } from 'node:zlib';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { decodeGround, decodeRoads, decodeTerrain, GROUND, type GroundData, type PlaceData } from '../src/core/city';
-import { parseContainer } from '../src/core/container';
+import { readCity } from './city-file';
 import { bilinear } from '../src/world/build/heights';
 import { insideRing, ringOf } from '../src/world/build/polygon';
 import { prepare } from '../src/world/build/prepare';
@@ -14,8 +13,7 @@ import { blunt, restLevel } from '../src/world/render/decks';
 const CITY = resolve(import.meta.dirname, '../city');
 const hasCity = existsSync(resolve(CITY, 'manifest.json'));
 const read = <M>(name: string) => {
-  const raw = gunzipSync(readFileSync(resolve(CITY, name)));
-  return parseContainer<M>(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
+  return readCity<M>(resolve(CITY, name));
 };
 const lay = (ground: GroundData, sea: SeaGrid, seed?: number): Fleet => {
   const work = layBerths(ground, sea, seed);
