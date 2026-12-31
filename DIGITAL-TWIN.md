@@ -65,9 +65,11 @@ The third column uses six words:
 
 **What is estimated.** Nobody checked single houses. The type of a building, its colour, windows, doors and shop front follow rules: map tags first, then size, height, neighbours, nearby shops and district. Dark roofs are dark because the laser saw less light come back. Old Portsmouth, the Owen villas, the white sea front and the red Victorian terraces have their own colours.
 
+**Gardens and yards** are estimates too. A fixed rule derives the plots, walls, fences, hedges, sheds, drives and the cars on them from the building outlines, the streets and the land use, so each house always has the same garden. The fences of works yards, playgrounds and small courts, and the containers, skips and pallets beside the works, are made in the same way. None of them is surveyed, and they do not show real property boundaries. The gull flies through garden walls and fences.
+
 **What is changed on purpose.** Some streets behind the sea walls are lower than the highest tide. They are raised to at least 2.7 metres above map zero, so that the game does not flood them. Businesses have no names, so the game shows no real brands.
 
-**Where to look:** [city/README.md](city/README.md), [terrain.py](tools/citydata/terrain.py), [footprints.py](tools/citydata/footprints.py), [roofs.py](tools/citydata/roofs.py), [classify.py](tools/citydata/classify.py), [trees.py](tools/citydata/trees.py), [outside.py](tools/citydata/outside.py), [far.py](tools/citydata/far.py)
+**Where to look:** [city/README.md](city/README.md), [terrain.py](tools/citydata/terrain.py), [footprints.py](tools/citydata/footprints.py), [roofs.py](tools/citydata/roofs.py), [classify.py](tools/citydata/classify.py), [trees.py](tools/citydata/trees.py), [outside.py](tools/citydata/outside.py), [far.py](tools/citydata/far.py), [plots.ts](src/world/build/plots.ts)
 
 ## Time, sun and moon
 
