@@ -4,7 +4,7 @@ import { CATALOGUE, type LandmarkInfo } from '../landmarks/catalogue';
 import { button, clamp, h, iconButton } from './dom';
 import { visitDate } from './numbers';
 import { postcard } from './postcard';
-import { cropAround, fits, Look, staySeconds, type Sight } from './postcard-rule';
+import { cropAround, fits, inFrame, Look, staySeconds, WANTED_SECONDS, type Sight } from './postcard-rule';
 import { Target } from './sight';
 import { photograph } from './snapshot';
 import { wish } from './travel';
@@ -60,7 +60,14 @@ export class Postcards {
     this.wait -= dt;
     if (this.wait > 0 || this.rest > 0 || !this.flown || photo.active || challenges.showing || posters.showing) return;
     this.wait = STEP;
-    const id = this.look.step(STEP, this.sights());
+    const sights = this.sights();
+    // Who follows the arrow to a place wants this card, and not the one of the next building.
+    const { marker } = this.ui.hud;
+    const wanted = marker && sights.find((s) => {
+      const { l } = this.targets.get(s.id)!;
+      return l.x === marker.x && l.z === marker.z && inFrame(s) && s.clear();
+    });
+    const id = wanted ? this.look.step(STEP, [wanted], WANTED_SECONDS) : this.look.step(STEP, sights);
     if (id) this.find(this.targets.get(id)!);
   }
 
