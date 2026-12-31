@@ -1,11 +1,11 @@
 # Fly Portsmouth
 
-**Be a herring gull. Steal the chips. See the city.**
+**Be Pompey Billy. Steal some chips. See the city.**
 
-Fly Portsmouth is a free browser game. You are a gull on top of the Spinnaker Tower, and below you lies the real
-Portsmouth: a full-scale 3D copy of the city on the south coast of England, with its real buildings, streets, harbour,
-tides, weather and daylight. Swoop down to the sea front, ride through Southsea on the roof of a van, annoy a few people,
-and find the places that make the city worth a visit.
+Fly Portsmouth is a free browser game. You are Pompey Billy, the cheekiest herring gull in town, on top of the Spinnaker
+Tower, and below you lies the real Portsmouth: a full-scale 3D copy of the city on the south coast of England, with its
+real buildings, streets, harbour, tides, weather and daylight. Swoop down to the sea front, ride through Southsea on the
+roof of a van, annoy a few people, and find the places that make the city worth a visit. By then the city knows your name.
 
 It runs in the browser on phones, tablets and computers. There is nothing to install and no account.
 
@@ -69,6 +69,9 @@ you will find out about. Start opens the menu and Select opens the map.
 - Perch on a roof, a lamp post or a moving vehicle, and see how long people put up with you. Stand in the road and the gull
   jumps out of the way of the traffic by itself.
 - Collect a postcard from each landmark. Each one has a true story and a link for a real visit.
+- Find yourself. Twelve posters in the city ask "Have you seen Pompey Billy?". Fly up to 3 of them for bronze, 6 for silver
+  and all 12 for gold. The list of challenges shows the way. (Nobody answers the phone: the number is one that Ofcom keeps
+  for drama.)
 - Fly the challenges: between the legs of the tower, around the warships, from pier to pier, low over the Solent, and more.
 - Watch the sun go down over the harbour, then see the Spinnaker Tower turn purple and the Guildhall change its colours.
 - Take a picture with the photo mode, with a postcard frame if you like, and send it to a friend.

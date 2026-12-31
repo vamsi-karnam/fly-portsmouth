@@ -474,6 +474,8 @@
 .result-time small { margin-left: .7rem; font-size: .9rem; font-weight: 500; color: var(--soft); }
 .result-card .button-row { grid-column: 1 / -1; }
 .result-card .button { flex: 1; }
+.poster-card { width: min(21rem, calc(100vw - var(--left) - var(--right))); }
+.poster-card canvas { width: 5.2rem; border-radius: .2rem; rotate: -2deg; box-shadow: 0 .2rem .7rem rgba(0, 0, 0, .45); }
 
 .panel-challenges { width: min(46rem, calc(100vw - 2 * var(--gap))); }
 .challenge-list { display: grid; }
@@ -526,6 +528,11 @@
   .new-card .postcard { grid-template-columns: .85fr 1fr; }
 }
 @media (max-width: 900px), (max-height: 480px) {
+  /* The gull flies on behind the card, so the card is small. */
+  .poster-card { width: min(17rem, calc(100vw - var(--left) - var(--right))); gap: .5rem .9rem; padding: .7rem .8rem .8rem; }
+  .poster-card canvas { width: 3.9rem; }
+  .poster-card h3, .poster-card .result-time { font-size: 1.1rem; }
+  .poster-card .medal { width: 3rem; height: 3.75rem; }
   /* A small card with the whole fact: small picture, small type, no stamp. A touch on it opens the large card. */
   .new-card.on .postcard { pointer-events: auto; cursor: pointer; }
   .new-card .postcard { grid-template-columns: 30% minmax(0, 1fr); padding: .4rem; font-size: .8rem; line-height: 1.32; }

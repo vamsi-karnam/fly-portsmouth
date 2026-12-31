@@ -67,7 +67,7 @@ export class Title {
     this.root = h('main', { class: `title${touch ? ' title-touch' : ''}` },
       h('div', { class: 'title-top' },
         h('h1', null, icon('gull', 'gull-mark'), h('span', null, 'Fly ', h('span', null, 'Portsmouth'))),
-        h('p', { class: 'tagline' }, 'Be a herring gull. Steal the chips. See the city.')),
+        h('p', { class: 'tagline' }, 'Be Pompey Billy. Steal some chips. See the city.')),
       h('div', { class: 'title-bottom' },
         this.start, h('div', { class: 'title-now' }, this.line, this.dark),
         h('ul', { class: 'title-controls', 'aria-label': 'Controls' }, ...controls),

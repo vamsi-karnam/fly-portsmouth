@@ -32,10 +32,10 @@ export class Score {
   }
 }
 
-export type Deed = 'food' | 'fish' | 'miss' | 'person' | 'vehicle' | 'statue' | 'ground' | 'startled' | 'ride' | 'postcard' | 'bronze' | 'silver' | 'gold';
+export type Deed = 'food' | 'fish' | 'miss' | 'person' | 'vehicle' | 'statue' | 'ground' | 'startled' | 'ride' | 'postcard' | 'poster' | 'bronze' | 'silver' | 'gold';
 
 export const POINTS: Record<Deed, number> = {
-  food: 50, fish: 40, miss: 0, person: 60, vehicle: 25, statue: 35, ground: 2, startled: 10, ride: 4, postcard: 100,
+  food: 50, fish: 40, miss: 0, person: 60, vehicle: 25, statue: 35, ground: 2, startled: 10, ride: 4, postcard: 100, poster: 100,
   bronze: 100, silver: 200, gold: 300,
 };
 
@@ -50,6 +50,7 @@ const WORDS: Record<Deed, readonly string[]> = {
   startled: ['Good morning, everyone', 'Personal space? Never heard of it', 'That woke them up'],
   ride: ['Fare dodger', 'No ticket, no problem', 'Window seat'],
   postcard: ['One for the album'],
+  poster: ['Have you seen this gull? You have', 'Wanted, and proud of it', 'Pompey Billy was here'],
   bronze: ['Bronze medal'],
   silver: ['Silver medal'],
   gold: ['Gold medal'],

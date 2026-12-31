@@ -17,6 +17,10 @@ export interface Guide {
   z: number;
   /** Height of the lower end, for a ring: the arrow can stand below it when there is no room above. */
   foot?: number;
+  /** The marker goes away when the gull is this near, metres. Normal: 45. With 0 somebody else takes it away. */
+  until?: number;
+  /** True when `y` is right already. Otherwise the arrow stands above the roof of the place. */
+  fixed?: boolean;
 }
 
 /** Everything that the arrow of the guide must not lie on. */
@@ -203,8 +207,8 @@ export class Hud {
     if (!m || this.markerWait > 0) return;
     this.markerWait = 0.5;
     const { player, world, paused } = this.ui.ctx;
-    m.y = world.surface(m.x, m.z).y + 6;
-    if (!paused && Math.hypot(player.position.x - m.x, player.position.z - m.z) < 45) this.marker = null;
+    if (!m.fixed) m.y = world.surface(m.x, m.z).y + 6;
+    if (!paused && Math.hypot(player.position.x - m.x, player.position.z - m.z) < (m.until ?? 45)) this.marker = null;
   }
 
   private updateGuide(camera: PerspectiveCamera, real: number): void {

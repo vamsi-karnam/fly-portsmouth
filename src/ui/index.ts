@@ -1,5 +1,5 @@
 /**
- * The interface: start screen, HUD, panels, postcards, challenges and photo mode. This class joins the parts, owns the
+ * The interface: start screen, HUD, panels, postcards, challenges, posters and photo mode. This class joins the parts, owns the
  * keyboard shortcuts and decides when the city stands still.
  */
 import { preferences } from '../bird/input';
@@ -16,6 +16,7 @@ import { Hud } from './hud';
 import { Panels, type PanelName } from './panels';
 import { Photo } from './photo';
 import { Postcards } from './postcards';
+import { Posters } from './posters';
 import { Store } from './store';
 import { Title } from './title';
 import { askToTurn } from './turn-phone';
@@ -68,11 +69,12 @@ export class Screens implements GameSystem {
     ui.panels = new Panels(ui);
     ui.postcards = new Postcards(ui);
     ui.challenges = new Challenges(ui);
+    ui.posters = new Posters(ui);
     ui.photo = new Photo(ui);
     this.hints = new Hints(ui);
     root.classList.toggle('touch', ctx.quality.touch);
     root.classList.toggle('lite', ctx.quality.level === 'low');
-    root.append(this.bubbles.root, ui.hud.root, ui.clock.root, ui.postcards.root, ui.challenges.root, ui.photo.root);
+    root.append(this.bubbles.root, ui.hud.root, ui.clock.root, ui.postcards.root, ui.challenges.root, ui.posters.root, ui.photo.root);
     document.getElementById('ui')!.append(root);
 
     this.applySettings();
@@ -283,6 +285,7 @@ export class Screens implements GameSystem {
     if (!ui.started) return;
     ui.photo.update(real);
     ui.challenges.update(dt);
+    ui.posters.update(dt);
     ui.postcards.update(dt);
     this.bubbles.update(dt, ctx.camera, ui.store.settings.bubbles && !ui.photo.active);
     this.hints.update(ctx.paused ? 0 : dt);
@@ -306,6 +309,6 @@ export class Screens implements GameSystem {
     if (this.areaTime < 2) return;
     this.area = name;
     this.areaTime = 0;
-    if (!this.ui.challenges.active && !this.ui.postcards.showing) this.ui.hud.showPlace(name);
+    if (!this.ui.challenges.active && !this.ui.postcards.showing && !this.ui.posters.showing) this.ui.hud.showPlace(name);
   }
 }

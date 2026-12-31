@@ -18,7 +18,7 @@ environment, life, bird, world, landmarks, audio, screens. Systems talk through 
 | `src/bird` | Gull model and animation, flight, camera, keyboard and touch input, swoop, crosshair |
 | `src/life` | Traffic, signals, people, food, fish, boats, reactions |
 | `src/audio` | Sound mix, effects, voices |
-| `src/ui` | Title, HUD, map, clock, menu, sources, postcards, challenges, photo mode |
+| `src/ui` | Title, HUD, map, clock, menu, sources, postcards, challenges, posters of Pompey Billy, photo mode |
 | `tools/citydata` | Python build of the city files from open data |
 | `tools/qa` | Screenshot and test tools |
 | `city` | Built city data (ODbL). See `docs/data-format.md` |

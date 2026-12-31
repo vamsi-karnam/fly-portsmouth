@@ -58,6 +58,10 @@ const HINTS: readonly Hint[] = [
     show: (touch) => (touch ? ['Lost? The map is at the top right'] : [keys('map'), 'Map, with every postcard place']),
   },
   {
+    id: 'posters', after: 80, stay: 9, ready: (ui) => ui.ctx.player.mode === 'flying', done: (ui) => ui.store.progress.posters.length > 0,
+    show: () => ['Somebody has put up posters of you. Can you find yourself?'],
+  },
+  {
     id: 'clock', after: 130, stay: 8, ready: (ui) => ui.ctx.player.mode === 'flying', done: () => seen.has('clock'),
     show: (touch) => (touch ? ['Try the clock: the city is lovely at sunset'] : [keys('clock'), 'Move the clock. The city is lovely at sunset']),
   },
@@ -75,7 +79,7 @@ export class Hints {
   update(dt: number): void {
     if (dt <= 0) return;
     // A race has its own words on the screen, and a new postcard lies where the hint would be. A hint that was there comes back after it.
-    const showing = this.ui.challenges.showing || this.ui.postcards.showing;
+    const showing = this.ui.challenges.showing || this.ui.postcards.showing || this.ui.posters.showing;
     if (showing !== this.quiet) {
       this.quiet = showing;
       this.ui.hud.hint(showing || !this.active ? null : this.active.show(this.ui.ctx.quality.touch, this.ui));

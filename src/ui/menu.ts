@@ -5,6 +5,7 @@ import { CHALLENGES } from './challenge-rules';
 import { h, icon } from './dom';
 import type { IconName } from './icons';
 import type { Panel, PanelName } from './panels';
+import { HUNT } from './poster-rule';
 import type { Settings } from './store';
 import type { Ui } from './ui';
 
@@ -76,12 +77,12 @@ export function menuPanel(ui: Ui): Panel {
   const reset = h('button', { type: 'button', class: 'button button-quiet', onclick: () => {
     if (sure) {
       store.resetProgress();
-      ui.hud.toast('A fresh start. All postcards are out there again.');
+      ui.hud.toast('A fresh start. All postcards and posters are out there again.');
       update();
       return;
     }
     sure = true;
-    reset.textContent = 'Really delete all postcards and scores?';
+    reset.textContent = 'Really delete all postcards, medals and scores?';
     reset.classList.add('danger');
   } }, '');
 
@@ -91,7 +92,7 @@ export function menuPanel(ui: Ui): Panel {
     reset.classList.remove('danger');
     settings.distance = preferences.distance;
     note.postcards.textContent = `${Object.keys(store.progress.postcards).filter((id) => CATALOGUE.some((l) => l.id === id)).length} of ${CATALOGUE.length}`;
-    note.challenges.textContent = `${CHALLENGES.filter((c) => store.progress.challenges[c.id]?.medal).length} of ${CHALLENGES.length} medals`;
+    note.challenges.textContent = `${[HUNT, ...CHALLENGES].filter((c) => store.progress.challenges[c.id]?.medal).length} of ${CHALLENGES.length + 1} medals`;
     stop.hidden = !ui.challenges.active;
     photo.hidden = !ui.started;
     resume.hidden = !ui.started;

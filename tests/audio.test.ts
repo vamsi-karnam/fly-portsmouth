@@ -136,6 +136,15 @@ describe('spoken lines', () => {
     }
   });
 
+  it('knows the name of the gull: every speaker shouts for Pompey Billy, and it is always written the same way', () => {
+    const named = LINES.filter((l) => /billy/i.test(l.text));
+    expect(named.length).toBeGreaterThanOrEqual(40);
+    for (const l of named) expect(l.text).toContain('Pompey Billy');
+    expect(new Set(named.map((l) => l.speaker)).size).toBe(SPEAKERS.length);
+    // Whatever the gull does to people, one of the answers has the name.
+    for (const g of ['shoo', 'snatched', 'startled', 'driver', 'splat', 'chat', 'wanted'] as const) expect(named.some((l) => l.group === g)).toBe(true);
+  });
+
   it('is family-friendly', () => {
     const bad = /\b(fuck|shit|bloody|bugger|bastard|arse|crap|piss|damn|hell|bollock|wank|twat|tosser|slag|idiot|moron|gyppo|pikey|skate|scummer)/i;
     for (const l of LINES) expect(l.text).not.toMatch(bad);
@@ -161,9 +170,9 @@ describe('spoken lines', () => {
       fallback += statSync(file(`public/audio/voices-${p.name}.mp3`)).size;
     });
     const gulls = (ext: string) => statSync(file(`public/audio/gulls.${ext}`)).size;
-    expect(first).toBeLessThan(700_000);
-    expect(first + gulls('ogg')).toBeLessThan(800_000);
-    expect(fallback + gulls('mp3')).toBeLessThan(800_000);
+    expect(first).toBeLessThan(950_000);
+    expect(first + gulls('ogg')).toBeLessThan(1_050_000);
+    expect(fallback + gulls('mp3')).toBeLessThan(1_200_000);
   });
 
   it('gives one person one voice, and a fitting one where the own voice has no line', () => {
@@ -197,9 +206,10 @@ describe('spoken lines', () => {
     }
     // One person alone with one line stays silent for a while instead.
     const one = new LinePicker(new Rng(1));
-    expect(one.next('shoo', 7, 0)).not.toBeNull();
-    expect(one.next('shoo', 7, 5)).toBeNull();
-    expect(one.next('shoo', 7, 26)).not.toBeNull();
+    const alone = LINES.find((l) => l.group === 'startled' && LINES.filter((q) => q.group === l.group && q.speaker === l.speaker).length === 1)!;
+    expect(one.next(alone.group, alone.speaker, 0)).toBe(alone);
+    expect(one.next(alone.group, alone.speaker, 5)).toBeNull();
+    expect(one.next(alone.group, alone.speaker, 26)).toBe(alone);
   });
 });
 

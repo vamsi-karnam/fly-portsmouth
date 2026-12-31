@@ -4,6 +4,7 @@ import { CHALLENGES, longWins, resultText, type Challenge } from './challenge-ru
 import { medalIcon } from './challenges';
 import { button, h, icon } from './dom';
 import type { Panel } from './panels';
+import { HUNT, nextMedal, POSTERS } from './poster-rule';
 import { IDEAS } from './photo-ideas';
 import { MEDALS } from './store';
 import type { Ui } from './ui';
@@ -26,6 +27,18 @@ export function challengePanel(ui: Ui): Panel {
       go);
   };
 
+  /** This one is always open and has no clock. */
+  const hunt = () => {
+    const { count } = ui.posters;
+    return h('li', null, medalIcon(ui.store.progress.challenges[HUNT.id]?.medal ?? null),
+      h('div', null, h('h3', null, HUNT.name), h('p', null, HUNT.text),
+        h('p', { class: 'goals' }, ...MEDALS.map((m, i) => h('span', { class: m }, `${m[0]!.toUpperCase()}${m.slice(1)} ${HUNT.need[i]}`)), h('b', null, `Found ${count} of ${POSTERS.length}`))),
+      button(nextMedal(count) ? 'Show the way' : 'All found', () => {
+        ui.posters.showTheWay();
+        ui.panels.close(true);
+      }, { class: 'button', 'aria-label': `Show the way to the next poster of ${HUNT.name}`, disabled: !ui.started || !nextMedal(count) }));
+  };
+
   const idea = (i: (typeof IDEAS)[number]) => {
     const l = CATALOGUE.find((x) => x.id === i.place);
     if (!l) return null;
@@ -42,7 +55,7 @@ export function challengePanel(ui: Ui): Panel {
     title: 'Challenges', className: 'panel-challenges',
     body: h('div', null, list, h('h3', { class: 'ideas-title' }, 'Photo ideas'), ideas),
     open: () => {
-      list.replaceChildren(...CHALLENGES.map(row));
+      list.replaceChildren(hunt(), ...CHALLENGES.map(row));
       ideas.replaceChildren(...IDEAS.map(idea).filter((n) => n !== null));
     },
   };

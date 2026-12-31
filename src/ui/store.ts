@@ -36,6 +36,8 @@ export interface Progress {
   challenges: Record<string, { best: number; medal: Medal | null }>;
   /** Photo ideas that the player has taken. */
   photos: string[];
+  /** Posters of Pompey Billy that the player has found. */
+  posters: string[];
   bestScore: number;
   bestCombo: number;
   /** Hints that the player has seen. */
@@ -49,7 +51,7 @@ export interface Save {
 }
 
 export const defaultSettings = (): Settings => ({ quality: 'auto', volume: 0.8, muted: false, invert: true, distance: 1, daylight: false, bubbles: true });
-export const defaultProgress = (): Progress => ({ postcards: {}, challenges: {}, photos: [], bestScore: 0, bestCombo: 0, hints: [] });
+export const defaultProgress = (): Progress => ({ postcards: {}, challenges: {}, photos: [], posters: [], bestScore: 0, bestCombo: 0, hints: [] });
 
 type Loose = Record<string, unknown>;
 const object = (v: unknown): Loose => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Loose) : {});
@@ -90,7 +92,7 @@ export function readSave(text: string | null): Save {
       postcards, challenges,
       bestScore: number(p.bestScore, 0, 0, 1e9),
       bestCombo: number(p.bestCombo, 0, 0, 1e6),
-      hints: words(p.hints), photos: words(p.photos),
+      hints: words(p.hints), photos: words(p.photos), posters: words(p.posters),
     },
   };
 }

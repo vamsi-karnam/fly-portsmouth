@@ -6,6 +6,7 @@ import type { Hud } from './hud';
 import type { Panels } from './panels';
 import type { Photo } from './photo';
 import type { Postcards } from './postcards';
+import type { Posters } from './posters';
 import type { Store } from './store';
 
 export interface Ui {
@@ -16,6 +17,7 @@ export interface Ui {
   readonly panels: Panels;
   readonly clock: ClockPanel;
   readonly postcards: Postcards;
+  readonly posters: Posters;
   readonly challenges: Challenges;
   readonly photo: Photo;
   /** False on the start screen. */

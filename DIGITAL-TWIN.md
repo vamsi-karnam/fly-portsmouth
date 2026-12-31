@@ -358,9 +358,9 @@ The animals are placed by habit and season. No bird counts or survey data are us
 
 **Your gull** is a herring gull at life size: 62 cm long with a wingspan of 1.42 metres. From October to February it has the streaked head of a winter adult. It flies faster than a real gull, so that the city does not take all day to cross.
 
-The trained hawk that comes for a very naughty gull is a joke.
+The trained hawk that comes for a very naughty gull is a joke. So is the name of your gull, Pompey Billy (Pompey is what everybody here calls the city and its football club), and so are the twelve "Have you seen Pompey Billy?" posters. No such posters hang in the real city. Their telephone number, 01632 960 142, is from the range that [Ofcom keeps for drama](https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/numbers-for-drama), so it belongs to nobody.
 
-**Where to look:** [wildlife.ts](src/life/sim/wildlife.ts), [shoals.ts](src/life/sim/shoals.ts), [town.ts](src/audio/town.ts), [src/bird/](src/bird)
+**Where to look:** [wildlife.ts](src/life/sim/wildlife.ts), [shoals.ts](src/life/sim/shoals.ts), [town.ts](src/audio/town.ts), [src/bird/](src/bird), [poster-rule.ts](src/ui/poster-rule.ts)
 
 ## Landmarks and lights
 
@@ -386,7 +386,7 @@ Many sounds still follow real life:
 - **Rigging** taps against the masts in the marinas, faster in more wind.
 - **The hum of the city** is loudest near the roads with the most traffic, and it follows the rush hours.
 
-**The voices are synthetic.** A speech model made 100 short lines in ten voices, from written descriptions such as "a dock worker from Portsmouth". Most have a southern English accent, close to Estuary English. There is also a refined lady from Southsea, an angler with a slight Hampshire burr and an Italian tourist. No real person was recorded or copied, and the accents are the best attempt of the model. A local ear will hear that.
+**The voices are synthetic.** A speech model made 142 short lines in ten voices, from written descriptions such as "a dock worker from Portsmouth". Most have a southern English accent, close to Estuary English. There is also a refined lady from Southsea, an angler with a slight Hampshire burr and an Italian tourist. No real person was recorded or copied, and the accents are the best attempt of the model. A local ear will hear that.
 
 **Where to look:** [ambience.ts](src/audio/ambience.ts), [sea.ts](src/audio/sea.ts), [lines.json](tools/audio/lines.json), [CREDITS.md](public/audio/CREDITS.md)
 
@@ -401,7 +401,7 @@ In short, these things are invented or missing:
 - **House fronts** are guesses. Your own front door probably has the wrong colour.
 - **Inside** of buildings there is nothing.
 - **Outside the city boundary** there is only scenery. A strong wind turns the gull back.
-- **The gull** flies too fast, never gets tired and has a very good digestion.
+- **The gull** flies too fast, never gets tired and has a very good digestion. Its name and its posters are made up.
 
 ## How fresh the data is, and how to update it
 

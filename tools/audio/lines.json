@@ -72,6 +72,12 @@
    "text": "Not today, sunshine! Hop it!"
   },
   {
+   "id": "shoo-docker-billy",
+   "group": "shoo",
+   "voice": "docker",
+   "text": "Pompey Billy! I might 'ave known! Hop it!"
+  },
+  {
    "id": "shoo-nan-1",
    "group": "shoo",
    "voice": "nan",
@@ -90,6 +96,12 @@
    "text": "You're worse than my Terry! Go on, off!"
   },
   {
+   "id": "shoo-nan-billy",
+   "group": "shoo",
+   "voice": "nan",
+   "text": "Pompey Billy! Don't you dare!"
+  },
+  {
    "id": "shoo-lad-1",
    "group": "shoo",
    "voice": "lad",
@@ -100,6 +112,12 @@
    "group": "shoo",
    "voice": "lad",
    "text": "Mate! Jog on, will ya!"
+  },
+  {
+   "id": "shoo-lad-billy",
+   "group": "shoo",
+   "voice": "lad",
+   "text": "Not you again, Pompey Billy! Jog on!"
   },
   {
    "id": "shoo-mum-1",
@@ -114,16 +132,34 @@
    "text": "Shoo! I've only just cleaned that!"
   },
   {
+   "id": "shoo-mum-billy",
+   "group": "shoo",
+   "voice": "mum",
+   "text": "Pompey Billy! Off! Right now!"
+  },
+  {
    "id": "shoo-busdriver-1",
    "group": "shoo",
    "voice": "busdriver",
    "text": "Move along please. No ticket, no perching."
   },
   {
+   "id": "shoo-busdriver-billy",
+   "group": "shoo",
+   "voice": "busdriver",
+   "text": "Pompey Billy. Off you pop, please."
+  },
+  {
    "id": "shoo-angler-1",
    "group": "shoo",
    "voice": "angler",
    "text": "Go on, you old rascal. Clear off!"
+  },
+  {
+   "id": "shoo-angler-billy",
+   "group": "shoo",
+   "voice": "angler",
+   "text": "Clear off, Pompey Billy, you old rogue!"
   },
   {
    "id": "shoo-posh-1",
@@ -138,16 +174,34 @@
    "text": "Excuse me! This is a conservation area!"
   },
   {
+   "id": "shoo-posh-billy",
+   "group": "shoo",
+   "voice": "posh",
+   "text": "Pompey Billy! You are a disgrace!"
+  },
+  {
    "id": "shoo-teen-1",
    "group": "shoo",
    "voice": "teen",
    "text": "Eww, go away! Shoo!"
   },
   {
+   "id": "shoo-teen-billy",
+   "group": "shoo",
+   "voice": "teen",
+   "text": "Oh my God, it's Pompey Billy! Shoo!"
+  },
+  {
    "id": "shoo-trader-1",
    "group": "shoo",
    "voice": "trader",
    "text": "Oi, beaky! You're putting off me customers!"
+  },
+  {
+   "id": "shoo-trader-billy",
+   "group": "shoo",
+   "voice": "trader",
+   "text": "Pompey Billy! Get your beak out of there!"
   },
   {
    "id": "snatched-docker-1",
@@ -163,16 +217,22 @@
    "text": "Oi! I paid good money for that!"
   },
   {
-   "id": "snatched-nan-1",
+   "id": "snatched-docker-billy",
    "group": "snatched",
-   "voice": "nan",
-   "text": "Oh my days! That gull's 'ad me chips!"
+   "voice": "docker",
+   "text": "Oi! Pompey Billy! Come back 'ere!"
   },
   {
    "id": "snatched-nan-2",
    "group": "snatched",
    "voice": "nan",
    "text": "You thieving little so-and-so!"
+  },
+  {
+   "id": "snatched-nan-billy",
+   "group": "snatched",
+   "voice": "nan",
+   "text": "Oh my days! Pompey Billy's 'ad me chips!"
   },
   {
    "id": "snatched-lad-1",
@@ -187,6 +247,12 @@
    "text": "Bruv! It just mugged me!"
   },
   {
+   "id": "snatched-lad-billy",
+   "group": "snatched",
+   "voice": "lad",
+   "text": "I just got mugged by Pompey Billy!"
+  },
+  {
    "id": "snatched-mum-1",
    "group": "snatched",
    "voice": "mum",
@@ -199,16 +265,34 @@
    "text": "Unbelievable! I'd only 'ad one bite!"
   },
   {
+   "id": "snatched-mum-billy",
+   "group": "snatched",
+   "voice": "mum",
+   "text": "Pompey Billy! Give that back!"
+  },
+  {
    "id": "snatched-busdriver-1",
    "group": "snatched",
    "voice": "busdriver",
    "text": "Brilliant. That was me dinner."
   },
   {
+   "id": "snatched-busdriver-billy",
+   "group": "snatched",
+   "voice": "busdriver",
+   "text": "Cheers, Pompey Billy. That was me lunch."
+  },
+  {
    "id": "snatched-angler-1",
    "group": "snatched",
    "voice": "angler",
    "text": "Well, I'll be blowed! Me pasty!"
+  },
+  {
+   "id": "snatched-angler-billy",
+   "group": "snatched",
+   "voice": "angler",
+   "text": "That's me pasty, Pompey Billy!"
   },
   {
    "id": "snatched-posh-1",
@@ -223,10 +307,10 @@
    "text": "Well! I have never been so insulted!"
   },
   {
-   "id": "snatched-teen-1",
+   "id": "snatched-posh-billy",
    "group": "snatched",
-   "voice": "teen",
-   "text": "Mum! It's nicked me ice cream!"
+   "voice": "posh",
+   "text": "Pompey Billy has taken my scone!"
   },
   {
    "id": "snatched-teen-2",
@@ -235,10 +319,22 @@
    "text": "Oh my God, it took the whole thing!"
   },
   {
+   "id": "snatched-teen-billy",
+   "group": "snatched",
+   "voice": "teen",
+   "text": "Mum! Pompey Billy's nicked me ice cream!"
+  },
+  {
    "id": "snatched-tourist-1",
    "group": "snatched",
    "voice": "tourist",
    "text": "Hey! My fish and chips! Come back!"
+  },
+  {
+   "id": "snatched-tourist-billy",
+   "group": "snatched",
+   "voice": "tourist",
+   "text": "This Pompey Billy, he took my chips!"
   },
   {
    "id": "snatched-trader-1",
@@ -247,10 +343,22 @@
    "text": "Stop that bird! He ain't paid!"
   },
   {
+   "id": "snatched-trader-billy",
+   "group": "snatched",
+   "voice": "trader",
+   "text": "Oi! Pompey Billy! You owe me three quid!"
+  },
+  {
    "id": "startled-docker-1",
    "group": "startled",
    "voice": "docker",
    "text": "Blimey! Watch it!"
+  },
+  {
+   "id": "startled-docker-billy",
+   "group": "startled",
+   "voice": "docker",
+   "text": "Blimey! It's Pompey Billy!"
   },
   {
    "id": "startled-nan-1",
@@ -259,16 +367,34 @@
    "text": "Ooh! You made me jump!"
   },
   {
+   "id": "startled-nan-billy",
+   "group": "startled",
+   "voice": "nan",
+   "text": "Ooh! Pompey Billy! You made me jump!"
+  },
+  {
    "id": "startled-lad-1",
    "group": "startled",
    "voice": "lad",
    "text": "Whoa! That was close!"
   },
   {
+   "id": "startled-lad-billy",
+   "group": "startled",
+   "voice": "lad",
+   "text": "Whoa! Was that Pompey Billy?"
+  },
+  {
    "id": "startled-mum-1",
    "group": "startled",
    "voice": "mum",
    "text": "Mind out! Duck!"
+  },
+  {
+   "id": "startled-mum-billy",
+   "group": "startled",
+   "voice": "mum",
+   "text": "Duck! It's Pompey Billy!"
   },
   {
    "id": "startled-busdriver-1",
@@ -319,6 +445,12 @@
    "text": "Oi! Mind the paintwork!"
   },
   {
+   "id": "driver-docker-billy",
+   "group": "driver",
+   "voice": "docker",
+   "text": "Oi! Pompey Billy! Get off me motor!"
+  },
+  {
    "id": "driver-nan-1",
    "group": "driver",
    "voice": "nan",
@@ -331,22 +463,28 @@
    "text": "Shoo! I can't see a thing!"
   },
   {
+   "id": "driver-nan-billy",
+   "group": "driver",
+   "voice": "nan",
+   "text": "Pompey Billy! I'm not a taxi!"
+  },
+  {
    "id": "driver-lad-1",
    "group": "driver",
    "voice": "lad",
    "text": "Oi! Get off the car, ya dinlo!"
   },
   {
-   "id": "driver-lad-2",
-   "group": "driver",
-   "voice": "lad",
-   "text": "Bro, there's a seagull on me roof!"
-  },
-  {
    "id": "driver-lad-3",
    "group": "driver",
    "voice": "lad",
    "text": "Oi oi! No free rides, mate!"
+  },
+  {
+   "id": "driver-lad-billy",
+   "group": "driver",
+   "voice": "lad",
+   "text": "Bro, Pompey Billy's on me roof!"
   },
   {
    "id": "driver-mum-1",
@@ -361,6 +499,12 @@
    "text": "Oi, shoo! I've just 'ad this washed!"
   },
   {
+   "id": "driver-mum-billy",
+   "group": "driver",
+   "voice": "mum",
+   "text": "Pompey Billy! Off the car!"
+  },
+  {
    "id": "driver-busdriver-1",
    "group": "driver",
    "voice": "busdriver",
@@ -373,10 +517,22 @@
    "text": "No standing on the upper deck, please!"
   },
   {
+   "id": "driver-busdriver-billy",
+   "group": "driver",
+   "voice": "busdriver",
+   "text": "Pompey Billy. You've not tapped in. Again."
+  },
+  {
    "id": "driver-posh-1",
    "group": "driver",
    "voice": "posh",
    "text": "Get off my bonnet this instant!"
+  },
+  {
+   "id": "driver-posh-billy",
+   "group": "driver",
+   "voice": "posh",
+   "text": "Pompey Billy! Get off my car this instant!"
   },
   {
    "id": "driver-trader-1",
@@ -391,10 +547,22 @@
    "text": "You want a lift, you pay for the petrol!"
   },
   {
+   "id": "driver-trader-billy",
+   "group": "driver",
+   "voice": "trader",
+   "text": "Pompey Billy! Them pies ain't for you!"
+  },
+  {
    "id": "splat-docker-1",
    "group": "splat",
    "voice": "docker",
    "text": "Oh, you are joking! Right on me 'ead!"
+  },
+  {
+   "id": "splat-docker-billy",
+   "group": "splat",
+   "voice": "docker",
+   "text": "Pompey Billy! Right on me 'ead!"
   },
   {
    "id": "splat-nan-1",
@@ -427,10 +595,22 @@
    "text": "This is cashmere, you beast!"
   },
   {
+   "id": "splat-posh-billy",
+   "group": "splat",
+   "voice": "posh",
+   "text": "Pompey Billy! I shall send you the bill!"
+  },
+  {
    "id": "splat-teen-1",
    "group": "splat",
    "voice": "teen",
    "text": "Eww! It's in me 'air! It's in me 'air!"
+  },
+  {
+   "id": "splat-teen-billy",
+   "group": "splat",
+   "voice": "teen",
+   "text": "Eww! Pompey Billy just pooed on me!"
   },
   {
    "id": "splat-tourist-1",
@@ -443,6 +623,12 @@
    "group": "splat",
    "voice": "trader",
    "text": "Charming! And I only washed this in March!"
+  },
+  {
+   "id": "splat-trader-billy",
+   "group": "splat",
+   "voice": "trader",
+   "text": "Oh, charming, Pompey Billy! Charming!"
   },
   {
    "id": "chat-docker-1",
@@ -463,6 +649,12 @@
    "text": "The Victory's been in that dry dock since nineteen twenty-two."
   },
   {
+   "id": "chat-docker-billy",
+   "group": "chat",
+   "voice": "docker",
+   "text": "They say Pompey Billy once nicked a whole cod."
+  },
+  {
    "id": "chat-nan-1",
    "group": "chat",
    "voice": "nan",
@@ -479,6 +671,12 @@
    "group": "chat",
    "voice": "nan",
    "text": "You can't beat chips on the seafront, can ya?"
+  },
+  {
+   "id": "chat-nan-billy",
+   "group": "chat",
+   "voice": "nan",
+   "text": "Have you seen Pompey Billy? There's posters up all over town."
   },
   {
    "id": "chat-lad-1",
@@ -505,6 +703,12 @@
    "text": "Let's get an ice cream on Clarence Pier, shall we?"
   },
   {
+   "id": "chat-mum-billy",
+   "group": "chat",
+   "voice": "mum",
+   "text": "Hold on to your chips, love. Pompey Billy's about."
+  },
+  {
    "id": "chat-busdriver-1",
    "group": "chat",
    "voice": "busdriver",
@@ -512,10 +716,22 @@
    "say": "Traffic's murder on the M two seven five today."
   },
   {
+   "id": "chat-busdriver-billy",
+   "group": "chat",
+   "voice": "busdriver",
+   "text": "Pompey Billy rode me bus to Cosham. Never paid a penny."
+  },
+  {
    "id": "chat-angler-1",
    "group": "chat",
    "voice": "angler",
    "text": "Lovely light over the Solent, ain't it?"
+  },
+  {
+   "id": "chat-angler-billy",
+   "group": "chat",
+   "voice": "angler",
+   "text": "I've known Pompey Billy since 'e was an egg."
   },
   {
    "id": "chat-posh-1",
@@ -530,6 +746,12 @@
    "text": "Conan Doyle wrote the first Sherlock Holmes in Southsea."
   },
   {
+   "id": "chat-posh-billy",
+   "group": "chat",
+   "voice": "posh",
+   "text": "That dreadful Pompey Billy ate my begonias."
+  },
+  {
    "id": "chat-teen-1",
    "group": "chat",
    "voice": "teen",
@@ -542,10 +764,22 @@
    "text": "Don't get lairy. It's just a bird."
   },
   {
+   "id": "chat-teen-billy",
+   "group": "chat",
+   "voice": "teen",
+   "text": "Pompey Billy's well famous. 'E's on all the posters!"
+  },
+  {
    "id": "chat-tourist-1",
    "group": "chat",
    "voice": "tourist",
    "text": "Is this the way to the Historic Dockyard?"
+  },
+  {
+   "id": "chat-tourist-billy",
+   "group": "chat",
+   "voice": "tourist",
+   "text": "Excuse me, who is this Pompey Billy?"
   },
   {
    "id": "chat-trader-1",
@@ -572,16 +806,22 @@
    "text": "Caught more than me today, ain't ya?"
   },
   {
+   "id": "fisher-angler-billy",
+   "group": "fisher",
+   "voice": "angler",
+   "text": "Pompey Billy! You leave my mackerel alone!"
+  },
+  {
    "id": "fisher-docker-1",
    "group": "fisher",
    "voice": "docker",
    "text": "Every time I land one, 'e's there."
   },
   {
-   "id": "fisher-lad-1",
+   "id": "fisher-lad-billy",
    "group": "fisher",
    "voice": "lad",
-   "text": "Oi! 'E's 'ad me fish! Did you see that?"
+   "text": "Oi! Pompey Billy's 'ad me fish!"
   },
   {
    "id": "tourist-tourist-1",
@@ -608,10 +848,22 @@
    "text": "What a view! I love Portsmouth!"
   },
   {
+   "id": "tourist-tourist-billy",
+   "group": "tourist",
+   "voice": "tourist",
+   "text": "Look! It is Pompey Billy, from the poster!"
+  },
+  {
    "id": "tourist-teen-1",
    "group": "tourist",
    "voice": "teen",
    "text": "Aw, look at 'im! Get a photo!"
+  },
+  {
+   "id": "tourist-teen-billy",
+   "group": "tourist",
+   "voice": "teen",
+   "text": "It's Pompey Billy! Get a photo!"
   },
   {
    "id": "tourist-nan-1",
@@ -620,40 +872,40 @@
    "text": "Ooh, ain't 'e a big lad!"
   },
   {
-   "id": "wanted-docker-1",
-   "group": "wanted",
-   "voice": "docker",
-   "text": "That's 'im! That's the one! 'Ide your chips!"
-  },
-  {
-   "id": "wanted-nan-1",
-   "group": "wanted",
-   "voice": "nan",
-   "text": "Watch your sandwiches! 'E's back!"
-  },
-  {
-   "id": "wanted-mum-1",
-   "group": "wanted",
-   "voice": "mum",
-   "text": "Cover the food! It's that seagull again!"
-  },
-  {
-   "id": "wanted-busdriver-1",
-   "group": "wanted",
-   "voice": "busdriver",
-   "text": "Attention please. Hold on to your snacks."
-  },
-  {
    "id": "wanted-posh-1",
    "group": "wanted",
    "voice": "posh",
    "text": "Somebody call the council!"
   },
   {
-   "id": "wanted-trader-1",
+   "id": "wanted-docker-billy",
+   "group": "wanted",
+   "voice": "docker",
+   "text": "It's Pompey Billy! 'Ide your chips!"
+  },
+  {
+   "id": "wanted-nan-billy",
+   "group": "wanted",
+   "voice": "nan",
+   "text": "Watch your sandwiches! Pompey Billy's back!"
+  },
+  {
+   "id": "wanted-mum-billy",
+   "group": "wanted",
+   "voice": "mum",
+   "text": "Cover the food! It's Pompey Billy!"
+  },
+  {
+   "id": "wanted-busdriver-billy",
+   "group": "wanted",
+   "voice": "busdriver",
+   "text": "Attention please. Pompey Billy is in the area."
+  },
+  {
+   "id": "wanted-trader-billy",
    "group": "wanted",
    "voice": "trader",
-   "text": "Oi! You're barred! You 'ear me? Barred!"
+   "text": "Pompey Billy! You're barred! You 'ear me? Barred!"
   }
  ]
 }
