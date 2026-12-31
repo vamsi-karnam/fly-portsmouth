@@ -14,7 +14,7 @@ export function gardenWalls(out: SolidBuffer, cx: number, cz: number, plots: rea
 }
 
 /** Pieces beside a gate or between two small front yards. Nobody sees them from far. */
-const short = (e: Edge): boolean => Math.hypot(e.bx - e.ax, e.bz - e.az) < 1.9;
+const short = (e: Edge): boolean => (e.bx - e.ax) ** 2 + (e.bz - e.az) ** 2 < 3.6;
 
 /** Tops of the walls, gate posts, sheds and bushes: only for the closest range. "first": triangles before the garden walls. */
 export function gardenThings(out: SolidBuffer, cx: number, cz: number, plots: readonly Plot[], height: Height, first: number): void {

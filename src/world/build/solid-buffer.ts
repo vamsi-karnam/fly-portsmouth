@@ -76,11 +76,11 @@ export class SolidBuffer {
     this.position[k * 3] = px;
     this.position[k * 3 + 1] = py;
     this.position[k * 3 + 2] = pz;
-    const l = 127 / (Math.hypot(nx, ny, nz) || 1);
+    const l = 127 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
     this.normal[k * 4] = (nx * this.cos - nz * this.sin) * l;
     this.normal[k * 4 + 1] = ny * l;
     this.normal[k * 4 + 2] = (nx * this.sin + nz * this.cos) * l;
-    this.colour.set(this.c, k * 4);
+    for (let i = 0; i < 4; i++) this.colour[k * 4 + i] = this.c[i]!;
     if (py < this.yMin) this.yMin = py;
     if (py > this.yMax) this.yMax = py;
     return k;
