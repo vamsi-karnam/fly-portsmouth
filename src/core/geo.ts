@@ -14,3 +14,9 @@ export const FIT = {
 export function toLatLon(x: number, z: number): { lat: number; lon: number } {
   return { lat: FIT.lat0 + FIT.latPerX * x + FIT.latPerZ * z, lon: FIT.lon0 + FIT.lonPerX * x + FIT.lonPerZ * z };
 }
+
+/**
+ * Benches, bins and other things of the street that the map puts on lower ground than this belong to a deck above it: Harbour Station,
+ * South Parade Pier. The ground there is sea bed or beach, so they are left out. Metres.
+ */
+export const LOWEST_STREET = 2;

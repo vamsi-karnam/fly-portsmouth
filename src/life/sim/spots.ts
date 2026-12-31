@@ -4,6 +4,7 @@
  * the same bench has the same mood until the hour changes. No rendering here.
  */
 import { GROUND, PLACE, ROAD, type GroundData, type PlaceData } from '../../core/city';
+import { LOWEST_STREET } from '../../core/geo';
 import { hash2 } from '../../core/rng';
 import { footLevel, ramp, type Conditions, type Place } from './demand';
 import type { Arms, Food, Held, Person, Stance } from './person';
@@ -219,6 +220,7 @@ export class Spots {
     const r = hash2(i, 17), q = hash2(i, 23);
     const shore = z > 1450;
     const foods = shore ? SHORE_FOOD : SHOP_FOOD;
+    if (['bus', 'bench', 'hut', 'play', 'sight'].includes(kind) && this.ground.height(x, z) < LOWEST_STREET) return null;
     if (kind === 'bus') {
       const s = this.make(i, kind, i, x, z);
       const shelter = type === PLACE.busShelter || r < 0.45;

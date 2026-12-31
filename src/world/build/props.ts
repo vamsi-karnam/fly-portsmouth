@@ -1,5 +1,6 @@
 /** Street furniture of one chunk, drawn into one mesh. Positions come from the city data and from simple rules. */
 import { CHUNK_SIZE, CONTROL, GROUND, PLACE, ROAD_FLAG, type PlaceData, type RoadData } from '../../core/city';
+import { LOWEST_STREET } from '../../core/geo';
 import { hash2 } from '../../core/rng';
 import { isMotor, type RegionIndex } from './city-index';
 import { pointAt, tightBox, type RoadTopology } from './markings';
@@ -45,6 +46,7 @@ export function chunkProps(
     const x = s.places.x[i]!, z = s.places.z[i]!;
     if (!inside(x, z) || !free(x, z)) continue;
     const y = s.height(x, z);
+    if (y < LOWEST_STREET) continue;
     const yaw = s.places.yaw[i]!;
     const r = hash2(i, 17);
     out.at(x, y, z, yaw);

@@ -845,7 +845,7 @@ export class People {
         this.turnTo(p, d > 0.6 && p.v > 0.4 ? Math.atan2(dx, -dz) : l.yaw, dt, 6);
         p.edge = l.edge;
         p.at = l.at;
-        this.finish(p, dt);
+        this.finish(p, dt, d > 3);
         return;
       }
       case 'play': this.play(p, dt, stopped); this.finish(p, dt); return;
@@ -950,7 +950,8 @@ export class People {
     return false;
   }
 
-  private finish(p: Person, dt: number): void {
+  /** "strayed": a companion on the way back to the others is still on the ground of its own place. */
+  private finish(p: Person, dt: number, strayed = false): void {
     if (p.mode === 'stay' || p.mode === 'wait') p.vx = p.vz = 0;
     if (p.slot && p.mode === 'stay') {
       p.x += (p.slot.x - p.x) * Math.min(1, dt * 4);
@@ -959,7 +960,12 @@ export class People {
       return;
     }
     if (p.v > 0.02 || Math.abs(p.y - p.lastY) > 0.001) {
-      const y = this.footing.height(p.mode === 'play' || p.mode === 'go' || p.mode === 'chase' ? -1 : p.edge, p.at, p.x, p.z, p.y);
+      const { footing } = this;
+      let y = footing.height(p.mode === 'play' || p.mode === 'go' || p.mode === 'chase' ? -1 : p.edge, p.at, p.x, p.z, p.y);
+      if (strayed) {
+        const own = footing.height(-1, p.at, p.x, p.z, p.y);
+        if (Math.abs(own - p.y) < Math.abs(y - p.y)) y = own;
+      }
       p.y += clamp(y - p.y, -3 * dt, 3 * dt);
       if (Math.abs(y - p.y) > 1.5) p.y = y;
     }

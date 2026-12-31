@@ -293,6 +293,18 @@ function touch(a: Quad, b: Quad): boolean {
 describe.runIf(hasCity)('streets', () => {
   const city = hasCity ? streets(AREAS) : (null as unknown as Streets);
 
+  it('nobody sits below the deck of Harbour Station', () => {
+    const { spots } = town(city, 1), low: string[] = [];
+    let benches = 0;
+    spots.gather(-50, -60, 160, FAIR);
+    for (const s of spots.open.values()) {
+      if (s.kind === 'bench') benches++;
+      for (const p of s.slots) if (p.y < 1.9) low.push(`${s.kind} ${p.x.toFixed()}, ${p.z.toFixed()}`);
+    }
+    expect(benches).toBeGreaterThan(5);
+    expect(low).toEqual([]);
+  });
+
   it.each(AREAS)('%s: nobody passes a red light, nothing touches and nobody is stuck', (_, x, z) => {
     const { traffic, people } = town(city, 1), viewer = { x, z, sees: () => false };
     traffic.populate(viewer, 320, 52, FAIR, 0, Infinity);
