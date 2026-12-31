@@ -78,7 +78,7 @@ export function sourcesPanel(): Panel {
     h('p', null, 'No account, no cookies, no tracking. Your browser asks Open-Meteo and the Environment Agency directly for the live values, so these two services see your IP address. The web host also receives your IP address, like every website. Settings, scores and postcards stay on your device.'),
 
     h('footer', { class: 'author' },
-      h('p', { class: 'author-name' }, 'Vamsi Karnam, 2026'),
+      h('p', null, 'Developer: Vamsi Karnam, 2026'),
       h('p', null, 'Contact: ', h('a', { href: 'mailto:saivamsi.karnam@gmail.com' }, 'saivamsi.karnam@gmail.com')),
       h('p', null, 'Open source, GPL-3.0. ', link('github.com/vamsi-karnam/fly-portsmouth', 'https://github.com/vamsi-karnam/fly-portsmouth'))));
   return { title: 'Sources', className: 'panel-sources', body };

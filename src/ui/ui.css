@@ -286,7 +286,6 @@
 .sources .plain-list li { padding-left: 1.1rem; position: relative; color: #dde7ed; }
 .sources .plain-list li::before { content: ''; position: absolute; left: .1rem; top: .62em; width: .35rem; height: .35rem; border-radius: 50%; background: var(--bill); }
 .author { margin-top: 2rem; padding-top: 1.2rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-.author .author-name { font-family: var(--display); font-size: 1.2rem; font-weight: 650; color: var(--text); }
 
 .panel-menu { width: min(48rem, calc(100vw - 2 * var(--side))); }
 .menu { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 1.6rem; }
