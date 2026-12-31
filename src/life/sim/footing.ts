@@ -1,5 +1,5 @@
 /** Finds the surface that feet stand on: the ground, a bridge, a pier or a pontoon. No rendering here. */
-import { ROAD_FLAG, type RoadData } from '../../core/city';
+import { ROAD, ROAD_FLAG, type RoadData } from '../../core/city';
 import type { SurfaceHit } from '../../core/contracts';
 import { insideRing } from '../../world/build/polygon';
 import type { Footing } from './people';
@@ -20,6 +20,9 @@ const HIGHEST = 9.5;
 const LOW = 0.9;
 /** Decks of landmarks that a way leads to, and old sea walls with a walk on top. */
 const DECKS = /etty|anding|pontoon/, WALKS = /Walls|Battery/;
+/** Nobody goes nearer to the middle of a railway track. Squares to look for tracks. Metres. */
+const TRACK = 2.2, SQUARE = 50;
+const squareOf = (x: number, z: number): number => (Math.floor(x / SQUARE) + 1024) * 4096 + Math.floor(z / SQUARE) + 1024;
 
 export class CityFooting implements Footing {
   readonly walls: Walls;
@@ -28,6 +31,8 @@ export class CityFooting implements Footing {
   private readonly decks = new Map<number, number>();
   private level = NaN;
   private closed: readonly (readonly number[])[] = [];
+  /** Pieces of the tracks on the ground, by squares. */
+  private rails: Map<number, number[]> | null = null;
 
   constructor(private readonly roads: RoadData, private readonly world: Floor) {
     this.kind = new Uint8Array(roads.count);
@@ -112,9 +117,37 @@ export class CityFooting implements Footing {
     return world.groundHeight(x, z);
   }
 
-  /** False over water and inside of walls. */
+  /** False over water, inside of walls, in closed places and on railway tracks. */
   free(x: number, z: number, room = 0): boolean {
     const { world } = this;
-    return !world.isWater(x, z) && this.walls.gap(x, world.groundHeight(x, z), z) >= room;
+    if (world.isWater(x, z) || this.walls.gap(x, world.groundHeight(x, z), z) < room || this.onTrack(x, z)) return false;
+    for (const ring of this.closed) if (insideRing(ring, x, z)) return false;
+    return true;
+  }
+
+  private onTrack(x: number, z: number): boolean {
+    const { xs, zs } = this.roads.lines;
+    for (const k of (this.rails ??= this.findRails()).get(squareOf(x, z)) ?? []) {
+      const ex = xs[k + 1]! - xs[k]!, ez = zs[k + 1]! - zs[k]!;
+      const t = Math.min(1, Math.max(0, ((x - xs[k]!) * ex + (z - zs[k]!) * ez) / (ex * ex + ez * ez || 1)));
+      if (Math.hypot(x - xs[k]! - ex * t, z - zs[k]! - ez * t) < TRACK) return true;
+    }
+    return false;
+  }
+
+  private findRails(): Map<number, number[]> {
+    const { cls, flags, count, lines: { start, xs, zs } } = this.roads, out = new Map<number, number[]>();
+    for (let e = 0; e < count; e++) {
+      if (cls[e] !== ROAD.rail || flags[e]! & (ROAD_FLAG.bridge | ROAD_FLAG.tunnel)) continue;
+      for (let k = start[e]!; k + 1 < start[e + 1]!; k++) {
+        const dx = xs[k + 1]! - xs[k]!, dz = zs[k + 1]! - zs[k]!, n = Math.ceil(Math.hypot(dx, dz) / 10) || 1;
+        for (let i = 0; i <= n; i++) for (const [a, b] of [[-TRACK, -TRACK], [TRACK, -TRACK], [-TRACK, TRACK], [TRACK, TRACK]] as const) {
+          const key = squareOf(xs[k]! + (dx * i) / n + a, zs[k]! + (dz * i) / n + b), list = out.get(key);
+          if (!list) out.set(key, [k]);
+          else if (list.at(-1) !== k) list.push(k);
+        }
+      }
+    }
+    return out;
   }
 }

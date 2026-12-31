@@ -2,7 +2,8 @@
 /**
  * Nobody walks through a wall. The test runs the real simulation with all houses and landmarks at places in the whole
  * city, by day and in the evening, with a gull that makes people run after it. It has its own list of outlines, so it does not
- * trust the code that it checks.
+ * trust the code that it checks. The railway is there too: its embankments, its closed level crossing and its tracks, where
+ * nobody may stand.
  *
  * WALLS_MINUTES=5 is the long check. WALLS_REPORT=file.json writes the numbers of each place and the first faults.
  */
@@ -16,6 +17,13 @@ import { GROUPS } from '../src/landmarks/index';
 import { Kit } from '../src/landmarks/kit';
 import type { Conditions } from '../src/life/sim/demand';
 import type { Person } from '../src/life/sim/person';
+import { Bed } from '../src/rail/bed';
+import { LevelCrossing } from '../src/rail/crossing';
+import { lines } from '../src/rail/line';
+import { shutWays } from '../src/rail/railway';
+import { CityFooting } from '../src/life/sim/footing';
+import { inCrossing } from '../src/world/build/railway';
+import type { GameContext } from '../src/core/contracts';
 import type { Solid } from '../src/world/query';
 import { hasCity, streets, town, type Streets } from './town';
 
@@ -27,11 +35,34 @@ const PLACES: readonly (readonly [string, number, number])[] = ([
   ['Fratton', 2250, 200], ['Fratton Road', 2300, -400], ['Kingston Road', 2250, -1300], ['North End', 2100, -2300], ['Copnor', 3150, -1500], ['Milton', 3500, 500],
   ['Hilsea', 2381, -4613], ['Cosham High Street', 2700, -5600], ['Port Solent', 200, -5400], ['Drayton', 4400, -5500], ['Anchorage Park', 3700, -3600],
   ['Stamshaw', 1700, -2400], ['Eastney', 3700, 1500],
+  ['Harbour Station', -30, -70], ['Portsmouth & Southsea Station', 1166, -262], ['Fratton Station', 2412, -72], ['Hilsea Station', 2700, -4000], ['Cosham level crossing', 2721, -5127],
 ] as [string, number, number][]).filter(([name]) => !only || name === only);
 const DAY: Conditions = { hours: 13, weekday: 6, rain: 0, temperature: 19, cloud: 0.2, wind: 3, daylight: 1 };
 const EVENING: Conditions = { hours: 18.7, weekday: 5, rain: 0, temperature: 9, cloud: 0.4, wind: 4, daylight: 0.1 };
 const FRAME = 1 / 30;
 const MINUTES = Number(process.env.WALLS_MINUTES ?? 0.5);
+
+/** Running lines, as short pieces on a grid. */
+class Tracks {
+  private readonly cells = new Map<string, [ax: number, ay: number, az: number, bx: number, by: number, bz: number][]>();
+  constructor() {
+    for (const { p, count } of lines().pieces) {
+      for (let i = 0; i + 1 < count; i++) {
+        const o = i * 3, key = `${Math.floor(p[o]! / 20)},${Math.floor(p[o + 2]! / 20)}`;
+        this.cells.set(key, [...(this.cells.get(key) ?? []), [p[o]!, p[o + 1]!, p[o + 2]!, p[o + 3]!, p[o + 4]!, p[o + 5]!]]);
+      }
+    }
+  }
+  /** True for feet between the rails or right beside them, where a train would touch somebody. */
+  has(x: number, y: number, z: number): boolean {
+    const i = Math.floor(x / 20), j = Math.floor(z / 20);
+    for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const [ax, ay, az, bx, by, bz] of this.cells.get(`${a},${b}`) ?? []) {
+      const ex = bx - ax, ez = bz - az, t = Math.min(1, Math.max(0, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
+      if (Math.hypot(x - ax - ex * t, z - az - ez * t) < 1.45 && Math.abs(y - ay - (by - ay) * t) < 2) return true;
+    }
+    return false;
+  }
+}
 
 interface Block { xs: ArrayLike<number>; zs: ArrayLike<number>; bottom: number; top: number; name: string }
 
@@ -97,14 +128,15 @@ function cause(p: Person, blocks: Blocks, city: Streets): string {
   return at + 6 >= p.path.length && p.next ? 'walk, corner' : city.ways.isFoot(p.edge) ? 'walk, footway' : 'walk, pavement';
 }
 
-export interface Result { place: string; when: string; people: number; wanted: number; inside: number; crossings: number; stuck: number; trembling: number; ms: number; causes: Record<string, number>; faults: string[]; odd: string[] }
+export interface Result { place: string; when: string; people: number; wanted: number; inside: number; crossings: number; onTrack: number; stuck: number; trembling: number; ms: number; causes: Record<string, number>; faults: string[]; odd: string[] }
 
-function watch(city: Streets, blocks: Blocks, [place, x, z]: readonly [string, number, number], c: Conditions, minutes: number): Result {
-  const { traffic, people } = town(city, 3), viewer = { x, z, sees: () => false };
+function watch(city: Streets, blocks: Blocks, tracks: Tracks, closed: readonly (readonly number[])[], [place, x, z]: readonly [string, number, number], c: Conditions, minutes: number): Result {
+  const { traffic, people, footing } = town(city, 3), viewer = { x, z, sees: () => false };
+  footing.close(closed);
   traffic.populate(viewer, 320, 52, c, 0, Infinity);
   people.populate(viewer, 176, 80, c, 0, Infinity);
   const causes: Record<string, number> = {}, faults: string[] = [];
-  const out: Result = { place, when: c === DAY ? 'day' : 'evening', people: 0, wanted: 0, inside: 0, crossings: 0, stuck: 0, trembling: 0, ms: 0, causes, faults, odd: [] };
+  const out: Result = { place, when: c === DAY ? 'day' : 'evening', people: 0, wanted: 0, inside: 0, crossings: 0, onTrack: 0, stuck: 0, trembling: 0, ms: 0, causes, faults, odd: [] };
   const was = new Map<Person, { x: number; z: number; walked: number; far: number }>();
   const stuck = new Set<Person>(), trembling = new Set<Person>(), within = new Set<Person>();
   let gull: Person | null = null, warden: Person | null = null;
@@ -135,6 +167,7 @@ function watch(city: Streets, blocks: Blocks, [place, x, z]: readonly [string, n
     for (const p of people.people) {
       const hit = blocks.crossed(p.lastX, p.lastZ, p.x, p.z, p.y), inside = blocks.inside(p.x, p.y, p.z);
       if (inside) out.inside++;
+      if (tracks.has(p.x, p.y, p.z) && !out.onTrack++) faults.push(`on the track, ${p.mode}: ${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)} edge ${p.edge} at ${p.at.toFixed(1)}`);
       if (hit) {
         out.crossings++;
         const why = cause(p, blocks, city);
@@ -189,12 +222,40 @@ describe.runIf(hasCity)('walls', () => {
     }
     return solids;
   }) : (null as unknown as Streets);
+  const closed: (readonly number[])[] = [], tracks = new Tracks();
+  if (hasCity) {
+    globalThis.matchMedia ??= (() => ({ matches: false })) as unknown as typeof matchMedia;
+    const { query, roads, solids } = city;
+    const world = { groundHeight: query.groundHeight.bind(query), surface: query.surface.bind(query), addSolid: (s: Solid) => void ((solids as Solid[]).push(s), query.addSolid(s)) };
+    const ctx = { city: { roads }, world } as unknown as GameContext;
+    for (const _ of new Bed(lines(), inCrossing).build(ctx));
+    closed.push(...shutWays(new LevelCrossing(lines(), ctx)));
+  }
   const blocks = hasCity ? blocksOf(city) : (null as unknown as Blocks);
   const results: Result[] = [];
 
   it.each(PLACES)('%s: nobody walks through a wall', (...place) => {
-    for (const c of [DAY, EVENING]) results.push(watch(city, blocks, place, c, MINUTES));
+    for (const c of [DAY, EVENING]) results.push(watch(city, blocks, tracks, closed, place, c, MINUTES));
     if (process.env.WALLS_REPORT) writeFileSync(process.env.WALLS_REPORT, JSON.stringify(results, null, 1));
-    else for (const r of results.slice(-2)) expect(r).toMatchObject({ inside: 0, crossings: 0, stuck: 0, trembling: 0, faults: [], odd: [] });
+    else for (const r of results.slice(-2)) expect(r).toMatchObject({ inside: 0, crossings: 0, onTrack: 0, stuck: 0, trembling: 0, faults: [], odd: [] });
   }, 600_000);
+
+  // Last, because it makes the footways of the whole city.
+  it('no open way leads over a running line', () => {
+    const { ways, roads, query } = city, footing = new CityFooting(roads, query), faults: string[] = [];
+    footing.close(closed);
+    for (let e = 0; e < roads.count; e++) {
+      if (!ways.usable(e) || !footing.firm(e)) continue;
+      for (const side of [-1, 1] as const) {
+        if (!ways.hasSide(e, side)) continue;
+        for (let at = 0; at <= ways.lengthOf(e); at++) {
+          const { x, z } = ways.spot(e, side, 0.5, at);
+          if (Number.isNaN(x) || !tracks.has(x, footing.height(e, at, x, z, 1e3), z)) continue;
+          faults.push(`${e} at ${at}: ${x.toFixed(0)}, ${z.toFixed(0)}`);
+          break;
+        }
+      }
+    }
+    expect(faults).toEqual([]);
+  }, 120_000);
 });

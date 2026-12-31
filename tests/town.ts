@@ -2,6 +2,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { decodeGround, decodePlaces, decodeRegion, decodeRoads, decodeTerrain, type Manifest, type RegionData } from '../src/core/city';
+import { clearTracks } from '../src/core/on-track';
 import { CityFooting } from '../src/life/sim/footing';
 import { Network } from '../src/life/sim/network';
 import { People } from '../src/life/sim/people';
@@ -10,6 +11,7 @@ import { Traffic } from '../src/life/sim/traffic';
 import { Walkways } from '../src/life/sim/walkways';
 import { roadTopology } from '../src/world/build/markings';
 import { groundAreas, prepare, typeRaster } from '../src/world/build/prepare';
+import { markRamps } from '../src/world/build/railway';
 import { CityQuery, type Solid } from '../src/world/query';
 import { readCity } from './city-file';
 
@@ -21,6 +23,7 @@ const read = <M>(name: string) => readCity<M>(resolve(CITY, name));
 export function streets(near: readonly (readonly [string, number, number])[] | null, solids: (query: CityQuery) => readonly Solid[] = () => []) {
   const manifest = JSON.parse(readFileSync(resolve(CITY, 'manifest.json'), 'utf8')) as Manifest;
   const terrain = decodeTerrain(read('terrain.fpb')), roads = decodeRoads(read('roads.fpb')), ground = decodeGround(read('ground.fpb')), places = decodePlaces(read('places.fpb'));
+  markRamps(roads, terrain);
   const base = { manifest, terrain, roads, ground, places } as unknown as Parameters<typeof prepare>[0];
   const p = prepare(base), query = new CityQuery(base as unknown as ConstructorParameters<typeof CityQuery>[0]);
   query.useGround({ land: { ...terrain, h: p.land }, bed: p.bed, coast: p.coast, types: typeRaster(base, groundAreas(ground), p.coast), lakes: new Float32Array(0), deck: p.deck } as unknown as Parameters<CityQuery['useGround']>[0]);
@@ -28,7 +31,7 @@ export function streets(near: readonly (readonly [string, number, number])[] | n
   const regions: RegionData[] = [];
   for (const file of readdirSync(CITY)) {
     if (!/^region_-?\d+_-?\d+\.fpb$/.test(file)) continue;
-    const region: RegionData = decodeRegion(read(file));
+    const region: RegionData = clearTracks(decodeRegion(read(file)));
     const { start, xs, zs } = region.rings;
     let close = !near;
     for (let i = 0; i < region.count && !close; i += 5) close = near!.some(([, x, z]) => Math.hypot(xs[start[i]!]! - x, zs[start[i]!]! - z) < 420);

@@ -32,7 +32,7 @@ export interface Footing {
   height(edge: number, at: number, x: number, z: number, y: number): number;
   /** False where the map has a way that nobody can walk on, for example over open water. */
   firm(edge: number): boolean;
-  /** False over water, inside of a wall, and closer than "room" to one. */
+  /** False over water, on a railway track, in a closed place, inside of a wall, and closer than "room" to one. */
   free(x: number, z: number, room?: number): boolean;
   readonly walls: Walls;
 }
@@ -893,7 +893,7 @@ export class People {
       if (p.mode === 'chase') p.v = 0;
       else this.arrive(p);
     }
-    // Nobody runs into the harbour or through a wall after a gull.
+    // Nobody runs into the harbour, onto a track or through a wall after a gull.
     if (p.mode === 'chase' && !this.footing.free(p.x, p.z, TOUCH) && this.footing.free(p.lastX, p.lastZ)) {
       p.x = p.lastX;
       p.z = p.lastZ;

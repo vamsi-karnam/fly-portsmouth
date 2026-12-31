@@ -10,6 +10,11 @@ import { inSteps, lines, linesInSteps } from './line';
 import { unpackInSteps } from './timetable';
 import { doorSide, Trains } from './trains';
 
+/** Short ways of the map that lead onto a track or so close below a bridge that heads touch it: x, z of the middle. */
+const SHUT = [[2341, -52], [-1233, -5845], [1978, -5362], [3638, -4166], [3632, -4155]] as const;
+/** Outlines of the places where nobody walks. */
+export const shutWays = (crossing: LevelCrossing): (readonly number[])[] => [crossing.outline, ...SHUT.map(([x, z]) => [x - 4, z - 4, x + 4, z - 4, x + 4, z + 4, x - 4, z + 4])];
+
 export class Railway {
   private bed!: Bed;
   private trains!: Trains;
@@ -26,7 +31,7 @@ export class Railway {
     this.crossing = new LevelCrossing(net, ctx);
     const life = ctx.life as GameContext['life'] & { closeWays?(outlines: readonly (readonly number[])[], owner: string): void };
     // People use the footbridge beside the crossing.
-    life.closeWays?.([this.crossing.outline], 'railway');
+    life.closeWays?.(shutWays(this.crossing), 'railway');
     this.makeSolid(life);
     life.trains = this.trains.sounds;
     const world = ctx.world as World;
