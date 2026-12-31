@@ -3,7 +3,7 @@ import { h, icon } from './dom';
 import { isPhone } from './numbers';
 
 const STAY = 8000;
-const FADE = 600;
+const FADE = 250;
 
 export function askToTurn(parent: HTMLElement): void {
   const upright = matchMedia('(orientation: portrait)');

@@ -4,6 +4,8 @@
  *
  * The telephone number is from the range that Ofcom keeps for drama, 01632 960000 to 960999. It rings nowhere.
  */
+import { DISPLAY, fontsHere, fontsReady, PLAIN } from './fonts';
+
 export const PHONE = '01632 960 142';
 
 /** One poster, pixels. The sides are those of a sheet of paper, 1 to 1.414. */
@@ -15,20 +17,29 @@ const INK = '#13212c';
 const PAPER = '#f7f0dd';
 const RED = '#c8372f';
 const BILL = '#f2b632';
-const FONT = `'Arial Black', 'Segoe UI Black', 'Roboto', 'Helvetica Neue', system-ui, sans-serif`;
+
+type Face = readonly [weight: number, family: string];
+const TITLE: Face = [820, DISPLAY];
+const WORDS: Face = [600, DISPLAY];
+const NUMBER: Face = [800, PLAIN];
 
 type G = CanvasRenderingContext2D;
 
-/** One line in the middle, as large as the width allows. Returns the size that it got. */
-function line(g: G, text: string, y: number, width: number, most: number, colour: string, weight = 900): number {
-  g.font = `${weight} ${most}px ${FONT}`;
-  const size = Math.min(most, (most * width) / g.measureText(text).width);
-  g.font = `${weight} ${size}px ${FONT}`;
+/** Letters are drawn at this size and then made larger. Fraunces gets fine lines at large sizes, and those are lost across a street. */
+const SMALL = 15;
+
+/** One line in the middle, as large as the width allows. */
+function line(g: G, text: string, y: number, width: number, most: number, colour: string, face = TITLE): void {
+  g.font = `${face[0]} ${SMALL}px ${face[1]}`;
+  const k = Math.min(most / SMALL, width / g.measureText(text).width);
+  g.save();
+  g.translate(SHEET.w / 2, y);
+  g.scale(k, k);
   g.fillStyle = colour;
   g.textAlign = 'center';
   g.textBaseline = 'alphabetic';
-  g.fillText(text, SHEET.w / 2, y);
-  return size;
+  g.fillText(text, 0, 0);
+  g.restore();
 }
 
 const shape = (g: G, d: string, fill: string, stroke = '', width = 0): void => {
@@ -132,14 +143,14 @@ function sheet(g: G): void {
   g.lineWidth = 12;
   g.strokeRect(12, 12, w - 24, h - 24);
   line(g, 'HAVE YOU SEEN', 88, w - 88, 60, INK);
-  line(g, 'POMPEY BILLY?', 158, w - 68, 72, RED);
+  line(g, 'POMPEY BILLY?', 158, w - 80, 72, RED);
   portrait(g, 40, 180, w - 80, 304);
-  line(g, 'Last seen with somebody else\u2019s chips', 526, w - 92, 30, INK, 700);
+  line(g, 'Last seen with somebody else\u2019s chips', 526, w - 92, 30, INK, WORDS);
   g.fillStyle = BILL;
   g.fillRect(40, 546, w - 80, 106);
-  line(g, 'CALL US', 580, w - 120, 28, INK);
-  line(g, PHONE, 636, w - 116, 56, INK);
-  line(g, 'Reward: one chip, slightly cold', 690, w - 120, 26, INK, 700);
+  line(g, 'CALL US', 580, w - 120, 28, INK, NUMBER);
+  line(g, PHONE, 636, w - 116, 56, INK, NUMBER);
+  line(g, 'Reward: one chip, slightly cold', 690, w - 120, 26, INK, WORDS);
 }
 
 /** The red stamp on a poster that Billy has found. */
@@ -152,22 +163,24 @@ function stamp(g: G): void {
   g.strokeStyle = RED;
   g.lineWidth = 11;
   g.strokeRect(-196, -66, 392, 118);
-  g.font = `900 92px ${FONT}`;
-  g.textAlign = 'center';
-  g.textBaseline = 'alphabetic';
-  g.fillStyle = RED;
-  const wide = g.measureText('FOUND').width;
-  g.scale(Math.min(1, 350 / wide), 1);
-  g.fillText('FOUND', 0, 28);
+  g.translate(-SHEET.w / 2, 0);
+  line(g, 'FOUND', 24, 336, 92, RED);
   g.restore();
 }
 
-/** Both posters and the timber in one picture. */
-export function posterArt(): HTMLCanvasElement {
+/** Both posters and the timber in one picture. `again` runs when it was painted a second time, because the fonts came late. */
+export function posterArt(again: () => void): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = ART.w;
   canvas.height = ART.h;
   const g = canvas.getContext('2d')!;
+  paint(g);
+  if (!fontsHere('display', 'plain')) void fontsReady('display', 'plain').then(() => (paint(g), again()));
+  return canvas;
+}
+
+function paint(g: G): void {
+  const { canvas } = g;
   sheet(g);
   g.drawImage(canvas, 0, 0, SHEET.w, SHEET.h, SHEET.w, 0, SHEET.w, SHEET.h);
   g.save();
@@ -176,7 +189,6 @@ export function posterArt(): HTMLCanvasElement {
   g.restore();
   g.fillStyle = '#6d573f';
   g.fillRect(0, SHEET.h, ART.w, TIMBER);
-  return canvas;
 }
 
 /** A small picture of one poster for the card on the screen. */

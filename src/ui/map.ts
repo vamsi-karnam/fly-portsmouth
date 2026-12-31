@@ -2,13 +2,14 @@
 import { CATALOGUE, type LandmarkInfo } from '../landmarks/catalogue';
 import { AREAS, areaAt } from './areas';
 import { button, calm, clamp, distanceText, h, icon, iconButton, link } from './dom';
+import { fontsHere, fontsReady } from './fonts';
 import { kindIcon } from './icons';
 import { MapCanvas } from './map-canvas';
 import { settle, toScreen, toWorld, zoomAt, type View } from './map-data';
 import { Boxes, MapNames, type Label } from './map-names';
 import { bestFirst, matchRank } from './map-search';
 import type { Panel } from './panels';
-import { clue, kindWords } from './postcard';
+import { clue, kindWords, nearWords } from './clues';
 import { flyTo, wayText, wish } from './travel';
 import type { Ui } from './ui';
 
@@ -44,6 +45,8 @@ export function mapPanel(ui: Ui): Panel {
   const o = over.getContext('2d')!;
 
   const names = new MapNames(ctx.city);
+  // The names keep their measured widths, so they start again when the fonts are there.
+  if (!fontsHere('display', 'italic', 'plain')) void fontsReady('display', 'italic', 'plain').then(() => (names.forget(), ordered && paint()));
   let view: View = { x: 0, z: 0, k: 0, w: 1, h: 1 };
   /** The view of the last order to paint. */
   let ordered: View | null = null;
@@ -196,7 +199,7 @@ export function mapPanel(ui: Ui): Panel {
     glide = null;
   };
 
-  const narrow = matchMedia('(max-width: 860px), (max-height: 480px)');
+  const narrow = matchMedia('(max-width: 53.75em), (max-height: 30em)');
   /** On wide screens the list covers the left side, so the middle of the free part is further right. */
   const covered = () => (narrow.matches ? 0 : list.getBoundingClientRect().right);
 
@@ -372,7 +375,7 @@ export function mapPanel(ui: Ui): Panel {
         body.classList.remove('listing');
         search.blur();
       },
-    }, h('span', { class: `dot-icon ${className}`, 'aria-hidden': 'true', html: picture }), h('span', { class: 'map-row-name' }, place.name), h('small', null, note)));
+    }, h('span', { class: `dot-icon ${className}`, 'aria-hidden': 'true', html: picture }), h('span', { class: 'map-row-name' }, ...(place.landmark && place.name === clue(place.landmark) ? [kindWords(place.landmark), h('span', { class: 'map-row-near' }, nearWords(place.landmark))] : [place.name])), h('small', null, note)));
   }
 
   function fillList(): void {
@@ -491,6 +494,9 @@ export function mapPanel(ui: Ui): Panel {
       held.clear();
       fingers.clear();
       dragging = false;
+    },
+    stick(x, y, real) {
+      pan(-x * real * 700, -y * real * 700);
     },
     tick(real) {
       move(real);

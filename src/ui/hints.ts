@@ -78,8 +78,8 @@ export class Hints {
 
   update(dt: number): void {
     if (dt <= 0) return;
-    // A race has its own words on the screen, and a new postcard lies where the hint would be. A hint that was there comes back after it.
-    const showing = this.ui.challenges.showing || this.ui.postcards.showing || this.ui.posters.showing;
+    // A race has its own words on the screen, and a new postcard or a message lies where the hint would be. A hint that was there comes back after it.
+    const showing = this.ui.challenges.showing || this.ui.postcards.showing || this.ui.posters.showing || this.ui.hud.telling;
     if (showing !== this.quiet) {
       this.quiet = showing;
       this.ui.hud.hint(showing || !this.active ? null : this.active.show(this.ui.ctx.quality.touch, this.ui));

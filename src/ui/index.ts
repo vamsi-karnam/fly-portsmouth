@@ -34,6 +34,8 @@ const SEA_ROOM = 320;
 const PANEL_KEYS: Record<string, PanelName> = { KeyM: 'map', KeyH: 'help' };
 /** Keys that fly the gull. Shift is not here: with Tab it moves the focus back. */
 const FLIGHT_KEYS = /^(Key[WASDXVQC]|Space|Arrow(Up|Down|Left|Right))$/;
+/** The four buttons of the cross on a gamepad, from number 12. */
+const CROSS = ['up', 'down', 'left', 'right'] as const;
 /** The least time between two messages about a snatch without a target, seconds. */
 const TELL_AGAIN = 25;
 
@@ -215,10 +217,14 @@ export class Screens implements GameSystem {
   }
 
   /** The gamepad opens and closes panels and moves the focus. The flight buttons belong to the bird. */
-  private readPad(): void {
+  private readPad(real: number): void {
     if (!this.pads) return;
     const pad = navigator.getGamepads?.().find((p) => p?.connected);
     if (!pad) return;
+    if (this.ui.panels.current) {
+      const stick = (i: number) => (Math.abs(pad.axes[i] ?? 0) > 0.2 ? pad.axes[i]! : 0);
+      this.ui.panels.stick(stick(0) + stick(2), stick(1) + stick(3), real);
+    }
     const bits = pad.buttons.reduce((sum, b, i) => (b.pressed ? sum | (1 << i) : sum), 0);
     const fresh = bits & ~this.padBits;
     this.padBits = bits;
@@ -240,11 +246,7 @@ export class Screens implements GameSystem {
     else if (!current) return;
     else if (pressed(1)) ui.panels.close();
     else if (pressed(0)) (document.activeElement as HTMLElement | null)?.click();
-    else if (pressed(12) || pressed(13) || pressed(14) || pressed(15)) {
-      const all = [...document.querySelectorAll<HTMLElement>('dialog[open] :is(button, a, input, [tabindex="0"])')].filter((n) => n.offsetParent && !(n as HTMLButtonElement).disabled);
-      const at = all.indexOf(document.activeElement as HTMLElement);
-      all[(at + (pressed(12) || pressed(14) ? -1 : 1) + all.length) % all.length]?.focus();
-    }
+    else CROSS.forEach((way, i) => pressed(12 + i) && ui.panels.move(way));
   }
 
   // ------------------------------------------------------------------ settings
@@ -307,7 +309,7 @@ export class Screens implements GameSystem {
     }
     // The first frames of a phone can take seconds. The message must not lose that time.
     if (this.frames < 4 && ++this.frames === 4) askToTurn(ui.root);
-    this.readPad();
+    this.readPad(real);
     // The city waits on the start screen, but the player can already choose the time of day there.
     if (!ui.started && ctx.env.clock.warping) (ctx.env as unknown as GameSystem).update?.(real, ctx);
     if (this.title) {

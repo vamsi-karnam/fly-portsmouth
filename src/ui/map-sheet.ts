@@ -1,11 +1,11 @@
 /** Paints the sheet of the map: pale land, water lines along the coast, parks, streets and buildings. It can run in a worker. */
 import { BUILDING, BUILDING_FLAG, GROUND, REGION_SIZE, ROAD, ROAD_FLAG, type GroundData, type RegionData, type RoadData } from '../core/city';
+import { DISPLAY } from './fonts';
 import { landRings, SHEET, toScreen, turn, type View } from './map-data';
 
 const SEA = '#a5d0de';
 const LAND = '#f7f1e2';
 const INK = '#33404a';
-export const SERIF = 'ui-serif, Georgia, "Times New Roman", serif';
 
 const GREEN = '#c9dfa6';
 const FILL: Partial<Record<number, string>> = {
@@ -173,9 +173,9 @@ export class SheetPainter {
     g.translate(-2900, 3700);
     g.fillStyle = 'rgba(38, 74, 92, .78)';
     g.textAlign = 'center';
-    g.font = `italic 500 330px ${SERIF}`;
+    g.font = `italic 500 340px ${DISPLAY}`;
     g.fillText('A gull’s map of', 0, -160);
-    g.font = `700 720px ${SERIF}`;
+    g.font = `650 720px ${DISPLAY}`;
     g.fillText('Portsmouth', 0, 520);
     g.translate(0, 1950);
     for (let i = 0; i < 16; i++) {
@@ -194,7 +194,7 @@ export class SheetPainter {
       g.restore();
     }
     g.fillStyle = 'rgba(38, 74, 92, .8)';
-    g.font = `700 300px ${SERIF}`;
+    g.font = `650 300px ${DISPLAY}`;
     g.fillText('N', 0, -930);
     g.restore();
   }

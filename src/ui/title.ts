@@ -1,7 +1,7 @@
 /** The start screen over the live picture of the gull on the tower. */
 import type { EnvironmentState, GameContext, WeatherKind } from '../core/contracts';
 import { KEYBOARD, keyCap, gesture } from './controls';
-import { button, clockText, h, icon, link } from './dom';
+import { button, clockText, h, icon, link, setHidden } from './dom';
 import type { Ui } from './ui';
 
 export const WEATHER: Record<WeatherKind, string> = {
@@ -82,7 +82,7 @@ export class Title {
   leave(): void {
     this.root.classList.add('leaving');
     this.root.inert = true;
-    setTimeout(() => this.root.remove(), 900);
+    setTimeout(() => this.root.remove(), 300);
   }
 
   /** Every frame, also after the start until the picture is back in its normal place. */
@@ -102,6 +102,6 @@ export class Title {
     const { live, text } = conditions(ctx.env);
     if (this.line.textContent !== text) this.line.textContent = text;
     this.line.classList.toggle('live', live);
-    this.dark.hidden = ctx.env.daylight > DARK;
+    setHidden(this.dark, ctx.env.daylight > DARK);
   }
 }

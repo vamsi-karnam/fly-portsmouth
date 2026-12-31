@@ -1,10 +1,8 @@
 /** The names on the map: which ones fit, where they stand, and how they look. */
 import { ROAD, type CityStore } from '../core/city';
 import { AREAS, WATERS } from './areas';
+import { DISPLAY, PLAIN } from './fonts';
 import { pointAt, streets, toScreen, type Street, type View } from './map-data';
-import { SERIF } from './map-sheet';
-
-const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 export interface Box {
   x: number;
@@ -49,6 +47,11 @@ export class MapNames {
     this.streets = streets(city.roads, ROAD.pedestrian);
   }
 
+  /** Measures all names again. */
+  forget(): void {
+    this.widths.clear();
+  }
+
   private width(g: CanvasRenderingContext2D, text: string, style: Label['style'], size: number): number {
     const key = `${style}${size}${text}`;
     let w = this.widths.get(key);
@@ -60,13 +63,13 @@ export class MapNames {
   }
 
   private setFont(g: CanvasRenderingContext2D, style: Label['style'], size: number): void {
-    g.font = style === 'water' ? `italic 500 ${size}px ${SERIF}` : `${style === 'street' ? 500 : style === 'area' ? 700 : 650} ${size}px ${SANS}`;
+    g.font = style === 'water' ? `italic 500 ${size}px ${DISPLAY}` : style === 'street' ? `550 ${size}px ${PLAIN}` : `${style === 'area' ? 650 : 620} ${size}px ${DISPLAY}`;
     if ('letterSpacing' in g) g.letterSpacing = style === 'area' ? `${(size * 0.1).toFixed(1)}px` : style === 'water' ? `${(size * 0.05).toFixed(1)}px` : '0px';
   }
 
   /** Puts a name of a landmark below or above its icon when there is room. */
   landmark(g: CanvasRenderingContext2D, v: View, boxes: Boxes, text: string, x: number, z: number, away: number): Label | null {
-    const size = 12.5;
+    const size = 13;
     const w = this.width(g, text, 'landmark', size) + 8;
     const [px, py] = toScreen(v, x, z);
     for (const dy of [away, -away]) if (boxes.claim({ x: px, y: py + dy, w, h: size + 4 })) return { text, x, z, dy, angle: 0, style: 'landmark', size };

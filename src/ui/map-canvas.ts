@@ -3,7 +3,7 @@ import type { CityStore } from '../core/city';
 import { h } from './dom';
 import type { View } from './map-data';
 import { HOUSES_FROM, SheetPainter, squaresIn, type SheetData } from './map-sheet';
-import type { SheetAnswer, SheetOrder } from './map-worker';
+import type { SheetAnswer, SheetOrder, SheetPicture } from './map-worker';
 
 export class MapCanvas {
   readonly canvas = h('canvas', { class: 'map-sheet' });
@@ -23,7 +23,10 @@ export class MapCanvas {
     };
     if (typeof OffscreenCanvas === 'function' && 'transferToImageBitmap' in OffscreenCanvas.prototype) {
       this.worker = new Worker(new URL('./map-worker.ts', import.meta.url), { type: 'module' });
-      this.worker.onmessage = ({ data: answer }: MessageEvent<SheetAnswer>) => this.show(answer);
+      this.worker.onmessage = ({ data: answer }: MessageEvent<SheetAnswer>) => {
+        if ('picture' in answer) this.show(answer);
+        else if (this.last) this.paint(this.last.view, this.last.ratio);
+      };
       // Old phones have the canvas but not its 2D pen. Then this side paints.
       this.worker.onerror = () => {
         this.worker = null;
@@ -73,7 +76,7 @@ export class MapCanvas {
     }
   }
 
-  private show({ view, picture }: SheetAnswer): void {
+  private show({ view, picture }: SheetPicture): void {
     this.canvas.width = picture.width;
     this.canvas.height = picture.height;
     this.canvas.getContext('bitmaprenderer')!.transferFromImageBitmap(picture);

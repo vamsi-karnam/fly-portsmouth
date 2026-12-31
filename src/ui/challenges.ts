@@ -2,7 +2,7 @@
 import { AdditiveBlending, CanvasTexture, Group, Mesh, MeshBasicMaterial, PlaneGeometry, TorusGeometry, Vector3 } from 'three';
 import type { GameContext } from '../core/contracts';
 import { beats, CHALLENGES, lapText, LOW, resultText, Run, through, type Challenge, type Flown, type Spot } from './challenge-rules';
-import { button, calm, h, iconButton, replay } from './dom';
+import { button, calm, clamp, h, iconButton, replay, setHidden } from './dom';
 import { FoodFinder } from './food-finder';
 import type { Medal } from './store';
 import { heading } from './travel';
@@ -107,7 +107,8 @@ export class Challenges {
   private reading = false;
   private shown = '';
 
-  private readonly name = h('div', { class: 'guide-text ring-name', 'aria-hidden': 'true' });
+  private nameSize = { w: 0, h: 0 };
+  private readonly name = h('div', { class: 'guide-text ring-name', 'aria-hidden': 'true', hidden: true });
   private readonly title = h('p', { class: 'run-name' });
   private readonly clock = h('output', { class: 'run-time' });
   private readonly count = h('span', { class: 'run-count' });
@@ -386,10 +387,17 @@ export class Challenges {
       this.at.set(c.start[0], c.start[2] + c.start[3] * 1.25, c.start[1]).project(ctx.camera);
       on = this.at.z < 1 && Math.abs(this.at.x) < 0.95 && Math.abs(this.at.y) < 0.9;
       if (on) {
-        if (this.name.textContent !== c.name) this.name.textContent = c.name;
-        this.name.style.transform = `translate(-50%, -100%) translate3d(${((this.at.x * 0.5 + 0.5) * innerWidth).toFixed(1)}px,${((0.5 - this.at.y * 0.5) * innerHeight).toFixed(1)}px,0)`;
+        setHidden(this.name, false);
+        if (this.name.textContent !== c.name) {
+          this.name.textContent = c.name;
+          this.nameSize = { w: this.name.offsetWidth / 2 + 6, h: this.name.offsetHeight + 6 };
+        }
+        // The whole name stays on the screen, below the compass and the buttons.
+        const x = clamp((this.at.x * 0.5 + 0.5) * innerWidth, this.nameSize.w, innerWidth - this.nameSize.w);
+        const y = Math.max((0.5 - this.at.y * 0.5) * innerHeight, this.ui.hud.skyline + this.nameSize.h);
+        this.name.style.transform = `translate(-50%, -100%) translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
       }
     }
-    this.name.hidden = !on;
+    setHidden(this.name, !on);
   }
 }
