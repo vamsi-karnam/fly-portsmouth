@@ -1,10 +1,8 @@
 /// <reference types="node" />
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { decodeGround, decodeRegion, decodeRoads, decodeTerrain, decodePlaces, ROAD, ROAD_FLAG, type Manifest, type RegionData } from '../src/core/city';
-import { parseContainer } from '../src/core/container';
 import { centre } from '../src/festive/christmas/centre';
 import { Decor } from '../src/festive/christmas/decor';
 import { awake, homeBulbs } from '../src/festive/christmas/homes';
@@ -16,13 +14,11 @@ import { openView, POSTERS, readable } from '../src/ui/poster-rule';
 import { insideRing } from '../src/world/build/polygon';
 import { groundAreas, prepare, typeRaster } from '../src/world/build/prepare';
 import { CityQuery } from '../src/world/query';
+import { readCity } from './city-file';
 
 const CITY = resolve(import.meta.dirname, '../city');
 const hasCity = existsSync(resolve(CITY, 'manifest.json'));
-const read = <M>(name: string) => {
-  const raw = gunzipSync(readFileSync(resolve(CITY, name)));
-  return parseContainer<M>(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
-};
+const read = <M>(name: string) => readCity<M>(resolve(CITY, name));
 
 const PLACES = [...centre, ...streets];
 /** Ground of 4 m everywhere, or the real one. */
