@@ -341,6 +341,12 @@ describe('postcards', () => {
     expect(rules.length).toBeGreaterThan(8);
     for (const [, names, body] of rules) expect(body, names).not.toMatch(/overflow|max-height/);
   });
+  it('text can be copied but never shows a caret; only the search field has one', () => {
+    const css = readFileSync(new URL('../src/ui/ui.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/^html \{[^}]*caret-color: transparent; cursor: default;/m);
+    expect(css).toMatch(/\.panel \{[^}]*[^-]user-select: text;/);
+    expect([...css.matchAll(/^([^{\n]*)\{[^}]*caret-color: (?!transparent)/gm)].map((m) => m[1]!.trim())).toEqual(['.ui .map-search']);
+  });
   it('cuts a picture of 3 to 2 that stays inside', () => {
     for (const [w, h, x, y, size] of [[1920, 1080, 0, 0, 500], [390, 844, 380, 800, 900], [3440, 1440, 3400, 700, 1440]] as const) {
       const c = cropAround(w, h, x, y, size);

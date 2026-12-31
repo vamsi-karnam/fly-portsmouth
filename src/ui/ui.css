@@ -23,6 +23,8 @@
   --soft-move: .22s var(--ease);
 }
 
+/* Text can be selected and copied, but it is not a field: no blinking caret and no text pointer over it. */
+html { caret-color: transparent; cursor: default; }
 .ui, .failure { color: var(--text); font-size: 1rem; line-height: 1.45; -webkit-text-size-adjust: 100%; }
 .ui { position: fixed; inset: 0; z-index: 10; pointer-events: none; user-select: none; -webkit-user-select: none; }
 .ui [hidden], .failure [hidden] { display: none !important; }
@@ -394,7 +396,7 @@
 .panel-map > header h2 { font-size: 1.25rem; margin-right: .3rem; }
 .panel-map .panel-back { margin-left: -.6rem; }
 .map-tools { position: relative; flex: 1; min-width: 0; }
-.ui .map-search { width: 100%; height: 2.5rem; padding: 0 .6rem 0 2.3rem; border: 1px solid rgba(255, 255, 255, .26); border-radius: .7rem; background: rgba(255, 255, 255, .1); }
+.ui .map-search { caret-color: var(--bill); width: 100%; height: 2.5rem; padding: 0 .6rem 0 2.3rem; border: 1px solid rgba(255, 255, 255, .26); border-radius: .7rem; background: rgba(255, 255, 255, .1); }
 .map-search::placeholder { color: var(--soft); opacity: 1; }
 .map-search::-webkit-search-cancel-button { filter: invert(1) grayscale(1); }
 .map-glass { position: absolute; left: .6rem; top: 0; bottom: 0; display: grid; place-items: center; pointer-events: none; color: var(--soft); }
@@ -568,8 +570,11 @@
   .controls-touch :is(tr, th, td) { display: block; width: auto; }
   .controls-touch tr { padding: .42rem 0; border-bottom: 1px solid rgba(255, 255, 255, .1); }
   .controls-touch :is(th, td) { padding: 0; border: 0; }
-  .controls-touch td { margin: -.75rem 0 0 3rem; color: var(--soft); }
+  .controls-touch th { white-space: normal; }
+  .controls-touch td { margin-left: 3rem; color: var(--soft); }
   .controls-touch .with-gesture { align-items: flex-start; }
+  /* The action stands beside the picture, below the name, which may need two lines. */
+  .controls-touch .gesture { flex: none; margin-bottom: -.75rem; }
   .controls .gesture { width: 2.4rem; height: 2.4rem; }
   .challenge-list li { grid-template-columns: 2.6rem minmax(0, 1fr); gap: .5rem .8rem; }
   .challenge-list .button { grid-column: 2; justify-self: start; }
