@@ -44,6 +44,8 @@ function stall(b: Kit, i: number): void {
   b.paint(0x23262a).box(-1.4, 0, -1.2, 0.7, 0.5, 1.9).box(1.4, 0, -1.2, 0.7, 0.5, 1.9);
   b.light(warm, 1.2).paint(0xe6d3b0).wall([-2.2, -2.2], [2.2, -2.2], 1.25, 2.7);
   b.light(warm, 0.9).paint(0xd8cdb8).wall([-2.24, -0.2], [-2.24, -2.2], 1.25, 2.7).wall([2.24, -2.2], [2.24, -0.2], 1.25, 2.7);
+  // The outside of the walls, a little lit by the lamps next door.
+  b.light(warm, 0.12).paint(0xd9d4c6, BOARDS, 0.5).wall([2.28, -2.28], [-2.28, -2.28], 1.25, 2.7).wall([-2.28, -2.28], [-2.28, -0.2], 1.25, 2.7).wall([2.28, -0.2], [2.28, -2.28], 1.25, 2.7).dark();
   b.paint(0xc8ccd0, METAL).box(0, 1.25, -0.15, 4.6, 0.07, 0.5);
   // Boxes and pots on the counter, and a person who sells.
   for (let k = 0; k < 4; k++) b.paint([0xd9b36a, 0xc9463a, 0xe8e2d2, 0x8a5a32][(k + i) % 4]!).box(-1.7 + k * 1.05, 1.32, -0.2, 0.34, 0.16 + 0.1 * ((k + i) % 2), 0.28);
@@ -68,7 +70,8 @@ function stage(b: Kit): void {
   b.solid('Stage').paint(0x24272b).box(0, 0, 0, 11, 1.2, 7, 0x3a342e).solid(null);
   b.light(0x8a4dff, 1.7, 1, 6, 0.5).paint(0x3a3f55).wall([-5.3, -3.3], [5.3, -3.3], 1.2, 6);
   b.light(0xff5aa8, 1.1, 1, 6, 0.3).wall([-5.3, 3.3], [-5.3, -3.3], 1.2, 6).light(0x4aa0ff, 1.1, 1, 6, 0.3).wall([5.3, -3.3], [5.3, 3.3], 1.2, 6);
-  b.dark().paint(0x8d9297, METAL, 0.4);
+  b.dark().paint(0x1d2024).wall([5.36, -3.36], [-5.36, -3.36], 1.2, 6).wall([-5.36, -3.36], [-5.36, 3.3], 1.2, 6).wall([5.36, 3.3], [5.36, -3.36], 1.2, 6);
+  b.paint(0x8d9297, METAL, 0.4);
   for (const x of [-5.4, 5.4]) for (const z of [-3.4, 3.4]) b.box(x, 0, z, 0.32, 6.4, 0.32);
   b.solid('Stage').paint(0x16181b).box(0, 6.4, 0, 11.6, 0.35, 7.6).solid(null);
   b.paint(0x9aa0a5, METAL, 0.3).bar([-5.4, 5.9, 3.5], [5.4, 5.9, 3.5], 0.3);
@@ -81,7 +84,7 @@ function stage(b: Kit): void {
   }
   b.paint(0xc0392b).cyl(0.2, 1.2, -0.9, 0.42, 0.6, 9).paint(0xd8c06a, METAL).cyl(-0.6, 2.05, -1, 0.3, 0.02, 9).cyl(1, 2.05, -1, 0.3, 0.02, 9);
   b.paint(0x17191c).box(-3.6, 2.05, -0.1, 1.3, 0.12, 0.4).bar([-2.2, 1.2, 1.65], [-2.2, 2.65, 1.65], 0.03).bar([1.6, 1.2, 1.85], [1.6, 2.65, 1.85], 0.03);
-  b.dark().lamp(0, 3.2, 1, 12, 0x5a3078).lamp(0, 0.6, 7, 14, 0x3a2050);
+  b.dark().lamp(0, 3.6, 1, 9, 0x5a3078);
 }
 
 function wheel(b: Kit): void {
