@@ -222,6 +222,11 @@ function bend(line: ArrayLike<number>, i: number, nx: number, nz: number): [numb
   return [mx / (2 * dot), mz / (2 * dot)];
 }
 
+/** The painted ballast of a railway line lies this much above the ground or the deck, metres. The gull stands on it (query.ts). */
+export const TRACK_UP = 0.16;
+/** Half of its width. */
+export const TRACK_HALF = 1.6;
+
 export interface MarkingSources {
   roads: RoadData;
   topology: RoadTopology;
@@ -265,7 +270,7 @@ export function markings(edges: readonly number[], controls: ReadonlyMap<number,
     if (cls === ROAD.rail) {
       // The ballast lies on top of the ground. This also keeps the wide strip free of the humps of the terrain below it.
       // At a level crossing the rails lie in the road (src/rail).
-      for (const [a, b] of outside(line, length)) out.along(line, a, b, 0, 1.6, MARK.rail, 0, (x, z) => height(x, z) + 0.16);
+      for (const [a, b] of outside(line, length)) out.along(line, a, b, 0, TRACK_HALF, MARK.rail, 0, (x, z) => height(x, z) + TRACK_UP);
       continue;
     }
     if (!isMotor(cls)) continue;

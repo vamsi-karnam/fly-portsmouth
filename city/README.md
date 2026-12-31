@@ -75,9 +75,10 @@ The downloads take about 1.3 GB in `data/raw`, and the survey grids another 3.6 
 between 6 and 25 minutes, depending on what else the computer does. The search for missing houses is cached. The
 build works in `data/cache/city-build` and swaps the finished files into this folder. If another program holds a file open, the build says so: run `tools/citydata/publish.py` again.
 
-The numbers of the buildings change with each build, and the game keeps two short lists of them in `src/core/misread.ts`:
-survey outlines that stand on a railway track or on a street. Afterwards run `npx vitest run tests/misread.test.ts tests/rail.test.ts`.
-Where the lists do not fit any more, the tests show the numbers that are missing or not needed.
+The numbers of the buildings change with each build, and the game keeps three short lists of them in `src/core/misread.ts`:
+survey outlines that stand on a railway track or on a street, and crowns of trees that the survey took for houses. Afterwards run `npx vitest run tests/misread.test.ts tests/rail.test.ts`.
+Where the first two lists do not fit any more, the tests show the numbers that are missing or not needed. The third list was made by looking at
+the survey heights of each outline; the comment beside it has the rule.
 
 To look at the result, draw maps to `test-output/citydata`:
 

@@ -72,8 +72,9 @@ export class CityFooting implements Footing {
           continue;
         }
         const ground = world.groundHeight(x, z), label = world.surface(x, z, HIGHEST).label ?? '';
-        const { y } = world.surface(x, z, DECKS.test(label) ? HIGHEST : ground + LOW);
-        if (label && y > ground + 0.5) {
+        const { y, kind: under } = world.surface(x, z, DECKS.test(label) ? HIGHEST : ground + LOW);
+        // The slope of a railway bed is ground too, and no deck.
+        if (label && under !== 'ground' && y > ground + 0.5) {
           deck = Math.min(deck, y);
           kind = DECK;
         }

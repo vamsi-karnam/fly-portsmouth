@@ -111,6 +111,8 @@ export interface SurfaceHit {
   label?: string;
   /** Height of the low wall along the edge of a flat roof. It is drawn only and stops nobody. */
   wall?: number;
+  /** How far a railway line painted on the ground or on a bridge lifts y. */
+  line?: number;
 }
 
 export interface WorldQuery {

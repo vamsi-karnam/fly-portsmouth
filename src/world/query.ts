@@ -1,11 +1,13 @@
 /** Height, surface and collision queries on the static city. No rendering here. */
 import { Vector3 } from 'three';
-import { BUILDING, BUILDING_FLAG, GROUND, REGION_SIZE, ROAD_FLAG, ROOF, type CityStore, type RegionData } from '../core/city';
+import { BUILDING, BUILDING_FLAG, GROUND, REGION_SIZE, ROAD, ROAD_FLAG, ROOF, type CityStore, type RegionData } from '../core/city';
 import type { SurfaceHit, SurfaceKind, WorldQuery } from '../core/contracts';
 import { edgeWall } from './build/facade';
 import { bilinear as smoothAt, inGrid, triangleHeight, type HeightGrid } from './build/heights';
 import { insideRing as insideFlat, ringOf, signedArea } from './build/polygon';
 import { LAMP_STRIDE, type LampList } from './build/prepare';
+import { TRACK_HALF, TRACK_UP } from './build/markings';
+import { inCrossing } from './build/railway';
 import type { Grid } from './build/raster';
 import { leanOf, roofHeight, roofParts, type RoofPart } from './build/roofs';
 import { deckHalf } from './build/structures';
@@ -44,6 +46,8 @@ interface DeckPart {
   ax: number; ay: number; az: number;
   bx: number; by: number; bz: number;
   half: number;
+  /** Height of the railway line painted on it. */
+  up: number;
 }
 
 /** A solid added by hand-made landmarks: a vertical prism with a flat or sloped top. */
@@ -52,7 +56,12 @@ export interface Solid {
   xs: ArrayLike<number>;
   zs: ArrayLike<number>;
   readonly bottom: number;
+  /** Top of the walls. */
   readonly top: number;
+  /** Height at a position, for a top that is not level or has more on it. */
+  heightAt?(x: number, z: number): number;
+  /** Only something to stand on: people do not take it for a wall. */
+  underfoot?: boolean;
   label?: string;
   /** Kind for surface(). Default: "roof". */
   kind?: SurfaceKind;
@@ -91,10 +100,14 @@ export class CityQuery implements WorldQuery {
   private readonly solids = new Map<number, Solid[]>();
   private readonly edges = new Map<Solid, number>();
   private readonly decks = new Map<number, DeckPart[]>();
+  /** Railway lines on the ground, as numbers of points in the road data. */
+  private readonly tracks = new Map<number, number[]>();
   private readonly lakes: Lake[] = [];
   private readonly lamps = new Map<number, Lamp[]>();
   private model: GroundModel | null = null;
   private readonly hit: SurfaceHit = { y: 0, kind: 'ground' };
+  /** After deckAt(): the height of the railway line on the deck, a part of the result. */
+  private up = 0;
   /** Sea level now, set by the world system each frame. */
   seaLevel = 0;
   /** Set by the ground painter when it has a land-use raster. */
@@ -123,10 +136,17 @@ export class CityQuery implements WorldQuery {
     const { roads } = this.city;
     const { start, xs, zs } = roads.lines;
     for (let e = 0; e < roads.count; e++) {
-      if (Number.isNaN(model.deck[start[e]!]!)) continue;
-      const half = deckHalf(roads, e);
+      const rail = roads.cls[e] === ROAD.rail;
+      if (Number.isNaN(model.deck[start[e]!]!)) {
+        if (!rail || roads.flags[e]! & ROAD_FLAG.tunnel) continue;
+        for (let k = start[e]!; k < start[e + 1]! - 1; k++) {
+          this.spread(this.tracks, Math.min(xs[k]!, xs[k + 1]!) - TRACK_HALF, Math.max(xs[k]!, xs[k + 1]!) + TRACK_HALF, Math.min(zs[k]!, zs[k + 1]!) - TRACK_HALF, Math.max(zs[k]!, zs[k + 1]!) + TRACK_HALF, k);
+        }
+        continue;
+      }
+      const half = deckHalf(roads, e), up = rail ? TRACK_UP : 0;
       for (let k = start[e]!; k < start[e + 1]! - 1; k++) {
-        const part: DeckPart = { ax: xs[k]!, ay: model.deck[k]!, az: zs[k]!, bx: xs[k + 1]!, by: model.deck[k + 1]!, bz: zs[k + 1]!, half };
+        const part: DeckPart = { ax: xs[k]!, ay: model.deck[k]!, az: zs[k]!, bx: xs[k + 1]!, by: model.deck[k + 1]!, bz: zs[k + 1]!, half, up };
         // Most of a ramp road lies on the ground.
         if (roads.flags[e]! & ROAD_FLAG.ramp && part.ay < this.groundHeight(part.ax, part.az) + 0.12 && part.by < this.groundHeight(part.bx, part.bz) + 0.12) continue;
         this.spread(this.decks, Math.min(part.ax, part.bx) - half, Math.max(part.ax, part.bx) + half, Math.min(part.az, part.bz) - half, Math.max(part.az, part.bz) + half, part);
@@ -144,9 +164,24 @@ export class CityQuery implements WorldQuery {
       const t = Math.min(1, Math.max(0, ((x - d.ax) * ex + (z - d.az) * ez) / (ex * ex + ez * ez || 1)));
       if ((x - d.ax - ex * t) ** 2 + (z - d.az - ez * t) ** 2 > d.half * d.half) continue;
       const y = d.ay + (d.by - d.ay) * t + 0.04;
-      if (y <= maxY && y > best) best = y;
+      if (y > maxY || y + d.up <= best) continue;
+      best = y + d.up;
+      this.up = d.up;
     }
     return best;
+  }
+
+  /** Is the stone bed of a railway line painted on the ground here? In the road of a level crossing there is none. */
+  private onTrack(x: number, z: number): boolean {
+    const list = this.tracks.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
+    if (!list || inCrossing(x, z)) return false;
+    const { xs, zs } = this.city.roads.lines;
+    for (const k of list) {
+      const ex = xs[k + 1]! - xs[k]!, ez = zs[k + 1]! - zs[k]!;
+      const t = Math.min(1, Math.max(0, ((x - xs[k]!) * ex + (z - zs[k]!) * ez) / (ex * ex + ez * ez || 1)));
+      if ((x - xs[k]! - ex * t) ** 2 + (z - zs[k]! - ez * t) ** 2 <= TRACK_HALF * TRACK_HALF) return true;
+    }
+    return false;
   }
 
   /**
@@ -186,7 +221,7 @@ export class CityQuery implements WorldQuery {
           if (r.type[k] === BUILDING.canopy) continue;
           visit(r.rings.xs, r.rings.zs, r.rings.start[k]!, r.rings.start[k + 1]!, r.base[k]! - 2, r.base[k]! + Math.max(1.8, r.eaves[k]!), r.flags[k]! & BUILDING_FLAG.bay ? 0.62 : 0);
         }
-        for (const s of this.solids.get(key) ?? []) visit(s.xs, s.zs, 0, s.xs.length, s.bottom, s.top, 0);
+        for (const s of this.solids.get(key) ?? []) if (!s.underfoot) visit(s.xs, s.zs, 0, s.xs.length, s.bottom, s.top, 0);
       }
     }
   }
@@ -398,19 +433,22 @@ export class CityQuery implements WorldQuery {
     const ground = this.groundHeight(x, z);
     hit.label = undefined;
     hit.wall = 0;
+    hit.line = 0;
     const lake = this.lakeLevel(x, z);
     const water = lake > -Infinity ? lake : this.tideLevel(x, z);
     if (lake > -Infinity || water > ground) {
       hit.y = water;
       hit.kind = 'water';
     } else {
-      hit.y = ground;
+      if (this.onTrack(x, z)) hit.line = TRACK_UP + 0.02;
+      hit.y = ground + hit.line;
       hit.kind = 'ground';
     }
     const deck = this.deckAt(x, z, maxY);
     if (deck > hit.y) {
       hit.y = deck;
       hit.kind = 'ground';
+      hit.line = this.up;
     }
     const key = cellKey(Math.floor(x / CELL), Math.floor(z / CELL));
     for (const f of this.cells.get(key) ?? []) {
@@ -421,14 +459,18 @@ export class CityQuery implements WorldQuery {
         hit.y = y;
         hit.kind = 'roof';
         hit.wall = this.edgeOf(f);
+        hit.line = 0;
       }
     }
     for (const s of this.solids.get(key) ?? []) {
-      if (s.top <= maxY && s.top > hit.y && insideRing(s.xs, s.zs, 0, s.xs.length, x, z)) {
-        hit.y = s.top;
+      if ((!s.heightAt && (s.top <= hit.y || s.top > maxY)) || !insideRing(s.xs, s.zs, 0, s.xs.length, x, z)) continue;
+      const y = s.heightAt ? s.heightAt(x, z) : s.top;
+      if (y <= maxY && y > hit.y) {
+        hit.y = y;
         hit.kind = s.kind ?? 'roof';
         hit.label = s.label;
         hit.wall = hit.kind === 'roof' ? this.landmarkEdge(s) : 0;
+        hit.line = 0;
       }
     }
     const lamps = this.lamps.get(key);
@@ -440,6 +482,7 @@ export class CityQuery implements WorldQuery {
           hit.kind = 'prop';
           hit.label = undefined;
           hit.wall = 0;
+          hit.line = 0;
         }
       }
     }
@@ -461,7 +504,7 @@ export class CityQuery implements WorldQuery {
     }
     for (const s of this.solids.get(key) ?? []) {
       if (pos.y - radius > s.top || pos.y + radius < s.bottom) continue;
-      if (this.pushOut(pos, radius, s.xs, s.zs, 0, s.xs.length, () => s.top, outNormal)) contact = true;
+      if (this.pushOut(pos, radius, s.xs, s.zs, 0, s.xs.length, () => (s.heightAt ? s.heightAt(pos.x, pos.z) : s.top), outNormal)) contact = true;
     }
     // A deck counts as the floor only when the bird is above it or just at its edge.
     const lake = this.lakeLevel(pos.x, pos.z);

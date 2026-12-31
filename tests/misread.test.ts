@@ -3,7 +3,8 @@ import { existsSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BUILDING_FLAG, decodeRegion, decodeRoads, ROAD, ROAD_FLAG } from '../src/core/city';
-import { clearWays, ON_STREET } from '../src/core/misread';
+import { clearWays, CROWNS, ON_STREET, ON_TREE } from '../src/core/misread';
+import { lines } from '../src/rail/line';
 import { insideRing } from '../src/world/build/polygon';
 import { readCity } from './city-file';
 
@@ -77,5 +78,72 @@ describe.runIf(existsSync(resolve(CITY, 'manifest.json')))('outlines that the su
       if (more.length) needless[name] = more;
     }
     expect({ missing, needless }).toEqual({ missing: {}, needless: {} });
+  });
+
+  const middle = ({ rings: { start, xs, zs } }: ReturnType<typeof decodeRegion>, k: number) => {
+    let x = 0, z = 0;
+    const from = start[k]!, to = start[k + 1]!;
+    for (let n = from; n < to; n++) (x += xs[n]! / (to - from)), (z += zs[n]! / (to - from));
+    return [x, z] as const;
+  };
+
+  it('a tree is no house: each of these outlines is an estimate, goes away, and has a tree beside it', () => {
+    // The tree of a house can stand in the next tile.
+    const wood: number[][] = [];
+    for (const name of new Set([...Object.keys(ON_TREE), ...Object.keys(CROWNS)])) {
+      const { trees: { x, z } } = clearWays(decodeRegion(readCity(resolve(CITY, `region_${name}.fpb`))));
+      x.forEach((v, i) => wood.push([v, z[i]!]));
+    }
+    let houses = 0;
+    for (const [name, list] of Object.entries(ON_TREE)) {
+      const load = () => decodeRegion(readCity(resolve(CITY, `region_${name}.fpb`)));
+      const before = load(), { flags, trees } = clearWays(load());
+      expect(trees.count).toBe(before.trees.count + (CROWNS[name]?.length ?? 0) / 3);
+      expect([trees.x.length, trees.z.length, trees.height.length, trees.kind.length]).toEqual(Array(4).fill(trees.count));
+      for (const k of list) {
+        houses++;
+        const what = `${name} ${k}`, [x, z] = middle(before, k);
+        expect(before.flags[k]! & BUILDING_FLAG.estimated, what).toBeTruthy();
+        expect(flags[k]! & BUILDING_FLAG.landmark, what).toBeTruthy();
+        let near = Infinity;
+        for (const [tx, tz] of wood) near = Math.min(near, Math.hypot(tx! - x, tz! - z));
+        expect(near, what).toBeLessThan(12);
+      }
+    }
+    expect(houses).toBe(179);
+  });
+
+  it('the forecourt of Brunel House has its mapped tree and no building', () => {
+    const region = clearWays(decodeRegion(readCity(resolve(CITY, 'region_0_-1.fpb')))), { trees, rings } = region;
+    for (let k = 0; k < region.count; k++) {
+      if (region.flags[k]! & BUILDING_FLAG.landmark) continue;
+      const ring: number[] = [];
+      for (let n = rings.start[k]!; n < rings.start[k + 1]!; n++) ring.push(rings.xs[n]!, rings.zs[n]!);
+      expect(insideRing(ring, 145.4, -130.8) || insideRing(ring, 147, -129.7) || insideRing(ring, 143.7, -132)).toBe(false);
+    }
+    // OpenStreetMap, node 11955280248: natural = tree.
+    expect([...trees.x].some((x, i) => Math.hypot(x - 145, trees.z[i]! + 129) < 1.5 && trees.height[i]! > 9)).toBe(true);
+  });
+
+  it('no planted tree stands on a carriageway or in the way of the trains', () => {
+    const roads = decodeRoads(readCity(resolve(CITY, 'roads.fpb'))), { start, xs, zs } = roads.lines, segments: number[][] = [];
+    for (let e = 0; e < roads.count; e++) {
+      const cls = roads.cls[e]!, rail = cls === ROAD.rail;
+      if (!(rail || cls <= ROAD.residential || cls === ROAD.livingStreet) || roads.flags[e]! & ROAD_FLAG.tunnel) continue;
+      for (let k = start[e]!; k < start[e + 1]! - 1; k++) segments.push([xs[k]!, zs[k]!, xs[k + 1]!, zs[k + 1]!, rail ? 5 : roads.width[e]! / 2]);
+    }
+    for (const { p, count } of lines().pieces) for (let k = 0; k + 1 < count; k++) segments.push([p[k * 3]!, p[k * 3 + 2]!, p[k * 3 + 3]!, p[k * 3 + 5]!, 5]);
+    const bad: string[] = [];
+    for (const list of Object.values(CROWNS)) {
+      for (let i = 0; i < list.length; i += 3) {
+        const x = list[i]!, z = list[i + 1]!;
+        expect(list[i + 2]!).toBeGreaterThan(4);
+        for (const [ax, az, bx, bz, half] of segments as [number, number, number, number, number][]) {
+          const ex = bx - ax, ez = bz - az, t = Math.min(1, Math.max(0, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
+          if (Math.hypot(x - ax - ex * t, z - az - ez * t) < half) bad.push(`${x}, ${z}`);
+        }
+      }
+    }
+    expect(bad).toEqual([]);
   });
 });

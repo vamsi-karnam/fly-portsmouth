@@ -58,7 +58,7 @@ The third column uses six words:
 |---|---|
 | Ground | One height every 10 metres in the city, every 100 metres outside it. The survey was flown near low water, so the beaches and mud flats are real too. |
 | Mapped buildings | 29,442 outlines from OpenStreetMap. The survey gives each its height and the roof shape: flat, gabled, hipped, pyramid or lean-to. |
-| Unmapped buildings | 45,576 outlines from the survey. The map has gaps in the terraces of Fratton, Milton, Stamshaw and Copnor. A program walks along each street, finds the wall behind the pavement and cuts the row into houses. The rows are real; the exact party walls are estimates, good to about a metre. |
+| Unmapped buildings | 45,576 outlines from the survey. The map has gaps in the terraces of Fratton, Milton, Stamshaw and Copnor. A program walks along each street, finds the wall behind the pavement and cuts the row into houses. The rows are real; the exact party walls are estimates, good to about a metre. The game leaves out 308 of them that turned out to be something else: 179 were the crowns of trees, 78 stood on a street and 51 on a railway track. |
 | Trees | 26,000, of which about 3,500 are mapped. The rest are tree tops taller than 3 metres in the survey, with street and park trees first. Woods are filled in by the game. |
 | Streets | 881 km, with mapped one-way directions, lanes and speed limits where they are tagged. |
 | Road markings | Zebra crossings with their beacons, crossings with lights, and the stop lines at signals stand where they are mapped. Centre lines, give way lines, zigzag lines and yellow lines follow rules. They are guesses, so do not park by them. |

@@ -15,12 +15,19 @@ const SQUARE = 1000;
 /** Half width of the bed at the top, and its depth below the rail head. */
 const HALF = 1.72, DEEP = 0.17;
 const BALLAST = 0x5e564c, BRICK = 0x7b5a4a, COPING = 0x9b958a, STEEL = 0x8b7f76, POWER = 0x6a5a4e;
+/** Rails across the line: distance from its middle, and height of the top above the rail head. The third one is the conductor rail. */
+const RAILS = [[-0.75, 0], [0.75, 0], [1.17, 0.07]] as const;
+/** The feet of the gull are wider than a rail, metres to each side of its middle. */
+const FOOT = 0.1;
 /** West of this place the tracks lie on the harbour pier, between platforms. */
 const PIER = 175;
 /** Metres: the squares are drawn to FAR, the rails in them to NEAR. */
 const FAR = { high: 2600, medium: 1700, low: 1100 }, NEAR = 420;
 
 interface Section { x: number; y: number; z: number; nx: number; nz: number; ground: number; deck: boolean; s: number }
+
+/** The end of the stones at one side of a stretch: distance from the middle, and the fall to there at its start and at its end. */
+interface Edge { at: number; a: number; b: number }
 
 interface Square {
   x: number; z: number;
@@ -35,6 +42,8 @@ export class Bed {
   private readonly squares: Square[] = [];
   private readonly solid = solidMaterial();
   private readonly paint = markingMaterial();
+  /** Rails are drawn around the camera: not at the low level, which has painted ones. */
+  private steel = false;
 
   constructor(private readonly lines: Lines, private readonly inRoad: (x: number, z: number) => boolean) {
     this.group.name = 'railway';
@@ -55,7 +64,8 @@ export class Bed {
         const dx = p[b]! - p[a]!, dz = p[b + 2]! - p[a + 2]!, l = Math.hypot(dx, dz) || 1;
         const [x, y, z] = [p[o]!, p[o + 1]!, p[o + 2]!];
         if (x > 6390) continue;
-        const ground = world.groundHeight(x, z), top = world.surface(x, z, y + 0.6).y;
+        // The painted line of the map is no ground: these stones cover it.
+        const ground = world.groundHeight(x, z), below = world.surface(x, z, y + 0.6), top = below.y - (below.line ?? 0);
         run.push({ x, y, z, nx: -dz / l, nz: dx / l, ground: Math.max(ground, top), deck: top > ground + 1.5, s: (piece.length * k) / (piece.count - 1) });
       }
       if (run.length > 1) all.push(run);
@@ -143,6 +153,8 @@ export class Bed {
       const ya = a.y - DEEP, yb = b.y - DEEP;
       const half = wall ? 2.3 : HALF;
       out.paint(BALLAST, 0, 0.95).quad(corner(a, -half, ya), corner(a, half, ya), corner(b, half, yb), corner(b, -half, yb));
+      // For each side: where the stones end, and how far they fall to there, at both ends.
+      const ends: Edge[] = [];
       for (const side of [-1, 1]) {
         // A low bed has a slope of loose stone, a high one a brick wall down to the ground.
         // The beds of two tracks side by side meet in the middle.
@@ -152,25 +164,49 @@ export class Bed {
           out.paint(BALLAST, 0, 0.92);
           if (side > 0) out.quad(p, r, t, q);
           else out.quad(r, p, q, t);
+          ends.push({ at: 1.95, a: 0.05, b: 0.05 });
           continue;
         }
         const spread = wall ? 0 : 0.5 + Math.max(0, high - 0.3) * 1.3;
         const la = Math.min(a.ground, ya) - 0.15, lb = Math.min(b.ground, yb) - 0.15;
         const at = half * side, foot = (half + spread) * side;
+        ends.push({ at: half + spread, a: ya - la, b: yb - lb });
         const four = [corner(a, foot, la), corner(b, foot, lb), corner(b, at, yb), corner(a, at, ya)] as const;
         out.paint(wall ? BRICK : BALLAST, 0, wall ? 0.95 : 0.85);
         if (side > 0) out.quad(four[1], four[0], four[3], four[2]);
         else out.quad(...four);
-        if ((wall || (a.deck || b.deck) && a.x > PIER) && !near(a, side) && !near(b, side)) this.parapet(out, a, b, ya, yb, side, wall);
+        if ((wall || (a.deck || b.deck) && a.x > PIER) && !near(a, side) && !near(b, side)) this.parapet(out, a, b, ya, yb, side, wall, addSolid);
       }
-      if (high > 0.75 && addSolid) {
-        const p = [corner(a, -half, 0), corner(a, half, 0), corner(b, half, 0), corner(b, -half, 0)];
-        addSolid({ xs: p.map((v) => v[0]), zs: p.map((v) => v[2]), bottom: Math.min(a.deck ? ya - 1.2 : a.ground, b.deck ? yb - 1.2 : b.ground) - 0.5, top: (ya + yb) / 2, label: 'Railway' });
-      }
+      if (!addSolid) continue;
+      const heightAt = this.standing(a, b, ya, yb, half, ends as [Edge, Edge]);
+      const top = Math.max(ya, yb);
+      const ring = (left: number, right: number) => {
+        const p = [corner(a, -left, 0), corner(a, right, 0), corner(b, right, 0), corner(b, -left, 0)];
+        return { xs: p.map((v) => v[0]), zs: p.map((v) => v[2]) };
+      };
+      if (high > 0.75) addSolid({ ...ring(half, half), bottom: Math.min(a.deck ? ya - 1.2 : a.ground, b.deck ? yb - 1.2 : b.ground) - 0.5, top, heightAt, label: 'Railway' });
+      // The stones of a low bed and all slopes: the gull stands on them, and people can step over them.
+      if (!wall) addSolid({ ...ring(ends[0]!.at, ends[1]!.at), bottom: Math.min(a.ground, b.ground) - 0.5, top, heightAt, underfoot: true, kind: 'ground' });
     }
   }
 
-  private parapet(out: SolidBuffer, a: Section, b: Section, ya: number, yb: number, side: number, wall: boolean): void {
+  /** The height of the drawn track at a position between two sections: stones, rails and slopes. */
+  private standing(a: Section, b: Section, ya: number, yb: number, half: number, ends: readonly [Edge, Edge]): (x: number, z: number) => number {
+    const ex = b.x - a.x, ez = b.z - a.z, long = ex * ex + ez * ez || 1;
+    return (x, z) => {
+      const t = Math.min(1, Math.max(0, ((x - a.x) * ex + (z - a.z) * ez) / long));
+      const off = (x - a.x - ex * t) * (a.nx + (b.nx - a.nx) * t) + (z - a.z - ez * t) * (a.nz + (b.nz - a.nz) * t);
+      const y = ya + (yb - ya) * t, over = Math.abs(off) - half;
+      if (over > 0) {
+        const end = ends[off < 0 ? 0 : 1];
+        return y - (end.a + (end.b - end.a) * t) * Math.min(1, over / (end.at - half || 1));
+      }
+      if (this.steel) for (const [at, up] of RAILS) if (Math.abs(off - at) < FOOT) return y + DEEP + up;
+      return y;
+    };
+  }
+
+  private parapet(out: SolidBuffer, a: Section, b: Section, ya: number, yb: number, side: number, wall: boolean, addSolid?: (s: Solid) => void): void {
     const [i, o] = [2.12 * side, 2.42 * side];
     const p = (c: Section, off: number, y: number) => [c.x + c.nx * off, y, c.z + c.nz * off];
     const h = 1.15;
@@ -183,6 +219,12 @@ export class Bed {
     face(i);
     face(o);
     out.paint(COPING).quad(p(a, i - 0.05 * side, ya + h), p(a, o + 0.05 * side, ya + h), p(b, o + 0.05 * side, yb + h), p(b, i - 0.05 * side, yb + h));
+    const ring = [p(a, i - 0.05 * side, 0), p(a, o + 0.05 * side, 0), p(b, o + 0.05 * side, 0), p(b, i - 0.05 * side, 0)];
+    const ex = b.x - a.x, ez = b.z - a.z, long = ex * ex + ez * ez || 1;
+    addSolid?.({
+      xs: ring.map((v) => v[0]!), zs: ring.map((v) => v[2]!), bottom: Math.min(ya, yb) - 0.3, top: Math.max(ya, yb) + h, underfoot: true,
+      heightAt: (x, z) => ya + h + (yb - ya) * Math.min(1, Math.max(0, ((x - a.x) * ex + (z - a.z) * ez) / long)),
+    });
   }
 
   /** Two rails and the conductor rail for the squares around the camera. */
@@ -216,6 +258,7 @@ export class Bed {
   /** Shows the squares near the camera. Makes rails for one square at a time. */
   update(x: number, z: number, level: keyof typeof FAR): void {
     const far = FAR[level];
+    this.steel = level !== 'low';
     let busy = false;
     for (const q of this.squares) {
       const d = Math.hypot(Math.max(0, Math.abs(x - q.x) - SQUARE / 2), Math.max(0, Math.abs(z - q.z) - SQUARE / 2));
