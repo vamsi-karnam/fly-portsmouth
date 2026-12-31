@@ -302,7 +302,7 @@ export class Network {
   /** Decides on which sides of a street cars are parked, from the width and a stable random value. */
   private parking(e: number, cls: number, width: number, lanesA: number, lanesB: number, flags: number, length: number, id: number): { parkLeft: boolean; parkRight: boolean; single: boolean } {
     const none = { parkLeft: false, parkRight: false, single: false };
-    if (length < 36 || flags & (ROAD_FLAG.bridge | ROAD_FLAG.roundabout | ROAD_FLAG.busOnly)) return none;
+    if (length < 36 || flags & (ROAD_FLAG.bridge | ROAD_FLAG.ramp | ROAD_FLAG.roundabout | ROAD_FLAG.busOnly)) return none;
     const { roads } = this;
     const r = hash2(roads.name[e]! || e, 31), side = hash2(id, 7) < 0.5;
     const lanes = lanesA + lanesB;

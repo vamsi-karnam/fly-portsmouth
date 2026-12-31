@@ -12,8 +12,10 @@ import { hash2 } from '../../core/rng';
 import { findFront, isMotor, type Building, type RegionIndex, type StreetIndex } from './city-index';
 import { FINISH, finishOf, isHouse, STYLE, styleOf } from './facade';
 import type { Area } from './prepare';
+import { OCCUPIED } from './occupied';
 import { insideRing } from './polygon';
 import { fillPolygon } from './raster';
+import { deckHalf } from './structures';
 
 export const EDGE = { brick: 0, fence: 1, hedge: 2, low: 3, rail: 4, mesh: 5 } as const;
 
@@ -100,7 +102,8 @@ export const pavementWidth = (cls: number): number => (cls <= ROAD.secondary ? 2
 export function wayHalf(roads: RoadData, e: number): number {
   const cls = roads.cls[e]!, flags = roads.flags[e]!;
   const paved = isMotor(cls) && flags & (ROAD_FLAG.pavementLeft | ROAD_FLAG.pavementRight);
-  return roads.width[e]! / 2 + (paved ? pavementWidth(cls) : cls === ROAD.rail ? 2.4 : 0.1);
+  const half = roads.width[e]! / 2 + (paved ? pavementWidth(cls) : cls === ROAD.rail ? 2.4 : 0.1);
+  return flags & (ROAD_FLAG.bridge | ROAD_FLAG.ramp) ? Math.max(half, deckHalf(roads, e) + 0.2) : half;
 }
 
 /** Lines and shapes of the square in small cells. Each item is tested once for each question. */
@@ -240,6 +243,7 @@ export function makePlots(cx: number, cz: number, { roads, areas, streets, edges
   let stamp = 0;
   const found: number[] = [];
   const crossings: number[] = [];
+  const occupied = OCCUPIED.map((ring) => ({ ring: ring.map((v) => v / 10), flags: BUILDING_FLAG.landmark as number, type: BUILDING.outline as number, main: null }) as unknown as Building);
   const wingOf = new Map<Building, Building[]>();
   /** The houses with a plot, for the question who is next door. */
   const planned = new Set<Building>();
@@ -256,7 +260,7 @@ export function makePlots(cx: number, cz: number, { roads, areas, streets, edges
     });
   }
   const walls = new Cells(x0, z0, side);
-  for (const b of buildings) {
+  for (const b of [...buildings, ...occupied]) {
     const p = b.ring;
     // No building is longer than this. Most of the squares around are out of reach.
     if (p[0]! < x0 - 250 || p[0]! > x1 + 250 || p[1]! < z0 - 250 || p[1]! > z1 + 250) continue;

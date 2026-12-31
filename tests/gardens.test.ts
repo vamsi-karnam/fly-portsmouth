@@ -2,15 +2,23 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CHUNK_SIZE, decodeGround, decodeRegion, decodeRoads, GROUND, REGION_SIZE, ROAD_FLAG, type RoadData } from '../src/core/city';
+import { CHUNK_SIZE, decodeGround, decodePlaces, decodeRegion, decodeRoads, decodeTerrain, GROUND, REGION_SIZE, ROAD_FLAG, type GroundData, type RoadData } from '../src/core/city';
+import { GROUPS } from '../src/landmarks/index';
+import { Kit } from '../src/landmarks/kit';
+import { Network } from '../src/life/sim/network';
+import { Parking } from '../src/life/sim/parking';
+import { lines } from '../src/rail/line';
 import { chunkKey, RegionIndex, StreetIndex, type Building } from '../src/world/build/city-index';
 import { driveways, gardenThings, gardenWalls } from '../src/world/build/gardens';
 import { paintEdges, paintPlots } from '../src/world/build/plot-paint';
 import { cutSpan, EDGE, makePlots, wayHalf, type Plot } from '../src/world/build/plots';
 import { insideRing } from '../src/world/build/polygon';
+import { roadTopology } from '../src/world/build/markings';
 import { groundAreas, type Area } from '../src/world/build/prepare';
 import type { Grid } from '../src/world/build/raster';
+import { markRamps } from '../src/world/build/railway';
 import { SolidBuffer } from '../src/world/build/solid-buffer';
+import { deckHalf } from '../src/world/build/structures';
 import { readCity } from './city-file';
 
 const CITY = resolve(import.meta.dirname, '../city');
@@ -22,6 +30,61 @@ const SQUARES: readonly (readonly [string, number, number])[] = [
   ['Southsea', 4, 1], ['Eastney', 6, 2], ['Milton', 6, 0], ['Copnor', 6, -5], ['North End', 3, -4], ['Fratton', 5, -1], ['Hilsea', 5, -8], ['Cosham', 5, -11], ['Drayton', 9, -12], ['Paulsgrove', 0, -13],
 ];
 
+/** Squares with a station, a level crossing, a bridge over the railway or a landmark between gardens. */
+const BUSY: readonly (readonly [number, number])[] = [
+  [4, -1], [5, -1], [5, 0], [6, -1], [4, -2], [5, -2], [2, -1], [3, -1], [1, -1], [-1, -1], [0, -1], [-1, 1], [0, 2], [3, 3], [5, -10], [5, -11], [6, -10], [6, -11], [4, -9], [4, -10], [0, -10], [0, -11], [1, -11], [3, -11], [3, -7], [5, -13],
+];
+
+/** What nothing of a garden, a yard or a parked car may touch: tracks, bridges with their ramps, and the feet of the landmark models. */
+interface Obstacle { name: string; xs: number[]; zs: number[]; half: number }
+class Obstacles {
+  private readonly cells = new Map<string, Set<Obstacle>>();
+
+  add(o: Obstacle): void {
+    for (let i = Math.floor((Math.min(...o.xs) - o.half) / 20); i <= (Math.max(...o.xs) + o.half) / 20; i++) {
+      for (let j = Math.floor((Math.min(...o.zs) - o.half) / 20); j <= (Math.max(...o.zs) + o.half) / 20; j++) {
+        const key = `${i}_${j}`;
+        this.cells.set(key, (this.cells.get(key) ?? new Set()).add(o));
+      }
+    }
+  }
+
+  at(x: number, z: number): Obstacle | null {
+    for (const o of this.cells.get(`${Math.floor(x / 20)}_${Math.floor(z / 20)}`) ?? []) {
+      let inside = false, best = Infinity;
+      for (let i = 0, j = o.xs.length - 1; i < o.xs.length; j = i++) {
+        const [ax, az, bx, bz] = [o.xs[j]!, o.zs[j]!, o.xs[i]!, o.zs[i]!];
+        if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
+        const l2 = (bx - ax) ** 2 + (bz - az) ** 2 || 1, along = ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / l2;
+        // Tracks and decks end flat: half a metre of overlap closes the joints between two pieces.
+        if (o.half && Math.max(-along, along - 1) * Math.sqrt(l2) > 0.5) continue;
+        const t = Math.min(1, Math.max(0, along));
+        best = Math.min(best, Math.hypot(x - ax - t * (bx - ax), z - az - t * (bz - az)));
+      }
+      if (o.xs.length > 2 ? inside && best > 0.1 : best < o.half - 0.05) return o;
+    }
+    return null;
+  }
+}
+
+async function obstacles(roads: RoadData): Promise<Obstacles> {
+  const out = new Obstacles();
+  for (const { p, count } of lines().pieces) for (let k = 0; k < count - 1; k++) out.add({ name: 'track', xs: [p[k * 3]!, p[k * 3 + 3]!], zs: [p[k * 3 + 2]!, p[k * 3 + 5]!], half: 2 });
+  const { start, xs, zs } = roads.lines;
+  for (let e = 0; e < roads.count; e++) {
+    if (!(roads.flags[e]! & (ROAD_FLAG.bridge | ROAD_FLAG.ramp)) || roads.flags[e]! & ROAD_FLAG.tunnel) continue;
+    for (let k = start[e]!; k < start[e + 1]! - 1; k++) out.add({ name: 'bridge', xs: [xs[k]!, xs[k + 1]!], zs: [zs[k]!, zs[k + 1]!], half: deckHalf(roads, e) });
+  }
+  for (const model of (await Promise.all(GROUPS.map((g) => g.load()))).flatMap((g) => g.models)) {
+    if (model.floats) continue;
+    const kit = new Kit(false, model.x, model.z);
+    model.build(kit);
+    const low = Math.min(...kit.solids.map((s) => s.bottom)) + 4;
+    for (const s of kit.solids) if (s.bottom < low && s.top > low - 3.6) out.add({ name: model.id, xs: Array.from(s.xs), zs: Array.from(s.zs), half: 0 });
+  }
+  return out;
+}
+
 describe('garden plots', () => {
   it('cuts a line', () => {
     expect(cutSpan([0, 1], 0.2, 0.4)).toEqual([0, 0.2, 0.4, 1]);
@@ -31,7 +94,7 @@ describe('garden plots', () => {
 });
 
 describe.skipIf(!hasCity)('garden plots in the real city', () => {
-  let roads: RoadData, areas: Area[], streets: StreetIndex;
+  let roads: RoadData, ground: GroundData, areas: Area[], streets: StreetIndex, blocked: Obstacles;
   const regions = new Map<string, RegionIndex>();
   const made = new Map<string, Plot[]>();
   const buildings = (cx: number, cz: number): Building[] => {
@@ -64,11 +127,14 @@ describe.skipIf(!hasCity)('garden plots in the real city', () => {
     return made.get(key)!;
   };
 
-  beforeAll(() => {
+  beforeAll(async () => {
     roads = decodeRoads(read('roads.fpb'));
-    areas = groundAreas(decodeGround(read('ground.fpb')));
+    markRamps(roads, decodeTerrain(read('terrain.fpb')));
+    ground = decodeGround(read('ground.fpb'));
+    areas = groundAreas(ground);
+    blocked = await obstacles(roads);
     streets = new StreetIndex(roads);
-    const wanted = new Set(SQUARES.flatMap(([, cx, cz]) => [-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => `region_${Math.floor((cx + i) / 4)}_${Math.floor((cz + j) / 4)}.fpb`))));
+    const wanted = new Set([...SQUARES.map(([, cx, cz]) => [cx, cz] as const), ...BUSY].flatMap(([cx, cz]) => [-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => `region_${Math.floor((cx + i) / 4)}_${Math.floor((cz + j) / 4)}.fpb`))));
     for (const f of readdirSync(CITY)) if (wanted.has(f)) {
       const region = decodeRegion(read(f));
       regions.set(`${region.i}_${region.j}`, new RegionIndex(region));
@@ -125,6 +191,46 @@ describe.skipIf(!hasCity)('garden plots in the real city', () => {
     expect(inHouse).toBe(0);
     // The ground classes come from a raster of one metre.
     expect(onOther / points).toBeLessThan(0.004);
+  });
+
+  it('keeps gardens and yards away from tracks, bridges and landmarks', () => {
+    const bad = new Set<string>();
+    const check = (what: string, x: number, z: number) => {
+      const o = blocked.at(x, z);
+      // A new ring for src/world/build/occupied.ts, in tenths of a metre.
+      if (o) bad.add(`${what} in ${o.name}: [${o.xs.map((v, i) => `${Math.round(v * 10)}, ${Math.round(o.zs[i]! * 10)}`).join(', ')}]`);
+    };
+    for (const [cx, cz] of BUSY) {
+      for (const p of plotsAt(cx, cz)) {
+        for (const e of p.edges) {
+          const n = Math.max(2, Math.ceil(Math.hypot(e.bx - e.ax, e.bz - e.az) / 0.8));
+          for (let k = 0.5; k < n; k++) check('wall', e.ax + ((e.bx - e.ax) * k) / n, e.az + ((e.bz - e.az) * k) / n);
+        }
+        for (const t of p.things) check('thing', t.x, t.z);
+        if (p.car) for (const d of [-2, 0, 2]) check('car', p.car[0] + p.nx * d, p.car[1] + p.nz * d);
+      }
+    }
+    expect([...bad]).toEqual([]);
+  });
+
+  it('parks no car on a track, a platform, a bridge or a ramp', () => {
+    const flat = { height: () => 0, road: () => 0 };
+    const net = new Network(roads, roadTopology(roads), decodePlaces(read('places.fpb')), flat);
+    for (const _ of net.prepare());
+    const parking = new Parking(net, flat);
+    for (const _ of parking.prepare(ground));
+    const bad = new Set<string>();
+    let cars = 0;
+    for (const row of parking.near(0, 0, 60_000, [])) for (const c of parking.fill(row, 1, 1)) {
+      cars++;
+      for (const d of [-1.8, 0, 1.8]) {
+        const o = blocked.at(c.x + Math.sin(c.yaw) * d, c.z - Math.cos(c.yaw) * d);
+        // The superstore at Fratton stands on legs above its car park.
+        if (o && o.name !== 'fratton-superstore') bad.add(`${o.name} at ${c.x.toFixed(0)}, ${c.z.toFixed(0)}`);
+      }
+    }
+    expect(cars).toBeGreaterThan(50_000);
+    expect([...bad]).toEqual([]);
   });
 
   it('gives the same gardens each time, and two squares agree about their border', () => {

@@ -2,7 +2,7 @@
  * Parked cars: rows along the residential streets and in the car parks. A stable random value decides about each
  * space, so the same car stands at the same place after a flight around the city. No rendering here.
  */
-import { GROUND, type GroundData } from '../../core/city';
+import { GROUND, ROAD, ROAD_FLAG, type GroundData } from '../../core/city';
 import { hash2 } from '../../core/rng';
 import { tightBox } from '../../world/build/markings';
 import { KINDS, PAINTS, type VehicleKind } from './kinds';
@@ -49,6 +49,8 @@ export class Parking {
 
   private readonly cells = new Map<number, Row[]>();
   private readonly joints: Uint8Array;
+  /** Squares of 4 m with a railway, a bridge or a ramp. Nobody parks on, below or against them. */
+  private readonly closed = new Set<number>();
   private ids = 1_000_000;
   ready = false;
 
@@ -62,6 +64,20 @@ export class Parking {
     for (let e = 0; e < roads.count; e++) {
       this.joints[roads.a[e]!]!++;
       this.joints[roads.b[e]!]!++;
+    }
+    yield;
+    const at = roads.lines;
+    let done = 0;
+    for (let e = 0; e < roads.count; e++) {
+      if (roads.flags[e]! & ROAD_FLAG.tunnel || !(roads.cls[e] === ROAD.rail || roads.flags[e]! & (ROAD_FLAG.bridge | ROAD_FLAG.ramp))) continue;
+      if ((++done & 31) === 0) yield;
+      const room = roads.width[e]! / 2 + 3;
+      for (let k = at.start[e]!; k < at.start[e + 1]! - 1; k++) {
+        const dx = at.xs[k + 1]! - at.xs[k]!, dz = at.zs[k + 1]! - at.zs[k]!, l = Math.hypot(dx, dz) || 1;
+        for (let s = -2; s < l + 5; s += 3) {
+          for (let o = -room; o <= room; o += 2) this.closed.add(squareOf(at.xs[k]! + (dx * Math.min(s, l + 2) - dz * o) / l, at.zs[k]! + (dz * Math.min(s, l + 2) + dx * o) / l));
+        }
+      }
     }
     yield;
     let n = 0;
@@ -245,6 +261,7 @@ export class Parking {
   private car(out: Parked[], kind: VehicleKind, x: number, z: number, yaw: number, seed: number): void {
     const half = KINDS[kind].wheelbase / 2;
     const dx = Math.sin(yaw) * half, dz = -Math.cos(yaw) * half;
+    if ([-1.4, 0, 1.4].some((o) => this.closed.has(squareOf(x + dx * o, z + dz * o)))) return;
     const front = this.ground.height(x + dx, z + dz), back = this.ground.height(x - dx, z - dz);
     if (Math.abs(front - back) > 0.6) return;
     let pick = hash2(seed, 77) * 100;
@@ -257,6 +274,8 @@ export class Parking {
     out.push({ id: this.ids++, kind, paint, seed: hash2(seed, 3), x, y: (front + back) / 2, z, yaw, pitch: Math.atan2(front - back, half * 2) });
   }
 }
+
+const squareOf = (x: number, z: number): number => (Math.floor(x / 4) + 8192) * 16384 + Math.floor(z / 4) + 8192;
 
 function ringArea(r: ArrayLike<number>): number {
   let sum = 0;
