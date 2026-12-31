@@ -108,6 +108,7 @@ export function menuPanel(ui: Ui): Panel {
       toggle('Inverted altitude keys', 'invert', () => (settings.invert ? 'Normal setting: up arrow dives, like an aircraft stick' : 'Up arrow climbs, down arrow dives'), 'only-keys'),
       slider('Camera distance', 'distance', 0.65, 2.4, (v) => (v < 0.9 ? 'near' : v > 1.5 ? 'far' : 'normal')),
       toggle('Always daylight', 'daylight'),
+      toggle('Decor and events', 'decor', () => 'Christmas lights from 18 November to 5 January, fireworks on Bonfire Night'),
       quality, reset)),
     open: update,
     shown: () => (resume.hidden ? list.querySelector<HTMLElement>('.menu-item:not([hidden])') : resume)?.focus({ preventScroll: true }),

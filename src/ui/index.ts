@@ -5,6 +5,7 @@
 import { preferences } from '../bird/input';
 import type { GameContext, GameSystem } from '../core/contracts';
 import { applyLevel, detectQuality } from '../core/quality';
+import { festive } from '../festive';
 import { areaAt } from './areas';
 import { Bubbles } from './bubbles';
 import { Challenges } from './challenges';
@@ -237,6 +238,7 @@ export class Screens implements GameSystem {
     const s = store.settings;
     preferences.invert = s.invert;
     preferences.distance = s.distance;
+    festive.on = s.decor;
     ctx.audio.volume = s.volume;
     ctx.audio.muted = s.muted;
     // An address with "quality=" is a test and wins over the menu.

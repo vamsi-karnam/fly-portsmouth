@@ -27,6 +27,8 @@ export interface Settings {
   daylight: boolean;
   /** Spoken lines also appear as text. */
   bubbles: boolean;
+  /** Christmas decorations and the Bonfire Night display, in their season. */
+  decor: boolean;
 }
 
 export interface Progress {
@@ -50,7 +52,7 @@ export interface Save {
   progress: Progress;
 }
 
-export const defaultSettings = (): Settings => ({ quality: 'auto', volume: 0.8, muted: false, invert: true, distance: 1, daylight: false, bubbles: true });
+export const defaultSettings = (): Settings => ({ quality: 'auto', volume: 0.8, muted: false, invert: true, distance: 1, daylight: false, bubbles: true, decor: true });
 export const defaultProgress = (): Progress => ({ postcards: {}, challenges: {}, photos: [], posters: [], bestScore: 0, bestCombo: 0, hints: [] });
 
 type Loose = Record<string, unknown>;
@@ -87,6 +89,7 @@ export function readSave(text: string | null): Save {
       distance: number(s.distance, normal.distance, 0.65, 2.4),
       daylight: flag(s.daylight, normal.daylight),
       bubbles: flag(s.bubbles, normal.bubbles),
+      decor: flag(s.decor, normal.decor),
     },
     progress: {
       postcards, challenges,
