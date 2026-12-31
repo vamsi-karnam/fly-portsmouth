@@ -2,8 +2,8 @@
 
     python tools/rail/timetable.py trains.json notices plan.json profile.json
 
-trains.json: calls of every train in the published table "Fareham and Havant to Portsmouth, 13 December 2026 until 15 May
-2027". notices: folder with the text (pdftotext -table) of the carriage working notices, for length, unit and platform of
+trains.json: from read_timetable.py, the calls of every train in the published table "Fareham and Havant to Portsmouth,
+13 December 2026 until 15 May 2027". notices: folder with the text (pdftotext -table) of the carriage working notices, for length, unit and platform of
 the trains of one operator. plan.json and profile.json: from track.py and heights.mjs. Writes src/rail/tables/trains.ts.
 
 Exact: which trains run, where they call and at what minute. From the notices of autumn 2026, matched by the minute: length and
@@ -291,8 +291,14 @@ class Track:
                     self.cells.setdefault((now, x, z), []).append((n, p))
 
 
+# Two trains that the search below does not get past each other north of Hilsea: day, first station, minute, change.
+BY_HAND = {("su", "FRM", 12 * 60 + 45): {2: 210}, ("su", "HAV", 12 * 60 + 54): {-1: -30}}
+
+
 def holds(t):
     """Small changes in the seconds, the smallest first. Key i: leaves call i later; -i: arrives there later."""
+    if not t.empty and (t.day, t.first, t.calls[0][2]) in BY_HAND:
+        yield BY_HAND[t.day, t.first, t.calls[0][2]]
     yield {}
     n = len(t.calls)
     single = [{k: v} for v in (20, -20, 40, -40, 60, -60, 90, -90, 120, 180) for i in range(1, n) for k in ((i, -i) if i < n - 1 else (-i,)) if v > 0 or k > 0]

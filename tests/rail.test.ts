@@ -27,11 +27,30 @@ function times(day: number, station: string, line: RegExp, what: 'arrive' | 'dep
 
 describe('timetable', () => {
   // Read from the published table 18 (13 December 2026 to 15 May 2027), not from the packed data.
-  it('has the published trains of a weekday', () => {
-    const away = times(WEEKDAY, 'h', /^H/, 'depart'), home = times(WEEKDAY, 'h', /H\d$/, 'arrive');
-    expect(trainsOf(WEEKDAY / DAY).filter((t) => !t.run.empty).length).toBeGreaterThan(370);
-    expect(new Set(away).size).toBeGreaterThan(100);
-    expect(new Set(home).size).toBeGreaterThan(100);
+  it('has every published train of the Harbour station, on the minute', () => {
+    const PRINTED = [
+      [WEEKDAY, 110, ['04:30', '04:54', '05:12', '05:23', '05:28', '05:46'], ['22:28', '22:33', '22:52', '23:19', '23:45'], 113, ['05:03', '05:38', '05:57', '06:21', '06:41', '06:47'], ['23:48', '23:53', '24:08', '24:25', '25:25']],
+      [SATURDAY, 106, ['04:41', '05:15', '05:33', '05:40', '05:55', '06:04'], ['22:33', '22:53', '23:19', '23:24', '23:45'], 109, ['05:00', '05:54', '06:22', '06:54', '07:15', '07:20'], ['23:54', '24:08', '24:19', '24:35', '24:54']],
+      [SUNDAY, 95, ['06:37', '06:43', '07:14', '07:17', '07:32', '07:43'], ['22:17', '22:32', '22:48', '23:01', '23:17'], 96, ['07:31', '08:11', '08:34', '08:57', '09:08', '09:12'], ['23:59', '24:04', '24:14', '24:58', '25:09']],
+    ] as const;
+    for (const [day, away, firstAway, lastAway, home, firstHome, lastHome] of PRINTED) {
+      const d = times(day, 'h', /^H/, 'depart').sort(), a = times(day, 'h', /H\d$/, 'arrive').sort();
+      expect(d).toHaveLength(away);
+      expect(d.slice(0, 6)).toEqual(firstAway);
+      expect(d.slice(-5)).toEqual(lastAway);
+      expect(a).toHaveLength(home);
+      expect(a.slice(0, 6)).toEqual(firstHome);
+      expect(a.slice(-5)).toEqual(lastHome);
+    }
+  });
+
+  it('has the 12:55 to Fareham and the 12:29 to Havant at each of their calls', () => {
+    const calls = (leaves: string, line: RegExp) => {
+      const t = trainsOf(WEEKDAY / DAY).find((q) => !q.run.empty && line.test(q.run.route.name) && minute(q.start + q.run.depart[0]!) === leaves)!;
+      return t.run.calls.map((c, i) => `${c} ${minute(t.start + (i === t.run.calls.length - 1 ? t.run.arrive : t.run.depart)[i]!)}`);
+    };
+    expect(calls('12:55', /^H/)).toEqual(['h 12:55', 's 13:00', 'f 13:04', 'l 13:08', 'c 13:13', 'p 13:18', 'W 13:23']);
+    expect(calls('12:29', /^H/)).toEqual(['h 12:29', 's 12:33', 'f 12:37', 'l 12:41', 'E 12:46']);
   });
 
   it('knows the days', () => {
