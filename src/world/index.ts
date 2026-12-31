@@ -185,7 +185,7 @@ export class World extends CityQuery implements GameSystem {
 
     this.mask.tMask.value = maskTexture(p.mask, t.nx, t.nz);
     this.mask.uMaskFrame.value.set(t.x0 - t.step / 2, t.z0 - t.step / 2, 1 / (t.nx * t.step), 1 / (t.nz * t.step));
-    setDepth((x, z) => this.seaLevel - bilinear(p.bed, t.nx, t.nz, (x - t.x0) / t.step, (z - t.z0) / t.step));
+    this.useBed(p.bed, t);
 
     const map = picture(pixels, grid.w, grid.h, quality.level === 'low' ? 2 : 8);
     const width = grid.w * grid.mpp, height = grid.h * grid.mpp;
@@ -202,6 +202,11 @@ export class World extends CityQuery implements GameSystem {
     void this.berths.fill(city.ground, { ...t, coast: p.coast, bed: p.bed }, this);
     this.streamer.start(overviewMaterial(map, this.mask, grid.x0, grid.z0, width, height, this.tide));
     this.prepared = true;
+  }
+
+  /** On its own, because this function stays: inside prepare() it would keep the 19 MB of the city picture alive. */
+  private useBed(bed: Float32Array, { x0, z0, nx, nz, step }: GameContext['city']['terrain']): void {
+    setDepth((x, z) => this.seaLevel - bilinear(bed, nx, nz, (x - x0) / step, (z - z0) / step));
   }
 
   /** Small moving parts of a chunk: lamps of the signals, flags, bulbs. */

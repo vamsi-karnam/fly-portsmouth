@@ -22,9 +22,11 @@ export interface Quality {
   /** Radius around the player where people and vehicles exist. */
   lifeRadius: number;
   waterDetail: 0 | 1 | 2;
+  /** The processor is too slow for this level. Moving shadows are then drawn for every second picture. See src/core/pace.ts. */
+  sparing: boolean;
 }
 
-const PRESETS: Record<QualityLevel, Omit<Quality, 'level' | 'touch' | 'pixelRatio' | 'pixelRatioLow' | 'pixelRatioHigh'>> = {
+const PRESETS: Record<QualityLevel, Omit<Quality, 'level' | 'touch' | 'pixelRatio' | 'pixelRatioLow' | 'pixelRatioHigh' | 'sparing'>> = {
   low: {
     detailDistance: 450, viewDistance: 3500, shadows: false, shadowMapSize: 0, groundTexture: 512,
     maxPeople: 26, maxVehicles: 18, maxTrees: 1500, lifeRadius: 170, waterDetail: 0,
@@ -49,7 +51,7 @@ const PIXELS: Record<QualityLevel, { high: number; low: number; lowNormal: numbe
 };
 
 export function applyLevel(quality: Quality, level: QualityLevel): void {
-  Object.assign(quality, PRESETS[level], { level, pixelRatioHigh: 0 });
+  Object.assign(quality, PRESETS[level], { level, pixelRatioHigh: 0, sparing: false });
   fitScreen(quality);
 }
 

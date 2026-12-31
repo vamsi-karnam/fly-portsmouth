@@ -103,6 +103,15 @@ describe('the pace of the pictures', () => {
     expect(r.q.pixelRatio).toBe(1);
   });
 
+  it('saves work on moving shadows when the processor is slow, and only then', () => {
+    const phone = { page: 0.38, screen: 2.6, refresh: 16.7, level: 'medium' as const };
+    const slow = run({ ...phone, fixed: 2, pixel: 4, code: 24 }, 40);
+    expect(slow.q).toMatchObject({ level: 'medium', sparing: true });
+    expect(run({ ...phone, fixed: 2, pixel: 4, code: 9 }, 40).q.sparing).toBe(false);
+    // Here the pixels take the time, so fewer pixels are the answer.
+    expect(run({ ...phone, fixed: 2, pixel: 28, code: 9 }, 40).q.sparing).toBe(false);
+  });
+
   it('gives a level back once after a hard moment, for example while the computer was busy', () => {
     const r = run({ page: 2.07, screen: 1, fixed: 2.4, pixel: 5.3, code: 6, refresh: 16.7 }, 180, (t) => (t < 15_000 ? { fixed: 40 } : {}));
     expect(r.log.some((x) => x.level !== 'high')).toBe(true);
