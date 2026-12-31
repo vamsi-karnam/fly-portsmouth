@@ -42,10 +42,14 @@ function palmerBalls(b: Decor): void {
     for (let i = 0; i < 10; i++) {
       const a = i * 2.4 + k, d = h * (0.13 + (i % 4) * 0.05), up = h * (0.46 + ((i * 7 + k) % 10) * 0.042);
       const p: P3 = [x - PALM.x + Math.cos(a) * d, y + up, z - PALM.z + Math.sin(a) * d];
-      if (b.hi) b.line([p[0], p[1] + 0.2, p[2]], [p[0], p[1] + 0.75, p[2]], 0x40382c).paint(0xc8932e).light(GOLD, 1.3).ball(...p, 0.2, 9).dark();
+      if (b.hi) b.line([p[0], p[1] + 0.2, p[2]], [p[0], p[1] + 0.75, p[2]], 0x40382c).paint(0xa87a2a).light(GOLD, 0.9).ball(...p, 0.19, 12).dark();
       else {
         b.bulb(...p, GOLD, { size: 1.5, day: 0.1 });
-        for (let j = 0; j < 7; j++) b.bulb(p[0] + Math.cos(j * 2.4) * 0.19, p[1] - 0.16 + j * 0.055, p[2] + Math.sin(j * 2.4) * 0.19, 0xffc268, { size: 0.2 });
+        // Even points on a sphere.
+        for (let j = 0; j < 18; j++) {
+          const up = 1 - (j + 0.5) / 9, out = Math.sqrt(1 - up * up) * 0.21;
+          b.bulb(p[0] + Math.cos(j * 2.4) * out, p[1] + up * 0.21, p[2] + Math.sin(j * 2.4) * out, 0xffc268, { size: 0.17 });
+        }
       }
     }
   });

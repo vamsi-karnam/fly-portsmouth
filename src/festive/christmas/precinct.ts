@@ -27,7 +27,7 @@ function grill(b: Decor): void {
   for (const [x, z] of Kit.ring(0, 0, r - 0.2, 7)) b.bar([x, 1, z], [x, 2.5, z], 0.13);
   // Grey-brown roof, its warm underside and the finial.
   b.dark().paint(0x6d6058).lathe(0, 0, [[r + 0.95, 2.34], [r * 0.55, 3.16], [0.12, 3.95]], n, { flat: true }).cyl(0, 3.9, 0, 0.06, 0.5, 5, 0.01);
-  b.paint(0xc98f4a).light(WARM, 1.5).lathe(0, 0, [[0.05, 3.5], [r + 0.9, 2.3]], n, { flat: true }).dark();
+  b.paint(0xa8743c).light(WARM, 0.8).lathe(0, 0, [[0.05, 3.5], [r + 0.9, 2.3]], n, { flat: true }).dark();
   b.block(Kit.ring(0, 0, r + 0.8, 8), 2.2, 2.75, 'Grill').block(Kit.ring(0, 0, 1.6, 8), 2.4, 3.35, 'Grill').block(Kit.ring(0, 0, 0.5, 6), 3, 3.95, 'Grill');
   const edge = Kit.ring(0, 0, r + 0.98, b.hi ? 28 : 8).map((p): P3 => [p[0], 2.32, p[1]]);
   b.garland([...edge, edge[0]!], b.hi ? 0.17 : 0.13, 3, [RED, 0xc9ced2, RED]);
