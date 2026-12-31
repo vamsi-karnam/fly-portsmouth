@@ -1,5 +1,5 @@
 /** Small things that the landmarks of Fratton and the north of the city share: windows, church parts, walls, shop yards. */
-import { GLASS, Kit, METAL, PLAIN, STONE, type P2, type P3, mix } from './kit';
+import { GLASS, Kit, METAL, PLAIN, type P2, type P3, mix } from './kit';
 import { arch, battlements } from './parts';
 
 export const FLINT = 0x8b877e, BATH = 0xcbbd9e, PANE_DARK = 0x222a31, FRAME = 0xe6e3da, LEAD = 0x8e9598;
@@ -157,6 +157,3 @@ export function plant(b: Kit, x: number, y: number, z: number, w: number, h: num
   b.paint(hex, METAL, 0.5).box(x, y, z, w, h, d, 0x9aa0a2);
   if (b.hi) b.paint(0x5a6166).cyl(x, y + h, z, Math.min(w, d) * 0.3, 0.18, 10);
 }
-
-/** Rough stone for old walls. */
-export const ROUGH = [STONE, 1.3, 1.1] as const;

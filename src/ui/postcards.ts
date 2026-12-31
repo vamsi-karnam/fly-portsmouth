@@ -15,6 +15,8 @@ const STEP = 0.25;
 /** The least time before the next card, seconds. */
 const REST = 5;
 const WIDTH = 540;
+/** The place at the end of the arrow counts from here at least, metres. */
+const ASKED = 110;
 /** A landmark whose picture is lower than this share of the screen gets a long lens, for example the forts out at sea. */
 const SMALL = 0.2;
 /** The gull is nearer to the camera than this, metres. */
@@ -62,13 +64,15 @@ export class Postcards {
     this.wait = STEP;
     const sights = this.sights();
     // Who follows the arrow to a place wants this card, and not the one of the next building.
-    const { marker } = this.ui.hud;
-    const wanted = marker && sights.find((s) => {
-      const { l } = this.targets.get(s.id)!;
-      return l.x === marker.x && l.z === marker.z && inFrame(s) && s.clear();
-    });
+    const wanted = sights.find((s) => this.asked(this.targets.get(s.id)!.l) && inFrame(s) && s.clear());
     const id = wanted ? this.look.step(STEP, [wanted], WANTED_SECONDS) : this.look.step(STEP, sights);
     if (id) this.find(this.targets.get(id)!);
+  }
+
+  /** The arrow of the player leads to this place. */
+  private asked(l: LandmarkInfo): boolean {
+    const { marker } = this.ui.hud;
+    return marker !== null && l.x === marker.x && l.z === marker.z;
   }
 
   private sights(): Sight[] {
@@ -78,7 +82,8 @@ export class Postcards {
       if (l.id in store.progress.postcards) continue;
       let t = this.targets.get(l.id);
       if (!t) this.targets.set(l.id, (t = new Target(l, ctx.world)));
-      const sight = t.look(ctx.player.position, ctx.camera, ctx.env.tide);
+      // A statue is easy to miss for somebody who does not look for it. With the arrow it counts from further away.
+      const sight = t.look(ctx.player.position, ctx.camera, ctx.env.tide, this.asked(l) ? ASKED : 0);
       if (sight) out.push(sight);
     }
     return out;

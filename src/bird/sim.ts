@@ -85,6 +85,9 @@ export class BirdSim {
   shock = 0;
   /** A target for tests, used when city life has none. */
   extra: SnatchTarget | null = null;
+  /** One more target beside the food. */
+  lure: SnatchTarget | null = null;
+  hungry = true;
   perchedSince = 0;
 
   private lifts: LiftField | null = null;
@@ -129,6 +132,8 @@ export class BirdSim {
   private readonly l1 = new Vector3();
   private readonly lm1 = new Vector3();
   private landSeconds = 1;
+  /** Heading at the end of the landing, for a jump to a chosen place. NaN = as it comes. */
+  private landYaw = NaN;
 
   private readonly v1 = new Vector3();
   private readonly v2 = new Vector3();
@@ -233,6 +238,46 @@ export class BirdSim {
     this.flight.resume(this.velocity, this.yaw);
     this.good.copy(this.position);
     this.lastLaunch = this.time;
+  }
+
+  /** A scene leads the bird: everything that was going on ends here. */
+  hold(): void {
+    this.target = null;
+    this.carrier = this.perch.carrier = null;
+    this.perch.spawn = false;
+    this.carrying = false;
+    this.landing = 0;
+    this.walk = this.turnRate = this.headwind = this.yawRate = this.shock = 0;
+    this.snatchUntil = -1;
+    this.velocity.set(0, 0, 0);
+    this.mode = 'perched';
+  }
+
+  /** To a place on the ground a few metres away: the landing curve without a flight. A gull in the air can do it too. */
+  jump(x: number, z: number): boolean {
+    const air = this.mode === 'flying';
+    if (this.mode !== 'perched' && (!air || this.landing > 0)) return false;
+    const p = this.position;
+    const { y, kind, label } = this.ctx.world.surface(x, z, p.y + 1);
+    const dx = x - p.x, dz = z - p.z;
+    const way = Math.hypot(dx, dz);
+    if (kind === 'water' || way < 0.05) return false;
+    this.l0.copy(p);
+    this.l1.set(x, y + STAND, z);
+    this.landSeconds = clamp(0.35 + way / 5, 0.5, 1.5);
+    this.landYaw = Math.atan2(dx, -dz);
+    if (!air) this.velocity.set(dx, 0, dz).multiplyScalar(0.8 / this.landSeconds).setY(2.4);
+    this.target = null;
+    this.lm0.copy(this.velocity).multiplyScalar(this.landSeconds);
+    this.perch.kind = kind;
+    this.perch.label = label;
+    this.perch.carrier = this.carrier = null;
+    this.perch.spawn = false;
+    this.walk = this.turnRate = 0;
+    this.mode = 'flying';
+    this.lastLaunch = this.time;
+    this.landing = 1e-4;
+    return true;
   }
 
   impulse(v: Vector3): void {
@@ -611,6 +656,7 @@ export class BirdSim {
     }
     this.lm0.copy(this.velocity).multiplyScalar(this.landSeconds);
     this.landing = 1e-4;
+    this.landYaw = NaN;
     perch.spawn = false;
     this.lowSince = this.sinkSince = -1;
   }
@@ -636,7 +682,7 @@ export class BirdSim {
       return;
     }
     this.before.copy(p);
-    let yaw = this.yaw;
+    let yaw = Number.isNaN(this.landYaw) ? this.yaw : this.landYaw;
     // Arrive with a small drop, along the flight direction or with the movement of the vehicle.
     this.lm1.set(Math.sin(this.yaw) * 0.9, -0.9, -Math.cos(this.yaw) * 0.9);
     if (this.perch.carrier) {
@@ -801,15 +847,15 @@ export class BirdSim {
     let second: SnatchTarget | null = null;
     let bestScore = Infinity;
     let secondScore = Infinity;
-    if (this.landing === 0 && this.time - this.lastLaunch > 0.8 && !this.perch.spawn) {
+    if (this.hungry && this.landing === 0 && this.time - this.lastLaunch > 0.8 && !this.perch.spawn) {
       let list = life.targets(p.x, p.z, range);
       if (!list.length && this.extra) {
         this.single[0] = this.extra;
         list = this.single;
       }
       const fx = Math.sin(this.yaw), fz = -Math.cos(this.yaw);
-      for (let i = 0; i < list.length; i++) {
-        const t = list[i]!;
+      for (let i = this.lure ? -1 : 0; i < list.length; i++) {
+        const t = i < 0 ? this.lure! : list[i]!;
         if (!t.position(this.v1)) continue;
         const dx = this.v1.x - p.x, dy = this.v1.y - p.y, dz = this.v1.z - p.z;
         const distance = Math.hypot(dx, dy, dz);
@@ -818,7 +864,7 @@ export class BirdSim {
         const facing = flat < 3 ? 1 : (dx * fx + dz * fz) / flat;
         if (facing < cone) continue;
         // Near and in the middle wins. The old target keeps a small advantage, so the crosshair does not jump.
-        const score = (distance + 6) * (1 + 1.6 * (1 - facing)) * (old && t.id === old.id ? 0.72 : 1);
+        const score = (distance + 6) * (1 + 1.6 * (1 - facing)) * (old && t.id === old.id ? 0.72 : 1) * (i < 0 ? 0.3 : 1);
         if (score < bestScore) {
           second = best;
           secondScore = bestScore;
@@ -865,7 +911,7 @@ export class BirdSim {
     if (what === 'contact') {
       const target = s.target!;
       s.success = target.position(this.v1) && target.grab();
-      this.carrying = s.success;
+      this.carrying = s.success && target.kind !== 'thing';
       s.planClimb(world, p, this.speedBefore);
       this.mode = 'returning';
       this.target = null;
@@ -882,7 +928,8 @@ export class BirdSim {
       this.lastLaunch = this.time;
       this.edge = 1000;
       this.nextEdge = 0;
-      events.emit('snatch:end', { success: s.success });
+      // Only food goes down the throat.
+      events.emit('snatch:end', { success: s.success && s.target?.kind !== 'thing' });
     }
   }
 

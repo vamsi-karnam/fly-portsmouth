@@ -41,8 +41,8 @@
     const speed = Math.max(5, player.airspeed || 0);
     const need = g.level ? (g.y - p.y) * 1.2 : ((g.y - p.y) / Math.max(12, far)) * speed * 1.4;
     const rise = need - player.velocity.y;
-    key('ArrowDown', rise > 0.6);
-    key('ArrowUp', rise < -0.6);
+    key('ArrowDown', rise > 0.6 && !g.drop);
+    key('ArrowUp', rise < -0.6 || !!g.drop);
     // A sharp turn needs less speed.
     const slow = g.brake || (Math.abs(turn) > 0.6 && far < 120);
     key('KeyS', !!slow && speed > (g.speed ?? 8));
@@ -215,11 +215,11 @@
         chase = 14;
       }
       if (!prey) return { x: c.towards[0], y: 14, z: c.towards[1] };
-      const d = far(prey), ahead = Math.min(1.2, d / 14);
+      const d = far(prey), ahead = Math.min(1, d / 18);
       const yaw = prey.pose.yaw ?? 0, v = prey.speed ?? 6;
       const x = prey.pose.x + Math.sin(yaw) * v * ahead, z = prey.pose.z - Math.cos(yaw) * v * ahead;
       // Close above the roof the brake stays on: that is how the gull steps onto a vehicle.
-      return { x, y: prey.pose.y + (d < 14 ? 2.6 : 7), z, brake: d < 26, speed: d < 9 ? 0 : Math.max(5, v + 1.5) };
+      return { x, y: prey.pose.y + (d < 14 ? 2.6 : 7), z, brake: d < 26, speed: d < 9 ? 0 : Math.max(5, v + 1.5), drop: d < 9 && p.y - prey.pose.y < 9 };
     };
   };
 })();

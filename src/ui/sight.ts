@@ -34,9 +34,10 @@ export class Target {
     this.radius = sightRadius(l, world.boundaryDistance(l.x, l.z));
   }
 
-  /** What the player sees of it now, or null when it is too far away. */
-  look(position: { x: number; z: number }, camera: PerspectiveCamera, tide: number): Sight | null {
-    const { l, world, radius } = this;
+  /** What the player sees of it now, or null when it is too far away. It counts from "least" metres in any case. */
+  look(position: { x: number; z: number }, camera: PerspectiveCamera, tide: number, least = 0): Sight | null {
+    const { l, world } = this;
+    const radius = Math.max(this.radius, least);
     const distance = Math.hypot(position.x - l.x, position.z - l.z);
     if (distance > radius) return null;
     this.y0 = Math.max(world.groundHeight(l.x, l.z), tide);
