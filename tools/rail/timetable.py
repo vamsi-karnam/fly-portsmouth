@@ -350,7 +350,7 @@ def place(track, t):
     return False
 
 
-def turnrounds(trains, terminal, limit):
+def turnrounds(trains, terminal, limit, any_length):
     """Stays at a terminal: [from, to, arriving train, leaving train]; an empty train fills the open side later."""
     ins = sorted((t for t in trains if t.last == terminal), key=lambda t: t.calls[-1][2])
     outs = sorted((t for t in trains if t.first == terminal), key=lambda t: t.calls[0][2])
@@ -361,7 +361,7 @@ def turnrounds(trains, terminal, limit):
             wait = o.calls[0][2] - i.calls[-1][2]
             if id(i) in used or i.op != o.op or not 4 <= wait <= (limit if o.op == "SW" else min(limit, 25)):
                 continue
-            if (i.cars, i.unit) != (o.cars, o.unit):
+            if (i.cars, i.unit) != (o.cars, o.unit) and not any_length:
                 continue
             # The notices show long turns for one operator. For the others the shortest turn keeps the platforms free.
             if best is None or (i.calls[-1][2] < best.calls[-1][2]) == (o.op == "SW"):
@@ -421,8 +421,8 @@ for day in ("wk", "sa", "su"):
     for terminal, platforms in (("PMH", "3451"), ("PMS", "34")):
         # Long turns as the notices show them, but shorter ones when the platforms would not be enough.
         fewest = None
-        for limit in (75, 60, 50, 40, 30, 20):
-            option = turnrounds(trains, terminal, limit)
+        for limit, any_length in [(l, a) for a in (False, True) for l in (75, 60, 50, 40, 30, 20)]:
+            option = turnrounds(trains, terminal, limit, any_length)
             free, short = {p: -99 for p in platforms}, 0
             for a, b, *_ in option:
                 p = min(platforms, key=lambda p: free[p])
@@ -433,6 +433,11 @@ for day in ("wk", "sa", "su"):
             if fewest is None or short < fewest[0]:
                 fewest = short, limit, option
         _, limit, stays = fewest
+        # Without enough platforms for empty trains, a leaving train gets the cars of the one that arrived.
+        for *_, i, o in stays:
+            if i and o and (i.cars, i.unit) != (o.cars, o.unit):
+                o.cars, o.unit = i.cars, i.unit
+                report[f"{day} {terminal} other length than in the notice"] += 1
         report[f"{day} {terminal} longest turn, minutes"] = limit
         for *_, i, o in stays:
             report[f"{day} {terminal} {'turns' if i and o else 'empty in' if o else 'empty out'}"] += 1
@@ -494,11 +499,19 @@ for day in ("wk", "sa", "su"):
             elif partner.depart[0] - u.arrive[-1] < 180:
                 continue
             if track.clash(u) is None:
+                if way < 0:
+                    # The train now stands there from the arrival of the empty one. That time must be free too.
+                    track.remove(partner)
+                    old, partner.before = partner.before, partner.depart[0] - u.arrive[-1]
+                    free = track.clash(partner) is None
+                    if not free:
+                        partner.before = old
+                    track.add(partner)
+                    if not free:
+                        continue
+                    partner.fed = True
                 track.add(u)
                 trains.append(u)
-                if way < 0:
-                    partner.before = partner.depart[0] - u.arrive[-1]
-                    partner.fed = True
                 done = True
                 break
         if not done:

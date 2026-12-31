@@ -9,6 +9,7 @@ import { Pace } from './core/pace';
 import { applyLevel, detectQuality, fitScreen } from './core/quality';
 import { Environment } from './env/environment';
 import { Festive } from './festive';
+import { Rail } from './rail';
 import { Screens } from './ui';
 import { graphics } from './ui/failure';
 import { storedQuality } from './ui/store';
@@ -57,7 +58,7 @@ async function main(): Promise<void> {
   };
   const screens = new Screens();
   // Update order matters: the time and the city move first, then the bird, then what follows the bird.
-  const systems: GameSystem[] = [env, life, player, world, new Landmarks(), new Festive(), audio, screens];
+  const systems: GameSystem[] = [env, life, new Rail(), player, world, new Landmarks(), new Festive(), audio, screens];
 
   const resize = () => {
     renderer.setPixelRatio(quality.pixelRatio);

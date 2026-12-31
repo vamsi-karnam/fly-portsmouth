@@ -5,6 +5,7 @@
  * Exact: the trains, their calls and the minutes. Between two calls a train speeds up, runs at the speed that fits the
  * minutes, and brakes; so the running speed is worked out, not measured.
  */
+import { CROSSING } from '../world/build/railway';
 import { DAYS, RUNS } from './tables/trains';
 import { lines, unpack, type Route } from './line';
 
@@ -19,8 +20,6 @@ export type StationId = 'h' | 's' | 'f' | 'l' | 'c' | 'p';
 export const STATIONS: Readonly<Record<StationId, readonly [number, number]>> = {
   h: [-94, -62], s: [1180, -244], f: [2412, -72], l: [3368, -3560], c: [2822, -5107], p: [-1307, -5847],
 };
-/** The level crossing of Cosham, High Street. The only one in the city. */
-export const CROSSING = [2721, -5127] as const;
 /** Havant and Fareham lie outside the map: metres from the edge of the map to the station, in a straight line. */
 const BEYOND = { E: [8780.9, -6593.4], W: [-6027.3, -6254.7] } as const;
 

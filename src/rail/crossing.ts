@@ -8,8 +8,9 @@ import { Network, type Crossing as Signal, type Link } from '../life/sim/network
 import type { LampGlow } from '../life/draw/glow';
 import type { Batch } from '../life/draw/batch';
 import type { Lines } from './line';
+import { CROSSING } from '../world/build/railway';
 import { ARM, POST } from './trains';
-import { CROSSING, stateOf, trainsAt, type State } from './timetable';
+import { stateOf, trainsAt, type State } from './timetable';
 
 /** Seconds from the amber lamps to the train. The real full barriers are down for longer before a train comes. */
 const LEAD = 42;
@@ -49,6 +50,9 @@ export function meeting(lines: Lines): Map<string, number> {
 }
 
 export class LevelCrossing {
+  get drawn(): boolean {
+    return this.slots.length > 0;
+  }
   /** 0 open to 1 closed. */
   private arm = 0;
   private closing = 0;
@@ -168,7 +172,7 @@ export class LevelCrossing {
     }
     this.closing += passed;
     if (jump) {
-      this.closing = this.closed ? 60 : 60;
+      this.closing = 60;
       this.arm = this.closed ? 1 : 0;
     } else if (this.closed && this.closing > WAIT) this.arm = Math.min(1, this.arm + passed / DOWN);
     else if (!this.closed) this.arm = Math.max(0, this.arm - passed / UP);

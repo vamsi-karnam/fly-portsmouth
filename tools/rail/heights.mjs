@@ -90,8 +90,8 @@ for (let pass = 0; pass < 5; pass++) relax(['x', 'z'], 0.5);
 
 /** Height of the rail head where a station model gives it. */
 const pinned = (x, z) =>
-  x < 175 && z < -40 && z > -140 ? 5.0
-  : x > 1085 && x < 1250 && z > (x < 1190 ? -262 : -253) && z < -230 ? 9.72
+  x < 175 && z < -40 && z > -140 ? 5.1
+  : x > 1085 && x < 1250 && z > (x < 1190 ? -262 : -253) && z < -230 ? 9.82
   : NaN;
 for (const p of points) {
   let g = -Infinity;

@@ -6,7 +6,7 @@ import { LampGlow } from '../life/draw/glow';
 import { LAMP } from '../life/draw/material';
 import { apply, box, pushOut } from '../life/draw/solid';
 import { barrierArm, barrierPost, CAR, car, farCar, HALF_WIDTH, openDoors, ROOF, type Body, type End } from './shapes';
-import { CAR_LENGTH, UNIT_CARS, stateOf, STATIONS, trainsAt, type State, type StationId, type Train, type UnitKind } from './timetable';
+import { CAR_LENGTH, UNIT_CARS, stateOf, trainsAt, type State, type Train, type UnitKind } from './timetable';
 
 const BODIES: readonly Body[] = ['express', 'suburban', 'diesel'];
 const ENDS: readonly End[] = ['middle', 'front', 'rear', 'joined'];
@@ -23,6 +23,9 @@ const LOOK: Record<UnitKind, readonly [body: number, first: number, second: numb
 /** The nearest car of the train to the camera decides its detail. Metres. */
 const FINE = 170, SEEN = 1150, FADE = 170;
 const MOST = 190;
+/** Outside these places the ground of the game is too rough for the tracks, and far from every station. */
+const WEST = -5000, EAST = 6300;
+const state: State = { front: 0, v: 0, a: 0, call: -1, doors: 0 };
 
 export interface Car {
   train: Train;
@@ -69,7 +72,23 @@ export class Trains {
     this.group.add(batch.mesh, this.glow.points);
   }
 
-  update(clock: number, dt: number, ctx: GameContext, side: (route: string, call: string) => number): void {
+  /** Trains that can come into view before the next look at the timetable. */
+  private readonly around: Train[] = [];
+  private looked = NaN;
+
+  /** Once in a second all trains of the hour, in the other frames only those near the camera. */
+  private look(clock: number, x: number, z: number, seen: number): void {
+    this.looked = clock;
+    this.around.length = 0;
+    const { a } = this;
+    for (const train of trainsAt(clock)) {
+      const { run } = train;
+      run.route.at(stateOf(train, clock, state).front - run.length / 2, a);
+      if (Math.hypot(a.x - x, a.z - z) < seen + run.length / 2 + 200) this.around.push(train);
+    }
+  }
+
+  update(clock: number, ctx: GameContext, side: (route: string, call: string) => number): void {
     const { batch, a, b } = this;
     const eye = ctx.camera.position, low = ctx.quality.level === 'low';
     const seen = low ? 650 : ctx.quality.level === 'medium' ? 900 : SEEN, fine = low ? 45 : FINE;
@@ -77,7 +96,8 @@ export class Trains {
     this.count = 0;
     this.near.length = 0;
     this.glow.begin();
-    for (const train of trainsAt(clock)) {
+    if (!(Math.abs(clock - this.looked) < 1)) this.look(clock, eye.x, eye.z, seen);
+    for (const train of this.around) {
       const { run } = train, { route, unit, cars } = run;
       const state = stateOf(train, clock, { front: 0, v: 0, a: 0, call: -1, doors: 0 });
       // A quick look first: most trains are far away.
@@ -96,7 +116,7 @@ export class Trains {
         route.at(middle - step * 0.35, b);
         const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, z = (a.z + b.z) / 2;
         const d = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
-        const shown = on ? Math.min(1, (seen - d) / FADE) : 0;
+        const shown = on ? Math.min(1, (seen - d) / FADE, (x - WEST) / 80, (EAST - x) / 80) : 0;
         if (shown <= 0) {
           this.drop(view.slots, k);
           this.drop(view.doors, k);
@@ -149,9 +169,16 @@ export class Trains {
       this.views.delete(id);
     }
     this.cars.length = this.count;
-    this.glow.end();
-    batch.mesh.visible = this.near.length > 0;
-    void dt;
+  }
+
+  /** Sends the frame to the graphics chip. "more": the level crossing uses the same batch. */
+  finish(more: boolean): void {
+    const { batch, glow } = this, on = more || this.near.length > 0;
+    if (on || batch.mesh.visible) {
+      glow.end();
+      batch.flush();
+    }
+    batch.mesh.visible = on;
   }
 
   private drop(list: number[], k: number): void {
@@ -224,18 +251,13 @@ export class Trains {
   }
 }
 
-/** Side of the open doors: 1 = right of the direction of travel, -1 = left. */
-export function platformSide(route: { at(s: number, out: { x: number; y: number; z: number }): { x: number; y: number; z: number }; nearest(x: number, z: number): number }, platforms: readonly (readonly [number, number])[]): number {
-  let best = Infinity, side = 0;
-  const a = { x: 0, y: 0, z: 0 }, b = { x: 0, y: 0, z: 0 };
-  for (const [x, z] of platforms) {
-    const s = route.nearest(x, z);
-    route.at(s, a);
-    route.at(s + 3, b);
-    const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, across = ((x - a.x) * -dz + (z - a.z) * dx) / l;
-    if (Math.abs(across) < best) [best, side] = [Math.abs(across), Math.sign(across)];
-  }
-  return side;
+/**
+ * Side of the platform: 1 = right of the direction of travel, -1 = left. Trains run on the left, and platforms are on the
+ * left of them, but not at the terminal platforms and at the outer face of the island in Fratton.
+ */
+export function doorSide(route: string, call: string): number {
+  const out = /^[HL]/.test(route), track = route[out ? 1 : 2];
+  if (call === 'h') return (track === '4') === out ? 1 : -1;
+  if (call === 's') return track === '3' && /L/.test(route) ? (out ? 1 : -1) : /L/.test(route) ? (out ? -1 : 1) : 1;
+  return call === 'f' && !out && /L3/.test(route) ? 1 : -1;
 }
-
-export const stationOf = (call: string): readonly [number, number] | null => STATIONS[call as StationId] ?? null;
