@@ -610,7 +610,7 @@ export function makePlots(cx: number, cz: number, { roads, areas, streets, edges
       return [EDGE.fence, 1.6 + Math.floor(h(k + 1) * 3) * 0.12, FENCES[Math.floor(h(k + 2) * FENCES.length)]!];
     };
     const depth = p.rear - Math.max(p.back0, p.back1);
-    if (depth > 1.2) {
+    if (depth > 2) {
       // At a street corner the garden has a brick wall to the pavement.
       const corner = (way: boolean, k: number): [number, number, number] => (way && h(21) < 0.8 ? [EDGE.brick, 1.85, brick] : pick(k));
       if (sides.left) line(p, p.u0, p.rear, p.u0, p.back0, ...corner(sides.leftWay, 30));
