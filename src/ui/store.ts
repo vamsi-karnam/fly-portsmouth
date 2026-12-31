@@ -40,6 +40,8 @@ export interface Progress {
   photos: string[];
   /** Posters of Pompey Billy that the player has found. */
   posters: string[];
+  /** The lost passport was found once. Until then nothing speaks of it. */
+  passport: boolean;
   bestScore: number;
   bestCombo: number;
   /** Hints that the player has seen. */
@@ -53,7 +55,7 @@ export interface Save {
 }
 
 export const defaultSettings = (): Settings => ({ quality: 'auto', volume: 0.8, muted: false, invert: true, distance: 1, daylight: false, bubbles: true, decor: true });
-export const defaultProgress = (): Progress => ({ postcards: {}, challenges: {}, photos: [], posters: [], bestScore: 0, bestCombo: 0, hints: [] });
+export const defaultProgress = (): Progress => ({ postcards: {}, challenges: {}, photos: [], posters: [], passport: false, bestScore: 0, bestCombo: 0, hints: [] });
 
 type Loose = Record<string, unknown>;
 const object = (v: unknown): Loose => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Loose) : {});
@@ -95,7 +97,7 @@ export function readSave(text: string | null): Save {
       postcards, challenges,
       bestScore: number(p.bestScore, 0, 0, 1e9),
       bestCombo: number(p.bestCombo, 0, 0, 1e6),
-      hints: words(p.hints), photos: words(p.photos), posters: words(p.posters),
+      hints: words(p.hints), photos: words(p.photos), posters: words(p.posters), passport: flag(p.passport, false),
     },
   };
 }

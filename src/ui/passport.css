@@ -1,0 +1,46 @@
+/* The page of the lost passport, and what the screen shows during the scene at the end. */
+.lost-page { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: var(--top) var(--right) var(--bottom) var(--left); background: radial-gradient(closest-side, rgba(6, 14, 20, .5), rgba(6, 14, 20, .74)); pointer-events: auto; cursor: pointer; animation: lost-dim .3s both; }
+.lost-page.leaving { opacity: 0; transition: opacity .24s var(--ease); pointer-events: none; }
+.lost-page.leaving .lost-card { transform: translateY(1.2rem) scale(.96); transition: transform .24s var(--ease); }
+
+/* All sizes come from the width of the card, so it is the same card on every screen. */
+.lost-card { --w: min(38rem, 100vw - var(--left) - var(--right), (100dvh - var(--top) - var(--bottom) - .6rem) * 1.42); --u: calc(var(--w) / 100); position: relative; box-sizing: border-box; width: var(--w); height: calc(var(--w) / 1.42); padding: calc(3.2 * var(--u)) calc(3.8 * var(--u)) 0; display: grid; grid-template: auto 1fr auto / calc(25 * var(--u)) 1fr; gap: calc(2 * var(--u)) calc(3.4 * var(--u)); overflow: hidden; border-radius: calc(2.4 * var(--u)); background: linear-gradient(115deg, #f8f2e2, #f1ead7 46%, #e9eee6); color: #22303a; box-shadow: 0 0 0 calc(1.1 * var(--u)) #5c1020, 0 calc(.6 * var(--u)) 0 calc(1.3 * var(--u)) #3d0813, 0 2.2rem 4.5rem rgba(2, 8, 12, .6); animation: lost-rise .55s cubic-bezier(.2, .9, .3, 1.08) both; }
+.lost-card > * { position: relative; }
+.lost-card .lost-paper { position: absolute; inset: 0; }
+.lost-paper svg { width: 100%; height: 100%; display: block; }
+/* Light runs over the paper once. */
+.lost-card::after { content: ''; position: absolute; inset: 0; background: linear-gradient(112deg, transparent 38%, rgba(255, 255, 255, .55) 50%, transparent 62%) 100% 0 / 260% 100% no-repeat; animation: lost-shine 1.5s .5s ease-out both; }
+.lost-card header { grid-column: 1 / -1; display: flex; align-items: center; gap: calc(2 * var(--u)); padding-bottom: calc(1.5 * var(--u)); border-bottom: 1px solid rgba(92, 16, 32, .3); }
+.lost-sun { flex: none; width: calc(8 * var(--u)); height: calc(8 * var(--u)); color: #5c1020; }
+.lost-sun svg { display: block; width: 100%; height: 100%; }
+.lost-card h2 { margin: 0; font-family: var(--display); font-size: calc(5.6 * var(--u)); font-weight: 650; line-height: 1; letter-spacing: .09em; color: #5c1020; }
+.lost-card header p { margin: calc(.5 * var(--u)) 0 0; font-size: calc(2.1 * var(--u)); font-weight: 600; letter-spacing: .02em; line-height: 1.2; color: #4c5a63; }
+.lost-card dl, .lost-card dd { margin: 0; }
+.lost-card .lost-top { display: flex; gap: calc(3.2 * var(--u)); margin-left: auto; text-align: left; }
+.lost-field dt { font-size: calc(1.75 * var(--u)); font-weight: 500; line-height: 1.25; color: #4c5a63; white-space: nowrap; }
+.lost-field dd { font-size: calc(2.55 * var(--u)); font-weight: 650; line-height: 1.25; letter-spacing: .015em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lost-number dd { color: #8c1b30; letter-spacing: .06em; }
+.lost-photo { align-self: start; width: 100%; aspect-ratio: 100 / 124; overflow: hidden; border-radius: calc(.8 * var(--u)); box-shadow: 0 0 0 1px rgba(34, 48, 58, .28), inset 0 0 1rem rgba(0, 0, 0, .12); }
+.lost-photo svg { display: block; width: 100%; height: auto; }
+.lost-word { position: absolute; left: 0; right: 0; bottom: calc(2 * var(--u)); padding: calc(.35 * var(--u)) 0; background: rgba(248, 242, 226, .86); color: #8c1b30; font-size: calc(2.3 * var(--u)); font-weight: 750; line-height: 1.3; letter-spacing: .22em; text-indent: .22em; text-align: center; }
+.lost-facts { display: grid; grid-template-columns: 1.25fr 1fr; align-content: space-between; gap: calc(.8 * var(--u)) calc(2 * var(--u)); }
+.lost-name { grid-column: 1 / -1; }
+.lost-name dd { font-family: var(--display); font-size: calc(5 * var(--u)); font-weight: 620; line-height: 1.1; letter-spacing: .03em; }
+.lost-machine { grid-column: 1 / -1; display: grid; margin: 0 calc(-3.8 * var(--u)); padding: calc(1.5 * var(--u)) calc(3.8 * var(--u)) calc(1.9 * var(--u)); background: rgba(255, 255, 255, .72); border-top: 1px solid rgba(34, 48, 58, .16); font-size: calc(2.9 * var(--u)); font-weight: 600; line-height: 1.5; color: #2b363e; }
+/* A letter for each cell, as on a typewriter. */
+.lost-machine span { display: grid; grid-template-columns: repeat(44, 1fr); }
+.lost-machine i { font-style: normal; text-align: center; }
+
+.lost-page.still, .still .lost-card { animation: none; }
+.still .lost-card::after { display: none; }
+@keyframes lost-dim { from { opacity: 0; } }
+@keyframes lost-rise { from { opacity: 0; transform: translateY(3.5rem) rotate(-5deg) scale(.86); } }
+@keyframes lost-shine { from { background-position: 100% 0; } to { background-position: -30% 0; } }
+
+/* The prompt stands where the hints are, and above a message. A tap on it does the same as the key. */
+.passport-note.can-press { pointer-events: auto; cursor: pointer; min-height: 2.75rem; }
+.toast.on ~ .passport-note { margin-bottom: 5.2rem; }
+
+/* During the scene only the words of the officer are on the screen. */
+.in-scene > :not(.bubbles, .scene-skip) { opacity: 0 !important; visibility: hidden !important; }
+.scene-skip { position: absolute; right: var(--right); bottom: var(--bottom); margin: 0; padding: .3rem .85rem; border-radius: 1rem; background: rgba(12, 24, 34, .62); font-size: .92rem; font-weight: 550; animation: lost-dim .4s 1.2s both; }

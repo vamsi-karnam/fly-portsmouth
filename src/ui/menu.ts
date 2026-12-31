@@ -3,6 +3,7 @@ import { preferences } from '../bird/input';
 import { programme } from '../festive/calendar';
 import { CATALOGUE } from '../landmarks/catalogue';
 import { CHALLENGES } from './challenge-rules';
+import { known } from './passport-rule';
 import { h, icon } from './dom';
 import type { IconName } from './icons';
 import type { Panel, PanelName } from './panels';
@@ -101,7 +102,8 @@ export function menuPanel(ui: Ui): Panel {
     reset.classList.remove('danger');
     settings.distance = preferences.distance;
     note.postcards.textContent = `${Object.keys(store.progress.postcards).filter((id) => CATALOGUE.some((l) => l.id === id)).length} of ${CATALOGUE.length}`;
-    note.challenges.textContent = `${[HUNT, ...CHALLENGES].filter((c) => store.progress.challenges[c.id]?.medal).length} of ${CHALLENGES.length + 1} medals`;
+    const all = [HUNT, ...CHALLENGES, ...known(store.progress)];
+    note.challenges.textContent = `${all.filter((c) => store.progress.challenges[c.id]?.medal).length} of ${all.length} medals`;
     stop.hidden = !ui.challenges.active;
     photo.hidden = !ui.started;
     resume.hidden = !ui.started;

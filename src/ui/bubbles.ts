@@ -45,7 +45,8 @@ export class Bubbles {
     b.node.classList.toggle('driver', who === 'driver');
   }
 
-  update(dt: number, camera: PerspectiveCamera, on: boolean): void {
+  /** "top" is the height of the bar of buttons, pixels. No bubble lies on it. */
+  update(dt: number, camera: PerspectiveCamera, on: boolean, top = 60): void {
     for (const b of this.list) {
       if (!b.used) continue;
       b.left -= dt;
@@ -63,7 +64,7 @@ export class Bubbles {
       }
       const half = Math.min(b.w / 2 + 8, innerWidth / 2);
       const x = Math.min(innerWidth - half, Math.max(half, (this.screen.x * 0.5 + 0.5) * innerWidth));
-      const y = Math.min(innerHeight - 20, Math.max(b.h + 60, (0.5 - this.screen.y * 0.5) * innerHeight));
+      const y = Math.min(innerHeight - 20, Math.max(b.h + top, (0.5 - this.screen.y * 0.5) * innerHeight));
       b.node.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) translate(-50%,-100%) scale(${Math.min(1, Math.max(0.72, 1.12 - distance / 90)).toFixed(3)})`;
     }
   }
