@@ -50,6 +50,8 @@ export function mapPanel(ui: Ui): Panel {
   let view: View = { x: 0, z: 0, k: 0, w: 1, h: 1 };
   /** The view of the last order to paint. */
   let ordered: View | null = null;
+  /** The view of the names. They go away during a long zoom and come back at its end. */
+  let written: View | null = null;
   let dirty = true;
   let restTimer = 0;
   let chosen: Place | null = null;
@@ -69,25 +71,25 @@ export function mapPanel(ui: Ui): Panel {
 
   const dpr = () => Math.min(devicePixelRatio || 1, 2);
 
-  function paint(): void {
+  function paint(resting = true): void {
     clearTimeout(restTimer);
     restTimer = 0;
     const ratio = dpr();
     ordered = { ...view, w: Math.ceil(view.w * (1 + 2 * MARGIN)), h: Math.ceil(view.h * (1 + 2 * MARGIN)) };
     sheet.paint(ordered, ratio);
-    layout();
+    if (resting) layout();
     dirty = true;
   }
 
   /**
-   * Paints again when the map has come to rest. Until then the old painting moves with the view. A painting that is too
-   * large or too small gets blurred, so a change of the scale paints again on the way too.
+   * Paints again when the map has come to rest. Until then the old painting moves and grows with the view. One that is much
+   * too large or too small looks blurred, so a long change of the scale paints again on the way too.
    */
   const later = () => {
-    if (ordered && view.k !== ordered.k) restTimer ||= window.setTimeout(paint, 140);
+    if (ordered && Math.abs(Math.log(view.k / ordered.k)) > 0.3) restTimer ||= window.setTimeout(() => paint(false), 60);
     else {
       clearTimeout(restTimer);
-      restTimer = window.setTimeout(paint, 140);
+      restTimer = window.setTimeout(() => paint(), 140);
     }
   };
 
@@ -101,7 +103,7 @@ export function mapPanel(ui: Ui): Panel {
 
   /** Decides which icons have room and which names appear, and writes the names. They move with the sheet until the next time. */
   function layout(): void {
-    const all = ordered!;
+    const all = (written = ordered!);
     const ratio = dpr();
     const width = Math.round(all.w * ratio);
     const height = Math.round(all.h * ratio);
@@ -172,7 +174,8 @@ export function mapPanel(ui: Ui): Panel {
     dirty = false;
     follow(sheet.small, sheet.smallView);
     follow(sheet.canvas, sheet.view);
-    follow(over, ordered);
+    follow(over, written);
+    over.classList.toggle('away', !!written && Math.abs(Math.log(view.k / written.k)) > 0.3);
     for (const l of CATALOGUE) {
       const [x, y] = toScreen(view, l.x, l.z);
       const pin = pinOf.get(l.id)!;
