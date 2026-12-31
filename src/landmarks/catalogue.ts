@@ -382,7 +382,7 @@ export const CATALOGUE: readonly LandmarkInfo[] = [
   },
   {
     // About 1820, listed Grade II, on the old salt works: https://britishlistedbuildings.co.uk/101387100-great-salterns-house-and-attached-walls-baffins-ward
-    id: 'great-salterns', name: 'Great Salterns', model: 'great-salterns', kind: 'history', x: 4533, z: -2147, radius: 170,
+    id: 'great-salterns', name: 'Great Salterns Mansion', model: 'great-salterns', kind: 'history', x: 4533, z: -2147, radius: 170,
     text: 'A white house from about 1820, alone beside the harbour. People made salt from sea water here, and the Navy bought it. Now it is a pub beside a golf course.',
     link: 'https://www.visitportsmouth.co.uk/things-to-do/great-salterns-p276551',
   },
