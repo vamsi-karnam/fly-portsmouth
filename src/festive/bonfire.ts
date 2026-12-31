@@ -86,6 +86,7 @@ export class Bonfire implements FestivePart {
     await this.crowd.gather(world, people, pause);
     await pause();
     await this.lawn.lay(world, pause);
+    await this.sea.lay(world, pause);
     for (const model of fair(world)) {
       const kit = new StepKit(true, model.x, model.z);
       model.build(kit);

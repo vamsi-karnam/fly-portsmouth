@@ -2,25 +2,33 @@
  * The display in the sea. Each of the four lamps throws a path of broken light: every place on the water shows a lamp
  * when a wave there leans the right way, so the path is long and narrow from the beach and short and wide from above.
  */
-import { AdditiveBlending, Mesh, PlaneGeometry, ShaderMaterial, Vector2, Vector4, type Texture } from 'three';
+import { AdditiveBlending, DataTexture, LinearFilter, Mesh, PlaneGeometry, RedFormat, ShaderMaterial, Vector2, Vector4, type Texture } from 'three';
+import type { WorldQuery } from '../../core/contracts';
 import { LAMPS, type Lamp } from './light';
 import { SITE } from './programme';
 
 /** Half side of the lit piece of sea, metres. */
 const REACH = 1500;
+/** Middle of it. */
+const AT = { x: SITE.x - 200, z: SITE.z + 500 };
+/** Points on one side of the map of the water. */
+const MAP = 128;
 
 export class SeaLight {
   readonly mesh: Mesh<PlaneGeometry, ShaderMaterial>;
   readonly uniforms;
+  private readonly water = new DataTexture(new Uint8Array(MAP * MAP), MAP, MAP, RedFormat);
 
   constructor(noise: { value: Texture | null }, time: { value: number }) {
+    this.water.minFilter = this.water.magFilter = LinearFilter;
     this.uniforms = {
+      uWater: { value: this.water },
       uNoise: noise, uTime: time, uTide: { value: 0 }, uWind: { value: new Vector2() }, uHaze: { value: 0 },
       /** For lawn.ts, which shares the lamps: strength of the light on the ground. */
       uLand: { value: 0 },
       uLamp: { value: Array.from({ length: LAMPS }, () => new Vector4()) }, uHue: { value: Array.from({ length: LAMPS }, () => new Vector4()) },
     };
-    const net = new PlaneGeometry(REACH * 2, REACH * 2, 40, 40).rotateX(-Math.PI / 2).translate(SITE.x - 200, 0, SITE.z + 500);
+    const net = new PlaneGeometry(REACH * 2, REACH * 2, 40, 40).rotateX(-Math.PI / 2).translate(AT.x, 0, AT.z);
     this.mesh = new Mesh(net, new ShaderMaterial({
       uniforms: this.uniforms, transparent: true, depthWrite: false, blending: AdditiveBlending, toneMapped: false,
       vertexShader: /* glsl */ `
@@ -34,6 +42,7 @@ export class SeaLight {
         }`,
       fragmentShader: /* glsl */ `
         uniform sampler2D uNoise;
+        uniform sampler2D uWater;
         uniform float uTime;
         uniform vec2 uWind;
         uniform float uHaze;
@@ -68,13 +77,26 @@ export class SeaLight {
             float wash = 0.03 * to.y / ( 1.0 + away * away / 40000.0 ) * ( 0.5 + a.r );
             sum += uHue[ i ].rgb * ( path * mirror * uLamp[ i ].w + wash );
           }
-          vec2 rim = smoothstep( 1.0, 0.7, abs( ( p - vec2( ${(SITE.x - 200).toFixed(1)}, ${(SITE.z + 500).toFixed(1)} ) ) / ${REACH.toFixed(1)} ) );
-          gl_FragColor = vec4( sum * exp( - far * uHaze ) * rim.x * rim.y, 1.0 );
+          vec2 part = ( p - vec2( ${AT.x.toFixed(1)}, ${AT.z.toFixed(1)} ) ) / ${REACH.toFixed(1)};
+          vec2 rim = smoothstep( 1.0, 0.7, abs( part ) );
+          // From far away the light floats above the lowest land, so there the map of the water decides.
+          float wet = mix( 1.0, smoothstep( 0.4, 0.8, texture2D( uWater, part * 0.5 + 0.5 ).r ), smoothstep( 200.0, 500.0, far ) );
+          gl_FragColor = vec4( sum * exp( - far * uHaze ) * rim.x * rim.y * wet, 1.0 );
         }`,
     }));
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 2;
     this.mesh.name = 'fireworks in the sea';
+  }
+
+  /** Draws the map of the water in small parts. */
+  async lay(world: WorldQuery, pause: () => Promise<unknown>): Promise<void> {
+    const data = this.water.image.data as Uint8Array;
+    for (let j = 0, k = 0; j < MAP; j++) {
+      for (let i = 0; i < MAP; i++, k++) data[k] = world.isWater(AT.x + ((i + 0.5) / MAP - 0.5) * 2 * REACH, AT.z + ((j + 0.5) / MAP - 0.5) * 2 * REACH) ? 255 : 0;
+      if (j % 8 === 7) await pause();
+    }
+    this.water.needsUpdate = true;
   }
 
   update(lamps: readonly Lamp[], level: number, power: number): void {
