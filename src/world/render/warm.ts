@@ -89,6 +89,11 @@ function dot(renderer: WebGLRenderer, stage: Scene, camera: Camera, o: Mesh): vo
 const layoutOf = ({ attributes }: BufferGeometry): string =>
   Object.entries(attributes).map(([name, a]) => [name, a.itemSize, a.normalized, a.array.constructor.name].join()).sort().join(';');
 
+const rootOf = (o: Object3D): Object3D => {
+  while (o.parent) o = o.parent;
+  return o;
+};
+
 /** What drawAhead() has drawn already. */
 const drawn = new Set<string>();
 
@@ -99,7 +104,7 @@ const drawn = new Set<string>();
  */
 export async function drawAhead({ renderer, scene, camera }: GameContext, roots: readonly Object3D[], inFrame: (work: () => void) => Promise<void>): Promise<void> {
   const lights: Light[] = [];
-  const kinds: Mesh[] = [];
+  const kinds: { key: string; root: Object3D; o: Mesh }[] = [];
   scene.traverseVisible((o) => void ((o as Light).isLight && lights.push(o as Light)));
   for (const root of roots) root.traverse((o) => {
     const { material, geometry } = o as Mesh;
@@ -110,14 +115,16 @@ export async function drawAhead({ renderer, scene, camera }: GameContext, roots:
       const key = `${currentProgram.id} ${layoutOf(geometry)}`;
       if (drawn.has(key)) continue;
       drawn.add(key);
-      kinds.push(like(o, m));
+      kinds.push({ key, root: rootOf(o), o: like(o, m) });
     }
   });
   const stage = new Scene();
   stage.fog = scene.fog;
   stage.matrixWorldAutoUpdate = false;
   const { shadowMap } = renderer;
-  for (const o of kinds) await inFrame(() => {
+  for (const { key, root, o } of kinds) await inFrame(() => {
+    // The city can take a square away before its turn comes, and then its pictures are deleted.
+    if (rootOf(o) !== root) return void drawn.delete(key);
     const { autoUpdate, needsUpdate } = shadowMap;
     shadowMap.autoUpdate = shadowMap.needsUpdate = false;
     stage.children = [...lights, o];
