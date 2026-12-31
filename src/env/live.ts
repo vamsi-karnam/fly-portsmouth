@@ -27,8 +27,9 @@ const WEATHER_URL =
   '&forecast_days=3&past_days=1' +
   '&current=weather_code,temperature_2m,rain,snowfall,cloud_cover,visibility,wind_speed_10m,wind_direction_10m,wind_gusts_10m' +
   '&hourly=weather_code,temperature_2m,rain,snowfall,cloud_cover,visibility,wind_speed_10m,wind_direction_10m,wind_gusts_10m';
-const TIDE_URL =
-  'https://environment.data.gov.uk/flood-monitoring/id/measures/E71839-level-tidal_level-Mean-15_min-mAOD/readings?_sorted&_limit=1';
+const GAUGE = 'https://environment.data.gov.uk/flood-monitoring/id/measures/E71839-level-tidal_level-Mean-15_min-mAOD/readings';
+/** Two forms of the same question. On 31 December 2026 the service began to refuse "_sorted" without a value, so there is one in reserve. */
+const TIDE_URLS = [`${GAUGE}?latest`, `${GAUGE}?_sorted=true&_limit=1`];
 const CACHE_KEY = 'fp.live.v1';
 export const REFRESH_MS = 15 * 60_000;
 
@@ -51,10 +52,26 @@ function toHour(t: number, pick: (name: string) => unknown): HourWeather {
   };
 }
 
-async function getJson(url: string): Promise<unknown> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(8000), credentials: 'omit', referrerPolicy: 'no-referrer' });
+const patience = (): AbortSignal => AbortSignal.timeout(8000);
+
+async function getJson(url: string, signal = patience()): Promise<unknown> {
+  const response = await fetch(url, { signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
+}
+
+type Reading = { dateTime?: string; value?: number };
+
+/** The newest reading of the gauge, in metres above Ordnance Datum. Both questions share one time limit, because the weather waits for this. */
+async function getTide(): Promise<LiveData['tide']> {
+  const signal = patience();
+  for (const url of TIDE_URLS) {
+    const items = await getJson(url, signal).then((body) => (body as { items?: Reading | Reading[] } | null)?.items, () => undefined);
+    const item = Array.isArray(items) ? items[0] : items;
+    const t = Date.parse(item?.dateTime ?? '');
+    if (Number.isFinite(t) && typeof item?.value === 'number' && Math.abs(item.value) < 5) return { t, level: item.value };
+  }
+  return null;
 }
 
 export function readCache(): LiveData | null {
@@ -68,7 +85,7 @@ export function readCache(): LiveData | null {
 
 /** Never throws. Parts that fail stay as they were in the previous data. */
 export async function fetchLive(previous: LiveData | null): Promise<LiveData> {
-  const [weather, tide] = await Promise.allSettled([getJson(WEATHER_URL), getJson(TIDE_URL)]);
+  const [weather, tide] = await Promise.allSettled([getJson(WEATHER_URL), getTide()]);
   const data: LiveData = previous ? { ...previous } : { fetched: 0, now: null, hours: [], tide: null };
   if (weather.status === 'fulfilled') {
     const body = weather.value as { current?: Record<string, unknown>; hourly?: Series } | null;
@@ -77,11 +94,7 @@ export async function fetchLive(previous: LiveData | null): Promise<LiveData> {
     if (Array.isArray(times)) data.hours = times.map((t, i) => toHour(finite(t, 0) * 1000, (name) => body!.hourly![name]?.[i]));
     data.fetched = Date.now();
   }
-  if (tide.status === 'fulfilled') {
-    const item = (tide.value as { items?: { dateTime?: string; value?: number }[] } | null)?.items?.[0];
-    const t = Date.parse(item?.dateTime ?? '');
-    if (Number.isFinite(t) && typeof item?.value === 'number' && Math.abs(item.value) < 5) data.tide = { t, level: item.value };
-  }
+  if (tide.status === 'fulfilled' && tide.value) data.tide = tide.value;
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify(data));
   } catch {

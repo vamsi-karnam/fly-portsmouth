@@ -640,6 +640,16 @@
   .panel-body { padding-top: .8rem; padding-bottom: 1rem; }
   .clock-panel { top: calc(var(--top) + var(--size) + .3rem); bottom: auto; padding: .4rem .9rem .6rem; gap: .35rem; }
   .clock-open .place { visibility: hidden; }
+  /* Large letters: the panel scrolls before it leaves the screen. */
+  .clock-panel { max-height: calc(100dvh - var(--top) - var(--size) - .8rem); overflow-y: auto; }
+}
+@media (max-height: 22.5em) {
+  /* A phone on its side with the bars of the browser: "Back to live" stands beside the four times of the day. */
+  .clock-panel { width: min(31rem, calc(100vw - var(--left) - var(--right))); grid-template-columns: minmax(0, 1fr) auto; }
+  .clock-panel > * { grid-column: 1 / -1; }
+  .clock-panel > .button-row { grid-column: 1; }
+  .clock-panel > .button-wide { grid-column: 2; padding: .3rem .8rem; font-size: .92rem; white-space: nowrap; }
+  .clock-open .compass { visibility: hidden; }
 }
 @media (max-height: 30em) and (min-width: 40.01em) {
   /* A phone on its side has width and no height: the menu and the settings in two columns each, where they fit. */

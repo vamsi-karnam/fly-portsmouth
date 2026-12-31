@@ -4,6 +4,7 @@ import type { GameContext } from '../src/core/contracts';
 import type { GameOptions } from '../src/core/options';
 import { averageWeather } from '../src/env/climate';
 import { Environment } from '../src/env/environment';
+import { fetchLive } from '../src/env/live';
 import { localTime, moonDirection, parseLocal, sunDirection, tideAt } from '../src/env/sky-maths';
 
 const elevation = (v: Vector3) => (Math.asin(v.y) * 180) / Math.PI;
@@ -120,6 +121,46 @@ describe('average weather', () => {
       const b = averageWeather((i + 1) * 600_000);
       expect(Math.abs(a.cloud - b.cloud)).toBeLessThan(0.25);
       expect(Math.abs(a.temperature - b.temperature)).toBeLessThan(0.8);
+    }
+  });
+});
+
+describe('live tide gauge', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const reading = { dateTime: '2026-12-31T10:30:00Z', value: -0.866 };
+  const tide = { t: Date.UTC(2026, 11, 31, 10, 30), level: -0.866 };
+  /** Answers the gauge questions in turn. A number is an HTTP error code. */
+  const service = (...answers: (number | object)[]) => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (!url.includes('environment.data.gov.uk')) throw new Error('no weather in this test');
+      asked.push(url.split('?')[1]!);
+      const answer = answers[asked.length - 1] ?? 500;
+      return typeof answer === 'number' ? { ok: false, status: answer } : { ok: true, json: async () => answer };
+    });
+    return asked;
+  };
+
+  it('asks once when the first question is answered, as a list or as one item', async () => {
+    let asked = service({ items: [reading] });
+    expect((await fetchLive(null)).tide).toEqual(tide);
+    expect(asked).toEqual(['latest']);
+    asked = service({ items: reading });
+    expect((await fetchLive(null)).tide).toEqual(tide);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('asks in the other form when the service refuses the first, and every question has a value or needs none', async () => {
+    const asked = service(400, { items: [reading] });
+    expect((await fetchLive(null)).tide).toEqual(tide);
+    expect(asked).toEqual(['latest', '_sorted=true&_limit=1']);
+  });
+
+  it('keeps the last level when both fail or make no sense', async () => {
+    const before = { fetched: 1, now: null, hours: [], tide: { t: 5, level: 1.2 } };
+    for (const answers of [[400, 400], [{ items: [] }, { items: [{ ...reading, value: 99 }] }]]) {
+      service(...answers);
+      expect((await fetchLive(before)).tide).toEqual(before.tide);
     }
   });
 });

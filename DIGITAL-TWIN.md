@@ -449,7 +449,7 @@ Many sounds still follow real life:
 - **Rigging** taps against the masts in the marinas, faster in more wind.
 - **The hum of the city** is loudest near the roads with the most traffic, and it follows the rush hours.
 
-**The voices are synthetic.** A speech model made 142 short lines in ten voices, from written descriptions such as "a dock worker from Portsmouth". Most have a southern English accent, close to Estuary English. There is also a refined lady from Southsea, an angler with a slight Hampshire burr and an Italian tourist. No real person was recorded or copied, and the accents are the best attempt of the model. A local ear will hear that.
+**The voices are synthetic.** A speech model made 143 short lines in ten voices, from written descriptions such as "a dock worker from Portsmouth". Most have a southern English accent, close to Estuary English. There is also a refined lady from Southsea, an angler with a slight Hampshire burr and an Italian tourist. No real person was recorded or copied, and the accents are the best attempt of the model. A local ear will hear that.
 
 **Where to look:** [ambience.ts](src/audio/ambience.ts), [sea.ts](src/audio/sea.ts), [lines.json](tools/audio/lines.json), [CREDITS.md](public/audio/CREDITS.md)
 
