@@ -218,7 +218,7 @@ export interface PlayerApi {
   lure: SnatchTarget | null;
   /** The tip of the bill. */
   bill(out: Vector3): Vector3;
-  /** A perched gull jumps to a place near by. Returns false when it cannot. */
+  /** A gull that sits, or flies, lands at a place near by. Returns false when it cannot. */
   hop(x: number, z: number): boolean;
   /** Makes a perched bird take off, for example when a person shoos it. */
   launch(reason: 'input' | 'shooed' | 'shaken'): void;

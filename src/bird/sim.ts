@@ -250,9 +250,10 @@ export class BirdSim {
     this.mode = 'perched';
   }
 
-  /** From one place on the ground to another, a few metres away: the landing curve without a flight. */
+  /** To a place on the ground a few metres away: the landing curve without a flight. A gull in the air can do it too. */
   jump(x: number, z: number): boolean {
-    if (this.mode !== 'perched') return false;
+    const air = this.mode === 'flying';
+    if (this.mode !== 'perched' && (!air || this.landing > 0)) return false;
     const p = this.position;
     const { y, kind, label } = this.ctx.world.surface(x, z, p.y + 1);
     const dx = x - p.x, dz = z - p.z;
@@ -262,7 +263,8 @@ export class BirdSim {
     this.l1.set(x, y + STAND, z);
     this.landSeconds = clamp(0.35 + way / 5, 0.5, 1.5);
     this.landYaw = Math.atan2(dx, -dz);
-    this.velocity.set(dx, 0, dz).multiplyScalar(0.8 / this.landSeconds).setY(2.4);
+    if (!air) this.velocity.set(dx, 0, dz).multiplyScalar(0.8 / this.landSeconds).setY(2.4);
+    this.target = null;
     this.lm0.copy(this.velocity).multiplyScalar(this.landSeconds);
     this.perch.kind = kind;
     this.perch.label = label;
