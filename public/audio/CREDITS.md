@@ -16,7 +16,7 @@ Changes: cut to single calls, wind and background noise reduced, high-pass filte
 fades, encoded as Opus and MP3. The game also plays the calls a little faster or slower, so that not every gull sounds the
 same. The script is `tools/audio/pack_gulls.py`.
 
-## Voices: `voices-reactions.ogg`, `voices-city.ogg` and the same files as `.mp3`
+## Voices: `voices-reactions.ogg`, `voices-city.ogg`, `voices-praise.ogg` and the same files as `.mp3`
 
 All voices are synthetic. No real person speaks, and no real voice was copied. The lines were written for this game
 (`tools/audio/lines.json`). The finished voice files are part of Fly Portsmouth and have the same licence as its code, the

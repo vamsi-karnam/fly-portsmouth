@@ -64,6 +64,11 @@ export class Voices {
     for (const p of PACKS) this.packs.push(new ClipPack(audio, { ...p, name: `voices-${p.name}` }, 8));
   }
 
+  /** Loads one pack before its words are needed. */
+  load(name: string): void {
+    void this.packs[PACKS.findIndex((p) => p.name === name)]?.load();
+  }
+
   /** See AudioApi.say. The text also comes back when the sound is off, so the speech bubbles still tell the joke. */
   say(group: LineGroup, at: Position, voice: number, ear: Ear, time: number, audible: boolean): string | null {
     const { reach, rank } = REACH[group];

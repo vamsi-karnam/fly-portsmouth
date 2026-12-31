@@ -242,7 +242,7 @@ export interface SoundSource {
 
 /** Groups of spoken lines. The text and the takes are in src/audio/lines.ts. */
 export type LineGroup =
-  | 'shoo' | 'snatched' | 'startled' | 'driver' | 'splat' | 'chat' | 'fisher' | 'tourist' | 'wanted';
+  | 'shoo' | 'snatched' | 'startled' | 'driver' | 'splat' | 'chat' | 'fisher' | 'tourist' | 'wanted' | 'praise';
 
 export type SoundId =
   | 'gull-cry' | 'gull-squawk' | 'flap' | 'splat' | 'gulp' | 'splash' | 'horn-car' | 'horn-van' | 'horn-bus'
