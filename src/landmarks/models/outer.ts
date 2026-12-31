@@ -1,5 +1,5 @@
-/** Far places: the sea forts, Eastney Barracks, Fort Widley on Portsdown Hill, Port Solent, the ferry port. */
-import { BOARDS, BRICK, GLASS, Kit, METAL, PLAIN, RIBBON, SASH, STONE, TILES, mix, type Model, type P2, type P3 } from '../kit';
+/** Far places: the sea forts, Eastney Barracks, Fort Widley on Portsdown Hill, the ferry port. */
+import { BOARDS, BRICK, GLASS, Kit, METAL, PLAIN, RIBBON, SASH, STONE, mix, type Model, type P2, type P3 } from '../kit';
 import { arch, BRONZE, clocks, COOL, DARK, flagpole, lampPost, mast, shift, SLATE, unionFlag, WARM, WHITE } from '../parts';
 import { hull, hullSolids, patch, shape } from '../ships';
 
@@ -279,47 +279,6 @@ function widley(b: Kit): void {
   b.dark();
 }
 
-// ---------------------------------------------------------------- Port Solent
-const SOL = { x: 600, z: -5030 };
-function portSolent(b: Kit): void {
-  const { hi } = b;
-  const label = 'Port Solent';
-  const wall = [0xcfdde0, 0xe8dcc2, 0xc9d8cf, 0xe5cfc0];
-  /** Shops below with an arcade on the water side, flats above, pitched slate roofs. l runs along yaw, front = side of the water. */
-  const block = (x: number, z: number, yaw: number, w: number, l: number, eaves: number, ridge: number, front: number, parts: number) => b.at(x - SOL.x, 0, z - SOL.z, yaw, () => {
-    for (let i = 0; i < parts; i++) {
-      const dz = -l / 2 + ((i + 0.5) * l) / parts, pl = l / parts, h = i % 2 ? 0.7 : 0;
-      b.solid(label).light(WARM, 0.5, 3, 12, 0.15).paint(wall[(i + parts) % 4]!, BOARDS, 1, 0.4).box(0, 2.6, dz, w, eaves + h - 2.6, pl - 0.2, null).gable(0, eaves + h, dz, w, ridge - eaves, pl - 0.2, 0x5f6468, 0.4).solid(null);
-      for (const s of [-1, 1]) b.paint(wall[(i + parts) % 4]!, SASH, 2.8, 2.8).at(s * (w / 2 + 0.04), 0, dz, s * 90, () => b.quad([pl / 2 - 1, 6.8, 0], [1 - pl / 2, 6.8, 0], [1 - pl / 2, eaves - 0.3, 0], [pl / 2 - 1, eaves - 0.3, 0]));
-      // Small gable towards the water above each second shop.
-      if (i % 2 === 0) b.at((front * w) / 4, 0, dz, front * 90, () => b.paint(0xf3efe4).box(0, eaves - 2.6, 0, 5, 3.4, w / 2 + 1, null).gable(0, eaves + 0.8, 0, 5, 2.4, w / 2 + 1, 0x5f6468, 0.3).paint(0x33434c, GLASS, 1, 1.2).quad([1.6, eaves - 2, -w / 4 - 0.55], [-1.6, eaves - 2, -w / 4 - 0.55], [-1.6, eaves + 0.6, -w / 4 - 0.55], [1.6, eaves + 0.6, -w / 4 - 0.55]));
-    }
-    b.light(WARM, 1.3).paint(0x35474f, GLASS, 1.8, 3).at(front * (w / 2 + 0.06), 0, 0, front * 90, () => b.quad([l / 2 - 0.6, 3.4, 0], [0.6 - l / 2, 3.4, 0], [0.6 - l / 2, 6.2, 0], [l / 2 - 0.6, 6.2, 0]));
-    b.dark().solid(label).paint(0x6d7f86, METAL, 1).box(front * (w / 2 + 2), 6.3, 0, 4, 0.25, l).solid(null).paint(WHITE);
-    const n = Math.round(l / 5);
-    for (let i = 0; i <= n; i++) { if (hi) b.cyl(front * (w / 2 + 3.8), 3, -l / 2 + (i * l) / n, 0.12, 3.3, 6); if (i % 2 === 0) b.lamp(front * (w / 2 + 3), 5.6, -l / 2 + (i * l) / n, 5, WARM); }
-  });
-  block(624, -4984, 115.5, 13.5, 72, 10, 14, -1, 6);
-  block(686, -5000, 25.2, 14, 66, 10.4, 15.4, -1, 5);
-  block(725, -5031, 114, 12, 38, 9.4, 12.4, -1, 3);
-  b.solid(label).light(WARM, 0.5, 3, 12, 0.15).paint(0xe8dcc2, SASH, 3, 3).box(575 - SOL.x, 2.6, -4993 - SOL.z, 20, 7.6, 19, null).hip(575 - SOL.x, 10.2, -4993 - SOL.z, 20, 4, 19, 0x5f6468, 0.5);
-  // Round corner building with a pointed roof and a lantern.
-  const [cx, cz] = [692.4 - SOL.x, -5056 - SOL.z];
-  b.paint(0xcfdde0, SASH, 2.8, 3.2).cyl(cx, 2.6, cz, 8.2, 8.4, 8, 8.2, null).paint(0x5f6468, TILES).cyl(cx, 11, cz, 9, 4, 8, 1.2).solid(null).paint(WHITE).cyl(cx, 15, cz, 1.1, 1.6, 8).paint(0x4f8f86).cyl(cx, 16.6, cz, 1.5, 1.8, 8, 0.03);
-  b.lamp(cx, 15.8, cz, 7, WARM).dark();
-  // Promenade along the basin.
-  b.solid(label).paint(0xa89c88, BRICK).prism(shift([[566, -5014], [660, -4968], [672, -4972], [700, -5030], [686, -5042], [660, -4992], [592, -5024]], SOL.x, SOL.z), 1.5, 3.4, 0xb5a994).solid(null);
-  // Blue travelling hoist that lifts yachts, over its dock.
-  b.at(424 - SOL.x, 2.8, -5088 - SOL.z, 28, () => {
-    b.paint(0x2d5aa0);
-    for (const x of [-4, 4]) { for (const z of [-5, 5]) b.box(x, 0.9, z, 0.7, 8.6, 0.7); b.box(x, 1, 0, 0.7, 0.6, 11).box(x, 9.2, 0, 0.8, 0.8, 11.4); }
-    b.box(0, 9.2, 5, 8, 0.9, 0.8).paint(DARK);
-    for (const x of [-4, 4]) for (const z of [-5, 5]) b.at(x, 0.75, z, 90, () => b.cyl(0, -0.35, 0, 0.75, 0.7, 10), 0, 90);
-    if (hi) for (const z of [-2.4, 2.4]) b.paint(0xd8c24a).tube([[-3.7, 9.2, z], [-2, 2.2, z], [0, 1.4, z], [2, 2.2, z], [3.7, 9.2, z]], 0.09, 4);
-    b.block([[-4.6, 5.8], [4.6, 5.8], [4.6, 4.2], [-4.6, 4.2]], 9, 10.2, label).block([[-4.5, 5.6], [-3.5, 5.6], [-3.5, -5.6], [-4.5, -5.6]], 9, 10, label).block([[3.5, 5.6], [4.5, 5.6], [4.5, -5.6], [3.5, -5.6]], 9, 10, label);
-  });
-}
-
 // ---------------------------------------------------------------- International Port
 const PORT = { x: 1300, z: -1785 };
 function port(b: Kit): void {
@@ -402,7 +361,6 @@ export const models: Model[] = [
   { id: 'no-mans-fort', x: 974.8, z: 6293.4, size: 40, build: noMans },
   { id: 'eastney-barracks', ...EAST, size: 230, build: eastney },
   { id: 'fort-widley', ...WID, size: 140, build: widley },
-  { id: 'port-solent', ...SOL, size: 130, build: portSolent },
   { id: 'international-port', ...PORT, size: 120, build: port },
   { id: 'port-ferry', ...BERTH, size: 90, floats: true, build: ferry },
 ];

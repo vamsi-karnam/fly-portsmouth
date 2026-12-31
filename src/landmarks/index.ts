@@ -27,6 +27,10 @@ export const GROUPS: GroupSource[] = [
   { x: 1300, z: -150, load: () => import('./models/city') },
   { x: 1600, z: -2500, load: () => import('./models/outer') },
   { x: 2400, z: -1500, load: () => import('./models/stations').then(async (m) => (await m.ready(), m)) },
+  { x: 2600, z: -480, load: () => import('./models/fratton') },
+  { x: 1900, z: -5300, load: () => import('./models/north') },
+  { x: 2600, z: -3400, load: () => import('./models/shore') },
+  { x: 100, z: -4850, load: () => import('./models/solent') },
   { x: 3435, z: 1015, load: () => import('./models/police') },
 ];
 
@@ -108,7 +112,7 @@ export function buildNear(model: Model, kit = nearKit(model)): { group: Group; k
 }
 
 /** Time in one frame to build shapes while the player flies, milliseconds. */
-const SLICE = 4;
+const SLICE = 3;
 
 /** Frames at the start in which every material is drawn once, out of sight. */
 export const WARM_FRAMES = 12;
