@@ -8,7 +8,7 @@ import { FLINT, gothic, pane, plant, shopfront, wallLine } from '../town-parts';
  * Outlines: OpenStreetMap ways 27072975 (boardwalk), 42734643, 42734637, 29889433, 1251685780, 411495770, 32536497,
  * 486662772, 154063377. Heights: LiDAR surface model. Colours after photographs: brown tiles, red brick, cream walls, black timber.
  */
-const SOL = { x: 600, z: -5030 };
+const SOL = { x: 490, z: -5070 };
 const TILE = 0x6c4a3a, BLACK = 0x2a2523, CREAM = 0xe9e1cc, RED = 0x8f4e3c;
 
 /** White box with louvres and a small roof on a ridge. */
@@ -362,7 +362,7 @@ function castle(b: Kit): void {
 }
 
 export const models: Model[] = [
-  { id: 'port-solent', ...SOL, size: 130, build: portSolent },
+  { id: 'port-solent', ...SOL, size: 170, build: portSolent },
   { id: 'portchester-castle', ...CASTLE, size: 130, build: castle },
 ];
 

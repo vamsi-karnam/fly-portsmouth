@@ -311,7 +311,7 @@ export const CATALOGUE: readonly LandmarkInfo[] = [
   },
   {
     // Opened 29 July 1988 by Princess Anne on reclaimed land: https://en.wikipedia.org/wiki/Port_Solent
-    id: 'port-solent', name: 'Port Solent', model: 'port-solent', kind: 'seaside', x: 580, z: -5110, radius: 350,
+    id: 'port-solent', name: 'Port Solent', model: 'port-solent', kind: 'seaside', x: 600, z: -5046, radius: 350,
     text: 'A marina village at the top of the harbour, opened in 1988. Rows of masts, a boardwalk, and plenty of outdoor tables.',
     link: 'https://portsolent.com/',
   },
@@ -320,5 +320,76 @@ export const CATALOGUE: readonly LandmarkInfo[] = [
     id: 'international-port', name: 'Portsmouth International Port', model: 'international-port', kind: 'travel', x: 1240, z: -1800, radius: 330,
     text: 'Big white ferries have left from here for France, Spain and the Channel Islands since 1976. The city itself owns the port.',
     link: 'https://portsmouth-port.co.uk/',
+  },
+  // ------------------------------------------------------------------ Fratton, Cosham and the north of the city, added on 31 December 2026
+  // The pages of English Heritage and Visit Portsmouth refuse automatic checks; these two links come from search results.
+  {
+    // Sir Arthur Blomfield, 1887-89, tower 167 ft, the secret gift of W. H. Smith (28,000 pounds), oldest church site on the island:
+    // https://en.wikipedia.org/wiki/St_Mary%27s_Church,_Portsea
+    id: 'st-marys-church', name: 'St Mary’s Church, Fratton', model: 'st-marys-church', kind: 'church', x: 2190, z: -850, radius: 230,
+    text: 'A church the size of a cathedral, finished in 1889, with a 51-metre tower. Mr W. H. Smith paid for most of it, and asked them to keep his name a secret. Sorry, Mr Smith.',
+    link: 'https://en.wikipedia.org/wiki/St_Mary%27s_Church,_Portsea',
+  },
+  {
+    // Opened 12 September 1906, 4,500 pounds from Andrew Carnegie, architect A. E. Cogswell without a fee:
+    // https://carnegielibrariesofbritain.com/?p=655 https://historicengland.org.uk/listing/the-list/list-entry/1402233
+    id: 'carnegie-library', name: 'Carnegie Library', model: 'carnegie-library', kind: 'civic', x: 2095, z: -704, radius: 120,
+    text: 'The steel king Andrew Carnegie gave the money, and the local architect A. E. Cogswell worked for nothing. Fratton has borrowed books here since 1906.',
+    link: 'https://carnegielibrariesofbritain.com/?p=655',
+  },
+  {
+    // Opened 1877, George Rake, wings like a star, closed 28 March 2013, now homes: https://en.wikipedia.org/wiki/HM_Prison_Kingston
+    id: 'kingston-prison', name: 'The Old Portsmouth Gaol', model: 'kingston-prison', kind: 'history', x: 2945, z: -836, radius: 200,
+    text: 'Kingston Prison opened in 1877, with its wings laid out like a star. The last prisoners left in 2013. These days people live here because they want to.',
+    link: 'https://en.wikipedia.org/wiki/HM_Prison_Kingston',
+  },
+  {
+    // Head office on land won from the harbour, Arup Associates, opened December 1976: https://en.wikipedia.org/wiki/IBM_North_Harbour
+    id: 'lakeside', name: 'Lakeside North Harbour', model: 'lakeside', kind: 'civic', x: 1575, z: -5060, radius: 420,
+    text: 'Glass offices round a lake, on ground that was harbour mud until the 1970s. A computer firm built them in 1976. The ducks and I took over the lake.',
+    link: 'https://en.wikipedia.org/wiki/IBM_North_Harbour',
+  },
+  {
+    // Built 1904-08 for the army, named after the queen of Edward VII, rebuilt and opened again in October 2009:
+    // https://en.wikipedia.org/wiki/Queen_Alexandra_Hospital
+    id: 'queen-alexandra-hospital', name: 'Queen Alexandra Hospital', model: 'queen-alexandra-hospital', kind: 'civic', x: 2571, z: -6052, radius: 420,
+    text: 'The QA began in 1908 as a hospital for soldiers. The large new one opened in 2009. It sits on the side of the hill, so the wards have the best sea view in town.',
+    link: 'https://en.wikipedia.org/wiki/Queen_Alexandra_Hospital',
+  },
+  {
+    // Sir Ninian Comper, 1936-38: https://historicengland.org.uk/listing/the-list/list-entry/1333221 https://achurchnearyou.com/church/16749/about-us
+    id: 'st-philips', name: 'St Philip’s Church, Cosham', model: 'st-philips', kind: 'church', x: 3594, z: -4797, radius: 170,
+    text: 'Plain brick outside, white and gold inside. Sir Ninian Comper finished it in 1938, and it was the last church he built. People travel a long way to see it.',
+    link: 'https://achurchnearyou.com/church/16749/about-us',
+  },
+  {
+    // First recorded 1042, mostly 16th century, youth hostel until 2006, a trust since 2013: https://en.wikipedia.org/wiki/Wymering_Manor
+    id: 'wymering-manor', name: 'Wymering Manor', model: 'wymering-manor', kind: 'history', x: 1988, z: -5586, radius: 130,
+    text: 'The oldest house in the city, first written down in 1042. It has been a youth hostel, and it is said to be full of ghosts. None of them has ever thrown me a chip.',
+    link: 'https://en.wikipedia.org/wiki/Wymering_Manor',
+  },
+  {
+    // Opened 24 July 1935, city engineer Joseph Parkin, open again since May 2026: https://en.wikipedia.org/wiki/Hilsea_Lido
+    id: 'hilsea-lido', name: 'Hilsea Lido', model: 'hilsea-lido', kind: 'sport', x: 2134, z: -4481, radius: 230,
+    text: 'An open-air pool from 1935, with a high diving stage. After a long rest and a lot of repairs it opened again in 2026. I have not paid for a ticket yet.',
+    link: 'https://en.wikipedia.org/wiki/Hilsea_Lido',
+  },
+  {
+    // Pool of 50 m under the wave roof since 2009, older centre with the running track: https://en.wikipedia.org/wiki/Mountbatten_Centre
+    id: 'mountbatten-centre', name: 'Mountbatten Centre', model: 'mountbatten-centre', kind: 'sport', x: 1706, z: -3187, radius: 260,
+    text: 'A running track, and since 2009 a 50-metre pool under a roof like a wave. Next to it lies a huge silver tube. I land on it, and then I slide off.',
+    link: 'https://en.wikipedia.org/wiki/Mountbatten_Centre',
+  },
+  {
+    // About 1820, listed Grade II, on the old salt works: https://britishlistedbuildings.co.uk/101387100-great-salterns-house-and-attached-walls-baffins-ward
+    id: 'great-salterns', name: 'Great Salterns', model: 'great-salterns', kind: 'history', x: 4533, z: -2147, radius: 170,
+    text: 'A white house from about 1820, alone beside the harbour. People made salt from sea water here, and the Navy bought it. Now it is a pub beside a golf course.',
+    link: 'https://www.visitportsmouth.co.uk/things-to-do/great-salterns-p276551',
+  },
+  {
+    // Roman fort of the late 3rd century, Norman keep, Henry V in 1415, French prisoners of war: https://en.wikipedia.org/wiki/Portchester_Castle
+    id: 'portchester-castle', name: 'Portchester Castle', model: 'portchester-castle', kind: 'fort', x: -589.3, z: -4667.2, radius: 330,
+    text: 'The Romans built these walls about 1,700 years ago, and most of them still stand. The Normans put a keep in one corner. Henry V stayed here on his way to France in 1415.',
+    link: 'https://www.english-heritage.org.uk/visit/places/portchester-castle/',
   },
 ];
