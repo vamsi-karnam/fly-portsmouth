@@ -105,7 +105,12 @@ vec3 surface( vec3 c, float kind ) {
   vec2 f = fract( b );
   float tone = hash21( floor( b ) + 3.0 );
   float joint = 1.0 - rect( f, vec2( kind < 1.5 ? 0.05 : 0.07, kind < 1.5 ? 0.11 : 0.0 ), vec2( kind < 1.5 ? 0.95 : 0.93, 1.0 ), vec2( w ) / size );
-  return c * mix( 1.0, ( 0.82 + 0.36 * tone ) * ( 1.0 - ( kind < 1.5 ? - 0.22 : 0.5 ) * joint ), close );
+  if ( kind > 1.5 ) {
+    // A post at the end of each panel, and dark gaps between the boards.
+    c *= 1.0 - 0.34 * span( fract( p.x / 1.83 ) * 1.83, 0.0, 0.1, w );
+    return c * mix( 1.0, ( 0.78 + 0.44 * tone ) * ( 1.0 - 0.6 * joint ), close );
+  }
+  return mix( c, mix( c * ( 0.82 + 0.36 * tone ), vec3( 0.5, 0.45, 0.39 ), joint * 0.6 ), close );
 }`;
 
 /** Plain coloured things: street furniture, quay walls, bridges, trunks, garden walls. */

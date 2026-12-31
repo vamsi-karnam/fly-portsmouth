@@ -8,7 +8,7 @@ import { farGround, groundChunk } from '../build/ground';
 import { triangleHeight, type HeightGrid } from '../build/heights';
 import { lakes } from '../build/lakes';
 import { markings, roadTopology, type RoadTopology } from '../build/markings';
-import { gardenThings, gardenWalls } from '../build/gardens';
+import { driveways, gardenThings, gardenWalls } from '../build/gardens';
 import { PlotMaker, type Plot } from '../build/plots';
 import { groundAreas, LAMP_STRIDE, openCoast, paintOverview, prepare, typeRaster, wallLines, type Area, type BaseData } from '../build/prepare';
 import { chunkProps } from '../build/props';
@@ -204,7 +204,7 @@ const run: { [K in TaskName]: (args: Tasks[K]['args']) => Tasks[K]['result'] } =
     gardenWalls(out, cx, cz, plots, height);
     out.startFine();
     gardenThings(out, cx, cz, plots, height);
-    return { markings: paint, props: out.build(), ...extra, bulbs: bulbStrings(shared.lamps, lampList, around(lampsOf, cx, cz)) };
+    return { markings: paint, props: out.build(), ...extra, bulbs: bulbStrings(shared.lamps, lampList, around(lampsOf, cx, cz)), drives: driveways(cx, cz, plots) };
   },
 };
 

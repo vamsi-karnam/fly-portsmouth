@@ -33,9 +33,20 @@ export interface Row {
   readonly chain: Chain | null;
   readonly ring: Float32Array | null;
   readonly holes: Float32Array[];
+  /** Places on the drives of houses: x, z and heading of each. */
+  readonly drives?: readonly number[];
+}
+
+/** A square of the city, with the drives beside its houses once its gardens are there. See src/world/build/plots.ts. */
+export interface Yards {
+  readonly detail: { readonly drives: Float32Array } | null;
 }
 
 export class Parking {
+  yards: readonly Yards[] = [];
+  private readonly yardRows = new WeakMap<Float32Array, Row[]>();
+  private known = 0;
+
   private readonly cells = new Map<number, Row[]>();
   private readonly joints: Uint8Array;
   private ids = 1_000_000;
@@ -101,7 +112,36 @@ export class Parking {
         for (const row of this.cells.get((cx + 512) * 1024 + cz + 512) ?? []) if (Math.hypot(row.x - x, row.z - z) < radius + row.radius) out.push(row);
       }
     }
+    for (const { detail } of this.yards) {
+      if (!detail) continue;
+      let rows = this.yardRows.get(detail.drives);
+      if (!rows) this.yardRows.set(detail.drives, (rows = this.split(detail.drives)));
+      for (const row of rows) if (Math.hypot(row.x - x, row.z - z) < radius + row.radius) out.push(row);
+    }
     return out;
+  }
+
+  /** True once after the drives near the player have changed. */
+  news(): boolean {
+    let n = 0;
+    for (const y of this.yards) if (y.detail) n += y.detail.drives.length + 1;
+    const changed = n !== this.known;
+    this.known = n;
+    return changed;
+  }
+
+  /** The drives of a square as rows of one small area each. */
+  private split(drives: Float32Array): Row[] {
+    const cells = new Map<number, number[]>();
+    for (let i = 0; i < drives.length; i += 3) {
+      const key = cellOf(drives[i]!, drives[i + 1]!);
+      const list = cells.get(key);
+      if (list) list.push(drives[i]!, drives[i + 1]!, drives[i + 2]!);
+      else cells.set(key, [drives[i]!, drives[i + 1]!, drives[i + 2]!]);
+    }
+    return Array.from(cells, ([key, list]) => ({
+      id: -key, x: ((key >> 10) - 511.5) * CELL, z: ((key & 1023) - 511.5) * CELL, radius: CELL * 0.7, cars: null, chain: null, ring: null, holes: [], drives: list,
+    }));
   }
 
   /** Cars of a row. "full" is the share of the spaces that are taken now. */
@@ -109,6 +149,7 @@ export class Parking {
     if (row.cars) return row.cars;
     const cars: Parked[] = (row.cars = []);
     if (row.chain) this.street(row.chain, streets, cars);
+    else if (row.drives) this.drive(row.drives, cars);
     else this.park(row, parks, cars);
     return cars;
   }
@@ -160,6 +201,16 @@ export class Parking {
         const turned = back !== hash2(chain.id, k * 5 + side + 900) < 0.14;
         this.car(out, kind, x, z, Math.atan2(turned ? -tx : tx, turned ? tz : -tz) + (r - 0.5) * 0.03, chain.id * 64 + k + (side > 0 ? 32 : 0));
       }
+    }
+  }
+
+  /** At most drives stands one car, day and night. */
+  private drive(at: readonly number[], out: Parked[]): void {
+    for (let i = 0; i < at.length; i += 3) {
+      const [x, z, yaw] = [at[i]!, at[i + 1]!, at[i + 2]!];
+      const seed = Math.round(x * 8) * 31 + Math.round(z * 8), r = hash2(seed, 1);
+      if (r > 0.68) continue;
+      this.car(out, r < 0.32 ? 'hatch' : r < 0.5 ? 'suv' : r < 0.58 ? 'saloon' : r < 0.65 ? 'estate' : 'van', x, z, yaw + (hash2(seed, 2) < 0.6 ? Math.PI : 0) + (hash2(seed, 3) - 0.5) * 0.05, seed);
     }
   }
 

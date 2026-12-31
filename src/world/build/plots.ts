@@ -42,7 +42,7 @@ export interface Thing {
   /** Turn of the shape, as in SolidBuffer.at(). */
   yaw: number;
 }
-export const THING = { shed: 0, bush: 1, trampoline: 2, bins: 3 } as const;
+export const THING = { shed: 0, bush: 1, trampoline: 2, bins: 3, post: 4 } as const;
 
 /**
  * Local frame: u along the front of the house (0 = first corner), v out to the street (0 = front wall). The plot is a
@@ -79,6 +79,8 @@ export interface Plot {
   /** Drive beside or before the house: from, to. Empty when from is not less than to. */
   drive0: number;
   drive1: number;
+  /** Place for a car on the drive: x, z, heading. */
+  car: [number, number, number] | null;
   edges: Edge[];
   things: Thing[];
 }
@@ -252,7 +254,6 @@ export class PlotMaker {
       });
     }
     this.walls = new Cells(x0, z0, side);
-    let last: Building | null = null;
     for (const b of s.buildings) {
       const p = b.ring;
       let xa = Infinity, xb = -Infinity, za = Infinity, zb = -Infinity;
@@ -260,13 +261,7 @@ export class PlotMaker {
         xa = Math.min(xa, p[i]!); xb = Math.max(xb, p[i]!);
         za = Math.min(za, p[i + 1]!); zb = Math.max(zb, p[i + 1]!);
       }
-      if (b.flags & BUILDING_FLAG.wing) {
-        if (last && last.region === b.region) {
-          const wings = this.wingOf.get(last);
-          if (wings) wings.push(b);
-          else this.wingOf.set(last, [b]);
-        }
-      } else last = b;
+      if (b.main) this.wingOf.set(b.main, [...(this.wingOf.get(b.main) ?? []), b]);
       if (xb < x0 || xa > x1 || zb < z0 || za > z1) continue;
       // A small margin, so a line right beside a wall finds it.
       this.walls.add(this.list.length, xa - 0.4, za - 0.4, xb + 0.4, zb + 0.4);
@@ -542,7 +537,7 @@ export class PlotMaker {
     const p: Plot = {
       x: ax, z: az, tx, tz, nx, nz, u0, u1, back0, back1, front0, front1, w0, w1, rear, wing, seed,
       rank: (Math.abs(nx * 0.29 + nz * 0.957) > 0.707 ? 1e6 : 0) + (seed % 999983), back: COVER.lawn, front: COVER.slabs,
-      patio: Math.min(depth * 0.5, 1.4 + h(1) * 1.8), path: h(2) < 0.55 ? (h(3) < 0.5 ? -1 : 1) : 0, drive0: 1, drive1: 0, edges: [], things: [],
+      patio: Math.min(depth * 0.5, 1.4 + h(1) * 1.8), path: h(2) < 0.55 ? (h(3) < 0.5 ? -1 : 1) : 0, drive0: 1, drive1: 0, car: null, edges: [], things: [],
     };
     const k = h(4);
     p.back = shop ? COVER.concrete : depth < 4.5 ? (k < 0.55 ? COVER.slabs : k < 0.75 ? COVER.gravel : COVER.concrete)
@@ -591,8 +586,14 @@ export class PlotMaker {
     if (l < least) return;
     const free = this.freeParts(ax, az, bx, bz, p.rank);
     for (let i = 0; i < free.length; i += 2) {
-      const s = free[i]!, t = free[i + 1]!;
+      let s = free[i]!, t = free[i + 1]!;
       if ((t - s) * l < least) continue;
+      if (kind === EDGE.hedge) {
+        // A hedge is thick: it ends before the wall that it meets.
+        if ((t - s) * l < 1.2) continue;
+        s += 0.42 / l;
+        t -= 0.42 / l;
+      }
       p.edges.push({ ax: ax + (bx - ax) * s, az: az + (bz - az) * s, bx: ax + (bx - ax) * t, bz: az + (bz - az) * t, kind, height, rgb });
     }
   }
@@ -641,11 +642,20 @@ export class PlotMaker {
         const [g0, g1] = drive ? [p.drive0, p.drive1] : [door, door + 1];
         this.line(p, p.u0, v(p.u0), Math.max(p.u0, g0), v(g0), kind, height, rgb, 0.3);
         this.line(p, Math.min(p.u1, g1), v(g1), p.u1, v(p.u1), kind, height, rgb, 0.3);
+        if (kind === EDGE.low) for (const g of [g0 - 0.17, g1 + 0.17]) if (g > p.u0 + 0.3 && g < p.u1 - 0.3) this.thing(p, g, v(g), THING.post, 0.16, 0.16, height + 0.14, rgb);
         if (drive && door + 1 < g0) p.path = p.path || 1;
         if (sides.left) this.line(p, p.u0, 0, p.u0, p.front0, kind, height, rgb, 0.3);
         if (sides.right) this.line(p, p.u1, 0, p.u1, p.front1, kind, height, rgb, 0.3);
       } else if (!sides.free && sides.left) this.line(p, p.u0, 0, p.u0, p.front0, EDGE.low, 0.5, brick, 0.3);
       if (deep > 1.1 && h(57) < 0.4) this.thing(p, h(58) < 0.5 ? p.w0 + 0.55 : p.w1 - 0.55, 0.6, THING.bins, 0.3, 0.3, 1.05, h(59) < 0.6 ? 0x23282b : 0x2d4f38);
+    }
+    if (p.drive0 < p.drive1) {
+      // The car stands before the house, or beside it when the front yard is short.
+      const u = (p.drive0 + p.drive1) / 2, beside = u < p.w0 || u > p.w1;
+      const v = Math.min(deep - 2.5, beside ? deep - 2.5 : 9);
+      const x = p.x + p.tx * u + p.nx * v, z = p.z + p.tz * u + p.nz * v;
+      const free = v > (beside ? p.rear : 2.2) ? this.freeParts(x - p.nx * 2.3, z - p.nz * 2.3, x + p.nx * 2.3, z + p.nz * 2.3, p.rank) : [];
+      if (free.length === 2 && free[1]! - free[0]! === 1) p.car = [x, z, Math.atan2(p.nx, -p.nz)];
     }
     if (sides.shop || depth < 3.4) return;
     const side = h(60) < 0.5 ? -1 : 1;

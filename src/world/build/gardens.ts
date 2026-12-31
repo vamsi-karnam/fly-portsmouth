@@ -6,7 +6,7 @@ import { PATTERN, type SolidBuffer } from './solid-buffer';
 type Height = (x: number, z: number) => number;
 
 /** The most triangles of small things in a chunk. The terraces of Southsea have 1500 houses in one square. */
-const MOST_FINE = 12000;
+const MOST_FINE = 16000;
 
 export function gardenWalls(out: SolidBuffer, cx: number, cz: number, plots: readonly Plot[], height: Height): void {
   out.at(0, 0, 0);
@@ -19,7 +19,7 @@ export function gardenThings(out: SolidBuffer, cx: number, cz: number, plots: re
   const own = plots.filter((p) => inside(p.x, p.z, cx, cz, 1) || p.edges.length > 0 || p.things.length > 0);
   // Sheds first: they are the largest. When the room is gone the rest is left out, evenly over the chunk.
   for (const p of own) for (const t of p.things) if (t.kind !== THING.bush && inside(t.x, t.z, cx, cz, 1)) thing(out, t, height);
-  const share = Math.min(1, Math.max(0, (MOST_FINE - (out.triangles - first)) / Math.max(1, own.length * 14)));
+  const share = Math.min(1, Math.max(0, (MOST_FINE - (out.triangles - first)) / Math.max(1, own.length * 12)));
   for (const p of own) {
     if ((p.seed % 1009) / 1009 > share) continue;
     for (const t of p.things) if (t.kind === THING.bush && inside(t.x, t.z, cx, cz, 1)) thing(out, t, height);
@@ -28,12 +28,21 @@ export function gardenThings(out: SolidBuffer, cx: number, cz: number, plots: re
   }
 }
 
+/** Normal and length of a line. */
+function normalOf(e: Edge): [number, number, number] {
+  const l = Math.hypot(e.bx - e.ax, e.bz - e.az);
+  return [-(e.bz - e.az) / l, (e.bx - e.ax) / l, l];
+}
+
+/** Room for a car before the houses with a drive: x, z and heading. */
+export function driveways(cx: number, cz: number, plots: readonly Plot[]): Float32Array {
+  const out: number[] = [];
+  for (const p of plots) if (p.car && inside(p.car[0], p.car[1], cx, cz, 1)) out.push(...p.car);
+  return new Float32Array(out);
+}
+
 const inside = (x: number, z: number, cx: number, cz: number, k: number) => Math.floor(x / k / CHUNK_SIZE) === cx && Math.floor(z / k / CHUNK_SIZE) === cz;
 
-/** Half thickness at the foot and at the top. A fence is one sheet. */
-const HALF: Record<number, readonly [number, number]> = {
-  [EDGE.brick]: [0.11, 0.11], [EDGE.fence]: [0, 0], [EDGE.hedge]: [0.38, 0.28], [EDGE.low]: [0.1, 0.1], [EDGE.rail]: [0.09, 0.09], [EDGE.mesh]: [0, 0],
-};
 const SURFACE: Record<number, number> = {
   [EDGE.brick]: PATTERN.brick, [EDGE.fence]: PATTERN.boards, [EDGE.hedge]: PATTERN.leaves, [EDGE.low]: PATTERN.brick, [EDGE.rail]: PATTERN.brick, [EDGE.mesh]: PATTERN.none,
 };
@@ -79,84 +88,49 @@ function pieces(e: Edge, height: Height, each: (e: Edge, ya: number, yb: number)
 }
 
 const FOOT = -0.3;
+const RAILING = 0x25292c;
+const COPING = 0xb4ab9c;
+/** Height of the solid part: a railing stands on a low wall. */
+const solidTop = (e: Edge): number => (e.kind === EDGE.rail ? 0.35 : e.height);
+const toneOf = (e: Edge): number => 0.94 + ((e.ax * 7 + e.az * 3) & 7) * 0.02;
 
+/** From some distance a wall is one sheet: two triangles. Only hedges are thick enough to show a body. */
 function wall(out: SolidBuffer, whole: Edge, height: Height): void {
-  const l = Math.hypot(whole.bx - whole.ax, whole.bz - whole.az);
-  const nx = -(whole.bz - whole.az) / l, nz = (whole.bx - whole.ax) / l;
-  const [foot, top] = HALF[whole.kind]!;
-  const tone = 0.94 + ((whole.ax * 7 + whole.az * 3) & 7) * 0.02;
+  const [nx, nz] = normalOf(whole);
   pieces(whole, height, (e, ya, yb) => {
-    out.paint(e.rgb, 0, tone).pattern(SURFACE[e.kind]!);
-    const high = e.kind === EDGE.rail ? 0.35 : e.height;
-    if (!foot) sheet(out, e, nx, nz, 0, 0, ya, yb, FOOT, high);
-    else {
-      sheet(out, e, nx, nz, foot, top, ya, yb, FOOT, high);
-      sheet(out, e, nx, nz, -foot, -top, ya, yb, FOOT, high);
-    }
+    out.paint(e.rgb, 0, toneOf(whole)).pattern(SURFACE[e.kind]!);
     if (e.kind === EDGE.hedge) {
-      out.paint(e.rgb, 0, tone * 1.18).pattern(PATTERN.leaves);
-      lid(out, e, nx, nz, top, ya + high, yb + high);
+      for (const s of [1, -1]) sheet(out, e, nx, nz, 0.38 * s, 0.28 * s, ya, yb, FOOT, e.height);
+      out.paint(e.rgb, 0, toneOf(whole) * 1.18).pattern(PATTERN.leaves);
+      lid(out, e, nx, nz, 0.28, ya + e.height, yb + e.height);
+      return;
     }
-    if (e.kind === EDGE.rail) {
-      out.paint(0x25292c);
-      sheet(out, e, nx, nz, 0, 0, ya, yb, e.height - 0.05, e.height);
-    }
+    sheet(out, e, nx, nz, 0, 0, ya, yb, FOOT, solidTop(e));
+    if (e.kind !== EDGE.rail) return;
+    out.paint(RAILING);
+    sheet(out, e, nx, nz, 0, 0, ya, yb, e.height - 0.05, e.height);
   });
 }
 
+/** From close by a wall has its thickness and coping stones, and a railing has its bars. */
 function trim(out: SolidBuffer, whole: Edge, height: Height): void {
-  const l = Math.hypot(whole.bx - whole.ax, whole.bz - whole.az);
-  const tx = (whole.bx - whole.ax) / l, tz = (whole.bz - whole.az) / l, nx = -tz, nz = tx;
+  const [nx, nz, l] = normalOf(whole);
   const { kind } = whole;
-  if (kind === EDGE.brick || kind === EDGE.low || kind === EDGE.fence || kind === EDGE.rail) {
-    // Coping stones, or the capping rail of a fence.
-    pieces(whole, height, (e, ya, yb) => {
-      const high = kind === EDGE.rail ? 0.35 : e.height;
-      out.paint(kind === EDGE.fence ? e.rgb : 0xb4ab9c, 0, kind === EDGE.fence ? 0.85 : 0.95);
-      const o = kind === EDGE.fence ? 0.045 : 0.15;
-      lid(out, e, nx, nz, o, ya + high + 0.02, yb + high + 0.02);
-      if (kind === EDGE.low) {
-        sheet(out, e, nx, nz, o, o, ya, yb, high - 0.05, high + 0.02);
-        sheet(out, e, nx, nz, -o, -o, ya, yb, high - 0.05, high + 0.02);
-      }
-    });
-  }
-  const post = (s: number, half: number, high: number) => {
-    const x = whole.ax + tx * s, z = whole.az + tz * s, y = height(x, z);
-    out.at(x, y, z, Math.atan2(tz, tx));
-    out.box(0, (high + FOOT) / 2, 0, half * 2, high - FOOT, half * 2);
-    out.at(0, 0, 0);
-  };
-  if (kind === EDGE.low || kind === EDGE.brick) {
-    // A thicker end where the gate hangs.
-    out.paint(whole.rgb, 0, 0.92).pattern(PATTERN.brick);
-    if (kind === EDGE.low) for (const s of [0.16, l - 0.16]) post(s, 0.16, whole.height + 0.12);
-  } else if (kind === EDGE.rail) {
-    out.paint(0x25292c);
-    const n = Math.min(12, Math.round(l / 0.5));
-    for (let k = 0; k <= n; k++) {
-      const s = (k / n) * l, x = whole.ax + tx * s, z = whole.az + tz * s, y = height(x, z);
-      const e = { ...whole, ax: x - tx * 0.02, az: z - tz * 0.02, bx: x + tx * 0.02, bz: z + tz * 0.02 };
-      sheet(out, e, nx, nz, 0, 0, y, y, 0.3, whole.height);
+  if (kind === EDGE.hedge) return;
+  pieces(whole, height, (e, ya, yb) => {
+    const top = solidTop(e), fence = kind === EDGE.fence;
+    if (!fence) {
+      out.paint(e.rgb, 0, toneOf(whole)).pattern(PATTERN.brick);
+      for (const s of [0.11, -0.11]) sheet(out, e, nx, nz, s, s, ya, yb, FOOT, top);
     }
-  } else if (kind === EDGE.fence && whole.height > 1.2) {
-    // Posts about every two metres, a little higher than the boards.
-    out.paint(whole.rgb, 0, 0.72);
-    const n = Math.max(1, Math.round(l / 2.4));
-    for (let k = 0; k <= n; k++) {
-      const s = (k / n) * l, x = whole.ax + tx * s, z = whole.az + tz * s, y = height(x, z);
-      const e = { ...whole, ax: x - tx * 0.05, az: z - tz * 0.05, bx: x + tx * 0.05, bz: z + tz * 0.05 };
-      sheet(out, e, nx, nz, 0.05, 0.05, y, y, 0, whole.height + 0.07);
-      sheet(out, e, nx, nz, -0.05, -0.05, y, y, 0, whole.height + 0.07);
-    }
-  } else if (kind === EDGE.hedge) {
-    // Closed ends.
-    out.paint(whole.rgb, 0, 0.95).pattern(PATTERN.leaves);
-    const [foot, top] = HALF[EDGE.hedge]!;
-    for (const [x, z, s] of [[whole.ax, whole.az, -1], [whole.bx, whole.bz, 1]] as const) {
-      const y = height(x, z);
-      out.quad([x + nx * foot, y + FOOT, z + nz * foot], [x - nx * foot * s, y + FOOT, z - nz * foot * s], [x - nx * top * s, y + whole.height, z - nz * top * s], [x + nx * top, y + whole.height, z + nz * top]);
-    }
+    out.paint(fence ? e.rgb : COPING, 0, 0.88);
+    lid(out, e, nx, nz, fence ? 0.045 : 0.15, ya + top + 0.02, yb + top + 0.02);
+  });
+  if (kind !== EDGE.rail) return;
+  out.paint(RAILING);
+  for (let k = 0, n = Math.min(14, Math.round(l / 0.4)); k <= n; k++) {
+    const s = (k / n) * l, x = whole.ax + nz * s, z = whole.az - nx * s, y = height(x, z);
+    sheet(out, { ...whole, ax: x - nz * 0.02, az: z + nx * 0.02, bx: x + nz * 0.02, bz: z - nx * 0.02 }, nx, nz, 0, 0, y, y, 0.3, whole.height);
   }
 }
 
@@ -195,6 +169,8 @@ function thing(out: SolidBuffer, t: Thing, height: Height): void {
     out.paint(0x16181b).tube(0, 0, h - 0.02, h, a * 0.82, a * 0.82, 10, true);
     out.paint(0x4a4f54);
     for (let k = 0; k < 3; k++) out.bar(Math.cos(k * 2.1) * a * 0.9, 0, Math.sin(k * 2.1) * a * 0.9, Math.cos(k * 2.1) * a * 0.9, h - 0.05, Math.sin(k * 2.1) * a * 0.9, 0.03);
+  } else if (t.kind === THING.post) {
+    out.paint(t.rgb, 0, 0.92).pattern(PATTERN.brick).box(0, h / 2 - 0.1, 0, a * 2, h + 0.2, a * 2);
   } else {
     // A wheelie bin.
     out.paint(t.rgb).box(0, h * 0.46, 0, 0.48, h * 0.92, 0.56).box(0, h * 0.96, 0.02, 0.54, 0.07, 0.64);

@@ -4,14 +4,14 @@
  */
 import { GROUND } from '../../core/city';
 import { hash2 } from '../../core/rng';
-import { COVER, EDGE, type Plot } from './plots';
+import { COVER, EDGE, THING, type Edge, type Plot } from './plots';
 import type { Grid } from './raster';
 
 /** Red, green, blue (sRGB) and how natural the ground is: 0 = slabs, 0.55 = pebbles, 1 = grass. See groundMaterial(). */
 type Tone = readonly [number, number, number, number];
 
 const TONES: Record<number, readonly Tone[]> = {
-  [COVER.lawn]: [[104, 130, 66, 1], [116, 136, 74, 1], [96, 118, 60, 1], [124, 132, 80, 1], [108, 124, 72, 0.95]],
+  [COVER.lawn]: [[98, 130, 60, 1], [108, 136, 66, 1], [90, 118, 54, 1], [120, 132, 74, 1], [102, 124, 66, 0.95]],
   [COVER.slabs]: [[158, 151, 139, 0], [146, 143, 138, 0], [168, 156, 138, 0], [134, 130, 124, 0]],
   [COVER.gravel]: [[164, 151, 128, 0.55], [148, 145, 140, 0.55], [176, 158, 126, 0.55]],
   [COVER.soil]: [[104, 88, 66, 0.92], [112, 98, 74, 0.9], [98, 96, 62, 0.95]],
@@ -116,35 +116,41 @@ const SHADE = 1.7;
 
 export function paintEdges(g: Grid, pixels: Uint8Array, shade: Float32Array, plots: readonly Plot[]): void {
   const { mpp, w } = g;
-  for (const p of plots) {
-    for (const e of p.edges) {
-      const [half, foot] = LOOK[e.kind]!;
-      const reach = half + SHADE;
-      const xa = Math.max(0, Math.floor((Math.min(e.ax, e.bx) - reach - g.x0) / mpp)), xb = Math.min(w - 1, Math.floor((Math.max(e.ax, e.bx) + reach - g.x0) / mpp));
-      const ya = Math.max(0, Math.floor((Math.min(e.az, e.bz) - reach - g.z0) / mpp)), yb = Math.min(g.h - 1, Math.floor((Math.max(e.az, e.bz) + reach - g.z0) / mpp));
-      if (xb < xa || yb < ya) continue;
-      const ex = e.bx - e.ax, ez = e.bz - e.az, inv = 1 / (ex * ex + ez * ez || 1);
-      const cr = (e.rgb >> 16) * 0.8, cg = ((e.rgb >> 8) & 255) * 0.8, cb = (e.rgb & 255) * 0.8;
-      // A wall that is thinner than a pixel gives the pixel only its share of colour, so it stays calm in small pictures.
-      const most = Math.min(1, (half * 2) / mpp);
-      for (let y = ya; y <= yb; y++) {
-        const pz = g.z0 + (y + 0.5) * mpp - e.az;
-        for (let x = xa; x <= xb; x++) {
-          const px = g.x0 + (x + 0.5) * mpp - e.ax;
-          let t = (px * ex + pz * ez) * inv;
-          t = t < 0 ? 0 : t > 1 ? 1 : t;
-          const dx = px - ex * t, dz = pz - ez * t, d2 = dx * dx + dz * dz;
-          if (d2 > reach * reach) continue;
-          const d = Math.sqrt(d2), i = y * w + x;
-          if (d + foot < shade[i]!) shade[i] = d + foot;
-          const k = Math.min(1, (half + mpp * 0.5 - d) / mpp) * most;
-          if (k <= 0) continue;
-          const q = i * 4;
-          pixels[q]! += (cr - pixels[q]!) * k;
-          pixels[q + 1]! += (cg - pixels[q + 1]!) * k;
-          pixels[q + 2]! += (cb - pixels[q + 2]!) * k;
-        }
+  const stamp = (e: Pick<Edge, 'ax' | 'az' | 'bx' | 'bz' | 'rgb'>, half: number, foot: number) => {
+    const reach = half + SHADE;
+    const xa = Math.max(0, Math.floor((Math.min(e.ax, e.bx) - reach - g.x0) / mpp)), xb = Math.min(w - 1, Math.floor((Math.max(e.ax, e.bx) + reach - g.x0) / mpp));
+    const ya = Math.max(0, Math.floor((Math.min(e.az, e.bz) - reach - g.z0) / mpp)), yb = Math.min(g.h - 1, Math.floor((Math.max(e.az, e.bz) + reach - g.z0) / mpp));
+    if (xb < xa || yb < ya) return;
+    const ex = e.bx - e.ax, ez = e.bz - e.az, inv = 1 / (ex * ex + ez * ez || 1);
+    const cr = (e.rgb >> 16) * 0.8, cg = ((e.rgb >> 8) & 255) * 0.8, cb = (e.rgb & 255) * 0.8;
+    // A wall that is thinner than a pixel gives the pixel only its share of colour, so it stays calm in small pictures.
+    const most = Math.min(1, (half * 2) / mpp);
+    for (let y = ya; y <= yb; y++) {
+      const pz = g.z0 + (y + 0.5) * mpp - e.az;
+      for (let x = xa; x <= xb; x++) {
+        const px = g.x0 + (x + 0.5) * mpp - e.ax;
+        let t = (px * ex + pz * ez) * inv;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const dx = px - ex * t, dz = pz - ez * t, d2 = dx * dx + dz * dz;
+        if (d2 > reach * reach) continue;
+        const d = Math.sqrt(d2), i = y * w + x;
+        if (d + foot < shade[i]!) shade[i] = d + foot;
+        const k = Math.min(1, (half + mpp * 0.5 - d) / mpp) * most;
+        if (k <= 0) continue;
+        const q = i * 4;
+        pixels[q]! += (cr - pixels[q]!) * k;
+        pixels[q + 1]! += (cg - pixels[q + 1]!) * k;
+        pixels[q + 2]! += (cb - pixels[q + 2]!) * k;
       }
+    }
+  };
+  for (const p of plots) {
+    for (const e of p.edges) stamp(e, ...LOOK[e.kind]!);
+    // Sheds and bushes from above. Their shapes come only when the gull is near.
+    for (const t of p.things) {
+      if (t.kind > THING.bush) continue;
+      const shed = t.kind === THING.shed, l = shed ? t.a - t.b : 0;
+      stamp({ ax: t.x - p.nx * l, az: t.z - p.nz * l, bx: t.x + p.nx * l, bz: t.z + p.nz * l, rgb: shed ? 0x55585a : t.rgb }, t.b, 0.9);
     }
   }
 }
