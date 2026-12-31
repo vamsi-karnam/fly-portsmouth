@@ -217,6 +217,9 @@ export class BirdSim {
     this.target = null;
     this.edge = 1000;
     this.nextEdge = 0;
+    // The larger room over the sea counts from the first moment, or the wind turns the bird away from a fort out there.
+    this.overWater = this.ctx.world.isWater(x, z);
+    this.seaward = this.overWater ? 1 : 0;
     this.badSince = -1;
     this.perch.spawn = false;
     this.position.set(x, Math.max(y, top + (kind === 'water' ? SWIM : STAND)), z);
