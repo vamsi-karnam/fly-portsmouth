@@ -6,7 +6,7 @@
 import {
   BackSide, BufferAttribute, BufferGeometry, DataTexture, DirectionalLight, DoubleSide, FrontSide, Group, HemisphereLight, InstancedBufferAttribute,
   InstancedBufferGeometry, Mesh, MeshDepthMaterial, PerspectiveCamera, Points, Scene, WebGLRenderTarget,
-  type BatchedMesh, type InstancedInterleavedBuffer, type InstancedMesh, type InterleavedBufferAttribute, type Light, type Material, type Object3D, type ShaderMaterial, type Side, type WebGLRenderer,
+  type BatchedMesh, type Camera, type InstancedInterleavedBuffer, type InstancedMesh, type InterleavedBufferAttribute, type Light, type Material, type Object3D, type ShaderMaterial, type Side, type WebGLRenderer,
 } from 'three';
 import type { GameContext } from '../../core/contracts';
 import { groundMaterial, overviewMaterial, type SeaMask } from '../materials';
@@ -54,12 +54,76 @@ function tiny(from: BufferGeometry): BufferGeometry {
   const { isInstancedBufferGeometry } = from as InstancedBufferGeometry;
   const g = isInstancedBufferGeometry ? new InstancedBufferGeometry() : new BufferGeometry();
   if (isInstancedBufferGeometry) (g as InstancedBufferGeometry).instanceCount = 1;
+  // Points of light have no "position", so the renderer cannot count them.
+  g.setDrawRange(0, 3);
   for (const [name, a] of Object.entries(from.attributes)) {
     const array = new (a.array.constructor as Float32ArrayConstructor)(3 * a.itemSize);
     const perCopy = (a as InstancedBufferAttribute).isInstancedBufferAttribute || (a as InterleavedBufferAttribute & { data?: Partial<InstancedInterleavedBuffer> }).data?.isInstancedInterleavedBuffer;
     g.setAttribute(name, perCopy ? new InstancedBufferAttribute(array, a.itemSize, a.normalized) : new BufferAttribute(array, a.itemSize, a.normalized));
   }
   return g;
+}
+
+/** The same object with small changes. A second mesh would need its skeleton and its instances too. */
+const like = (o: Object3D, material: Material): Mesh => Object.create(o, {
+  material: { value: material }, children: { value: [] }, visible: { value: true }, frustumCulled: { value: false }, geometry: { value: (o as Mesh).geometry, writable: true },
+  // A set of copies can be empty at this moment, and then nothing would be drawn.
+  ...((o as InstancedMesh).isInstancedMesh && { count: { value: Math.min(1, (o as InstancedMesh).instanceMatrix.count) } }),
+}) as Mesh;
+
+/** Draws one pixel with an object that is in no scene now. The next picture of the game covers it. */
+function dot(renderer: WebGLRenderer, stage: Scene, camera: Camera, o: Mesh): void {
+  const whole = o.geometry;
+  const batch = (o as unknown as BatchedMesh).isBatchedMesh;
+  if (!batch) o.geometry = tiny(whole);
+  renderer.setScissor(0, 0, 1, 1);
+  renderer.setScissorTest(true);
+  renderer.render(stage, camera);
+  renderer.setScissorTest(false);
+  if (batch) return;
+  o.geometry.dispose();
+  o.geometry = whole;
+}
+
+/** The attributes as the driver sees them: another type needs another variant of the program. */
+const layoutOf = ({ attributes }: BufferGeometry): string =>
+  Object.entries(attributes).map(([name, a]) => [name, a.itemSize, a.normalized, a.array.constructor.name].join()).sort().join(';');
+
+/** What drawAhead() has drawn already. */
+const drawn = new Set<string>();
+
+/**
+ * Draws everything once that no picture has shown yet: near trees, the parts of the landmarks, lights, rain. A driver does
+ * its last step for a program at the first draw. On Windows this takes up to a quarter of a second for the large ones, and
+ * it would come at the moment when the player reaches a tree. Here it comes behind the start screen, one in each frame.
+ */
+export async function drawAhead({ renderer, scene, camera }: GameContext, roots: readonly Object3D[], inFrame: (work: () => void) => Promise<void>): Promise<void> {
+  const lights: Light[] = [];
+  const kinds: Mesh[] = [];
+  scene.traverseVisible((o) => void ((o as Light).isLight && lights.push(o as Light)));
+  for (const root of roots) root.traverse((o) => {
+    const { material, geometry } = o as Mesh;
+    if (!material || !geometry || (o as unknown as BatchedMesh).isBatchedMesh) return;
+    for (const m of Array.isArray(material) ? material : [material]) {
+      const { currentProgram } = renderer.properties.get(m) as { currentProgram?: Program & { id: number } };
+      if (!currentProgram?.isReady()) continue;
+      const key = `${currentProgram.id} ${layoutOf(geometry)}`;
+      if (drawn.has(key)) continue;
+      drawn.add(key);
+      kinds.push(like(o, m));
+    }
+  });
+  const stage = new Scene();
+  stage.fog = scene.fog;
+  stage.matrixWorldAutoUpdate = false;
+  const { shadowMap } = renderer;
+  for (const o of kinds) await inFrame(() => {
+    const { autoUpdate, needsUpdate } = shadowMap;
+    shadowMap.autoUpdate = shadowMap.needsUpdate = false;
+    stage.children = [...lights, o];
+    dot(renderer, stage, camera, o);
+    Object.assign(shadowMap, { autoUpdate, needsUpdate });
+  });
 }
 
 /** The shadow pass of Three.js draws the back of solid things. */
@@ -74,10 +138,6 @@ export async function compileShadows({ renderer, scene, camera }: GameContext, s
   const lit = new Map<string, Mesh>(), casters = new Map<string, Mesh>();
   const lights: Light[] = [];
   const plain = new Map<Side, MeshDepthMaterial>();
-  // The same object with small changes. A second mesh would need its skeleton and its instances too.
-  const like = (o: Object3D, material: Material) => Object.create(o, {
-    material: { value: material }, children: { value: [] }, visible: { value: true }, frustumCulled: { value: false }, geometry: { value: (o as Mesh).geometry, writable: true },
-  }) as Mesh;
   for (const root of [scene, ...more]) root.traverse((o) => {
     if ((o as Light).isLight) lights.push(o as Light);
     const { material, geometry, customDepthMaterial } = o as Mesh;
@@ -132,12 +192,7 @@ export async function compileShadows({ renderer, scene, camera }: GameContext, s
     });
     if (!user) return;
     const { o, stage } = user;
-    if (!(o as unknown as BatchedMesh).isBatchedMesh) o.geometry = tiny(o.geometry);
-    renderer.setScissor(0, 0, 1, 1);
-    renderer.setScissorTest(true);
-    withShadows(stage, o, () => renderer.render(stage, camera));
-    renderer.setScissorTest(false);
-    if (!(o as unknown as BatchedMesh).isBatchedMesh) o.geometry.dispose();
+    withShadows(stage, o, () => dot(renderer, stage, camera, o));
   });
   map.dispose();
 }
@@ -188,9 +243,11 @@ export function warmShadows(renderer: WebGLRenderer, materials: Material[], tree
   sun.shadow.mapSize.set(16, 16);
   const none = new BufferAttribute(new Float32Array(9), 3);
   const shape = new BufferGeometry().setAttribute('position', none).setAttribute('normal', none);
-  const like = new Mesh(tree.geometry, tree.material);
-  like.customDepthMaterial = tree.customDepthMaterial;
-  const casters = new Group().add(...[...materials.map((m) => new Mesh(shape, m)), like].map((m) => ((m.castShadow = true), m)));
+  // No tree is near yet, so the real shape has no copies.
+  const leaf = tiny(tree.geometry);
+  const near = new Mesh(leaf, tree.material);
+  near.customDepthMaterial = tree.customDepthMaterial;
+  const casters = new Group().add(...[...materials.map((m) => new Mesh(shape, m)), near].map((m) => ((m.castShadow = true), m)));
   stage.add(sun, sun.target, new HemisphereLight(), casters);
   const camera = new PerspectiveCamera(10, 1, 0.1, 1);
   camera.position.z = -50;
@@ -210,4 +267,5 @@ export function warmShadows(renderer: WebGLRenderer, materials: Material[], tree
   sun.dispose();
   target.dispose();
   shape.dispose();
+  leaf.dispose();
 }

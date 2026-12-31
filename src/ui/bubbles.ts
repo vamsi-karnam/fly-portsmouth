@@ -1,6 +1,7 @@
 /** Speech bubbles: the spoken lines as text above the speaker, so that players without sound get the joke too. */
 import { Vector3, type PerspectiveCamera } from 'three';
 import { h } from './dom';
+import { above, type Box } from './bubble-rule';
 
 const MOST = 4;
 /** Beyond this distance nobody could hear the line, metres. */
@@ -13,6 +14,9 @@ interface Bubble {
   at: Vector3;
   left: number;
   used: boolean;
+  /** Who speaks, and the text. */
+  by: object | null;
+  text: string;
   /** Size on the screen, measured once for each text. */
   w: number;
   h: number;
@@ -24,18 +28,24 @@ export class Bubbles {
   readonly root = h('div', { class: 'bubbles', 'aria-hidden': 'true' });
   private readonly list: Bubble[] = [];
   private readonly screen = new Vector3();
+  private readonly taken: Box[] = [];
 
   constructor() {
     for (let i = 0; i < MOST; i++) {
       const node = h('p', { class: 'bubble' });
       this.root.append(node);
-      this.list.push({ node, source: new Vector3(), at: new Vector3(), left: 0, used: false, w: 0, h: 0 });
+      this.list.push({ node, source: new Vector3(), at: new Vector3(), left: 0, used: false, by: null, text: '', w: 0, h: 0 });
     }
   }
 
-  say(text: string, at: Vector3, who: 'person' | 'driver'): void {
-    // The oldest bubble makes room.
-    const b = this.list.reduce((a, c) => (c.left < a.left ? c : a));
+  say(text: string, at: Vector3, who: 'person' | 'driver', by: object): void {
+    const own = this.list.find((b) => b.used && b.by === by);
+    // Two people with the same words at the same moment look like a mistake.
+    if (this.list.some((b) => b !== own && b.used && b.text === text)) return;
+    // A new line of the same speaker takes the place of the last one. Otherwise the oldest bubble makes room.
+    const b = own ?? this.list.reduce((a, c) => (c.left < a.left ? c : a));
+    b.by = by;
+    b.text = text;
     b.source = at;
     b.at.copy(at);
     b.left = readingTime(text);
@@ -46,6 +56,9 @@ export class Bubbles {
   }
 
   update(dt: number, camera: PerspectiveCamera, on: boolean): void {
+    this.taken.length = 0;
+    // The newest line keeps its place, and older ones move up.
+    this.list.sort((a, b) => b.left - a.left);
     for (const b of this.list) {
       if (!b.used) continue;
       b.left -= dt;
@@ -63,8 +76,15 @@ export class Bubbles {
       }
       const half = Math.min(b.w / 2 + 8, innerWidth / 2);
       const x = Math.min(innerWidth - half, Math.max(half, (this.screen.x * 0.5 + 0.5) * innerWidth));
-      const y = Math.min(innerHeight - 20, Math.max(b.h + 60, (0.5 - this.screen.y * 0.5) * innerHeight));
-      b.node.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) translate(-50%,-100%) scale(${Math.min(1, Math.max(0.72, 1.12 - distance / 90)).toFixed(3)})`;
+      const scale = Math.min(1, Math.max(0.72, 1.12 - distance / 90));
+      const box = { x, y: Math.min(innerHeight - 20, Math.max(b.h + 60, (0.5 - this.screen.y * 0.5) * innerHeight)), w: b.w * scale, h: b.h * scale };
+      box.y = above(box, this.taken);
+      if (box.y < box.h + 8) {
+        b.node.classList.remove('on');
+        continue;
+      }
+      this.taken.push(box);
+      b.node.style.transform = `translate3d(${x.toFixed(1)}px,${box.y.toFixed(1)}px,0) translate(-50%,-100%) scale(${scale.toFixed(3)})`;
     }
   }
 }
