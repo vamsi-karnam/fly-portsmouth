@@ -1,5 +1,5 @@
 /** Fast lookups on the city data for the builders: buildings by place, roads by place, street fronts. */
-import { BUILDING_FLAG, CHUNK_SIZE, ROAD, ROAD_FLAG, ROOF, type RegionData, type RoadData } from '../../core/city';
+import { BUILDING_FLAG, CHUNK_SIZE, REGION_SIZE, ROAD, ROAD_FLAG, ROOF, type RegionData, type RoadData } from '../../core/city';
 import { insideRing, signedArea, type Ring, ringOf } from './polygon';
 import { leanOf, makePart, roofHeight, type RoofPart } from './roofs';
 
@@ -22,6 +22,7 @@ export interface Building {
   part: RoofPart;
   /** Stable value for random choices, 0 to 255. */
   seed: number;
+  /** Chunk that draws the building, a chunkKey. */
   chunk: number;
   /** Edge that faces the street, or -1. Found on demand. */
   front: number;
@@ -31,6 +32,15 @@ export interface Building {
 
 const key = (cx: number, cz: number) => (cx + 4096) * 8192 + (cz + 4096);
 export const chunkKey = (cx: number, cz: number): number => key(cx, cz);
+/** The two numbers of a chunkKey. */
+export const chunkAt = (k: number): [cx: number, cz: number] => [Math.floor(k / 8192) - 4096, (k % 8192) - 4096];
+
+const ACROSS = REGION_SIZE / CHUNK_SIZE;
+/**
+ * The chunk of a point, always one of the region. A row of houses can start in one region and end in the next, and the
+ * file keeps such a row together. A chunk asks only its own region, so it would never hear of the houses past the border.
+ */
+const chunkIn = (region: number, v: number): number => Math.max(region * ACROSS, Math.min(region * ACROSS + ACROSS - 1, Math.floor(v / CHUNK_SIZE)));
 
 /** Buildings of one region with a cell grid for "which building covers this point". */
 export class RegionIndex {
@@ -52,8 +62,8 @@ export class RegionIndex {
       }
       const rise = region.rise[index]!;
       const roof = rise < 0.25 ? ROOF.flat : region.roof[index]!;
-      const cx = Math.floor((x0 + x1) / 2 / CHUNK_SIZE);
-      const cz = Math.floor((z0 + z1) / 2 / CHUNK_SIZE);
+      const cx = chunkIn(region.i, (x0 + x1) / 2);
+      const cz = chunkIn(region.j, (z0 + z1) / 2);
       const b: Building = {
         region, index, ring, area, base: region.base[index]!, eaves: Math.max(1.8, region.eaves[index]!), rise: roof === ROOF.flat ? 0 : rise, roof,
         type: region.type[index]!, flags: region.flags[index]!, wall: region.wall[index]!, roofColour: region.roofColour[index]!,

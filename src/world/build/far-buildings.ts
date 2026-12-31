@@ -5,17 +5,19 @@
 import { BUILDING, BUILDING_FLAG, ROOF } from '../../core/city';
 import { ROOF_COLOURS, WALL_COLOURS } from '../../core/palette';
 import { coverHeight, edgeNormal, gableOutline, toneOf } from './buildings';
-import type { Building, RegionIndex } from './city-index';
+import { chunkAt, type Building, type RegionIndex } from './city-index';
 import { reversed, signedArea, triangulate, type Ring } from './polygon';
 import { leanOf, makePart, roofPlanes } from './roofs';
 
 export interface FarMesh {
-  /** x and z in 5 cm steps from the region corner, y in 2 cm steps above -20 m. The fourth value is padding. */
+  /** x and z in 5 cm steps from FAR_EDGE metres before the region corner, y in 2 cm steps above -20 m. The fourth value is padding. */
   position: Uint16Array;
   colour: Uint8Array;
   index: Uint32Array;
   /** BLOCK numbers for each chunk with buildings: chunk x, chunk z, then first index and index count for all shapes, coarse shapes and plain blocks. */
   blocks: Int32Array;
+  /** Six numbers for each 1 km square: see boxOf(). */
+  boxes: number[];
   yMin: number;
   yMax: number;
 }
@@ -25,12 +27,18 @@ export const BLOCK = 8;
 export const FAR_XZ = 0.05;
 export const FAR_Y = 0.02;
 export const FAR_Y0 = -20;
+/** Buildings may reach this far over the border of their region, metres. Without this room they would end at a flat wall there. */
+export const FAR_EDGE = 200;
+/** Number of the 1 km square of a chunk inside its region. */
+export const quarter = (cx: number, cz: number): number => ((cx & 3) >> 1) + ((cz & 3) >> 1) * 2;
 
 export function farBuildings(index: RegionIndex, originX: number, originZ: number): FarMesh {
   let position = new Uint16Array(4 * 8192);
   let colour = new Uint8Array(4 * 8192);
   const triangles: number[] = [];
   const blocks: number[] = [];
+  const boxes = Array.from({ length: 4 }, () => [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
+  let box = boxes[0]!;
   let count = 0;
   let yMin = Infinity;
   let yMax = -Infinity;
@@ -53,12 +61,18 @@ export function farBuildings(index: RegionIndex, originX: number, originZ: numbe
       c2.set(colour);
       colour = c2;
     }
-    position[q] = quantise(x, FAR_XZ, originX);
+    position[q] = quantise(x, FAR_XZ, originX - FAR_EDGE);
     position[q + 1] = quantise(y, FAR_Y, FAR_Y0);
-    position[q + 2] = quantise(z, FAR_XZ, originZ);
+    position[q + 2] = quantise(z, FAR_XZ, originZ - FAR_EDGE);
     colour.set(c, q);
     if (y > yMax) yMax = y;
     if (y < yMin) yMin = y;
+    if (x < box[0]!) box[0] = x;
+    if (y < box[1]!) box[1] = y;
+    if (z < box[2]!) box[2] = z;
+    if (x > box[3]!) box[3] = x;
+    if (y > box[4]!) box[4] = y;
+    if (z > box[5]!) box[5] = z;
     return count++;
   };
 
@@ -114,6 +128,8 @@ export function farBuildings(index: RegionIndex, originX: number, originZ: numbe
   for (const [chunk, list] of index.byChunk) {
     const shown = list.filter((b) => !(b.flags & BUILDING_FLAG.landmark));
     if (!shown.length) continue;
+    const [cx, cz] = chunkAt(chunk);
+    box = boxes[quarter(cx, cz)]!;
     const first = triangles.length;
     for (const b of shown) draw(b);
     const second = triangles.length;
@@ -122,11 +138,11 @@ export function farBuildings(index: RegionIndex, originX: number, originZ: numbe
     const third = triangles.length;
     // Largest first: far away the streamer draws only the first part of this list.
     for (const b of plain(rows).sort((p, q) => q.area * q.eaves - p.area * p.eaves)) draw(b);
-    blocks.push(Math.floor(chunk / 8192) - 4096, (chunk % 8192) - 4096, first, second - first, second, third - second, third, triangles.length - third);
+    blocks.push(cx, cz, first, second - first, second, third - second, third, triangles.length - third);
   }
   return {
     position: position.slice(0, count * 4), colour: colour.slice(0, count * 4), index: new Uint32Array(triangles),
-    blocks: new Int32Array(blocks), yMin: count ? yMin : 0, yMax: count ? yMax : 0,
+    blocks: new Int32Array(blocks), boxes: boxes.flat(), yMin: count ? yMin : 0, yMax: count ? yMax : 0,
   };
 }
 

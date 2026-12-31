@@ -1,4 +1,5 @@
 /** Growing vertex store for plain coloured geometry: street furniture, walls, bridges. The alpha of the colour is glow at night. */
+import { boxOf } from './box';
 
 export interface SolidMesh {
   position: Float32Array;
@@ -7,6 +8,8 @@ export interface SolidMesh {
   index: Uint32Array;
   /** From here on the list holds the smallest things. They are drawn only from close by. */
   fine: number;
+  /** See boxOf(). */
+  box: number[];
   yMin: number;
   yMax: number;
 }
@@ -184,7 +187,8 @@ export class SolidBuffer {
     const n = this.count;
     return {
       position: this.position.slice(0, n * 3), normal: this.normal.slice(0, n * 4), colour: this.colour.slice(0, n * 4),
-      index: this.index.slice(0, this.used), fine: this.fine < 0 ? this.used : this.fine, yMin: n ? this.yMin : 0, yMax: n ? this.yMax : 0,
+      index: this.index.slice(0, this.used), fine: this.fine < 0 ? this.used : this.fine, box: boxOf(this.position, 0, n),
+      yMin: n ? this.yMin : 0, yMax: n ? this.yMax : 0,
     };
   }
 }

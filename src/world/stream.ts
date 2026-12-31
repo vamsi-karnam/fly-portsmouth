@@ -7,10 +7,10 @@ import { BufferAttribute, DynamicDrawUsage, Group, Mesh, type BufferGeometry, ty
 import { CHUNK_SIZE, REGION_SIZE } from '../core/city';
 import type { GameContext } from '../core/contracts';
 import type { Quality } from '../core/quality';
-import { BLOCK } from './build/far-buildings';
+import { BLOCK, quarter } from './build/far-buildings';
 import { chunkRange, type FarGround } from './build/ground';
 import { depthMaterial, disposeMaterial, facadeMaterial, farMaterial, groundMaterial, markingMaterial, solidMaterial } from './materials';
-import { attribute, bounds, facadeParts, farGeometry, FAR_SCALE, FAR_Y0, markingGeometry, picture, piecesOf, solidGeometry } from './render/meshes';
+import { attribute, ballOf, bounds, facadeParts, farGeometry, FAR_EDGE, FAR_SCALE, FAR_Y0, markingGeometry, picture, piecesOf, reachOf, solidGeometry } from './render/meshes';
 import type { TreeList } from './build/trees';
 import type { WorkerPool } from './worker/pool';
 import type { Tasks } from './worker/protocol';
@@ -311,16 +311,15 @@ export class Streamer {
         const quarters: number[][] = [[], [], [], []];
         for (let k = 0; k < m.blocks.length; k += BLOCK) quarters[quarter(m.blocks[k]!, m.blocks[k + 1]!)]!.push(...m.blocks.subarray(k, k + BLOCK));
         const shapes = farGeometry(m, 4);
-        const side = REGION_SIZE / 2;
         r.buildings = quarters.map((blocks, q) => {
           if (!blocks.length) return undefined;
           const g = shapes[q]!;
           const mesh = new Mesh(g, this.far);
           mesh.scale.copy(FAR_SCALE);
-          mesh.position.set(r.i * REGION_SIZE, FAR_Y0, r.j * REGION_SIZE);
-          g.boundingSphere = bounds((q & 1) * side, (q >> 1) * side, side, m.yMin - FAR_Y0, m.yMax - FAR_Y0, 80);
+          mesh.position.set(r.i * REGION_SIZE - FAR_EDGE, FAR_Y0, r.j * REGION_SIZE - FAR_EDGE);
+          g.boundingSphere = ballOf(m.boxes, q);
           // The ball is measured in metres; undo the scale of the mesh, whose largest factor is FAR_SCALE.x.
-          g.boundingSphere.center.divide(FAR_SCALE);
+          g.boundingSphere.center.sub(mesh.position).divide(FAR_SCALE);
           g.boundingSphere.radius /= FAR_SCALE.x;
           mesh.name = `far ${r.i}_${r.j}_${q}`;
           mesh.renderOrder = 70;
@@ -463,10 +462,6 @@ export class Streamer {
     this.mark(c, name);
   }
 
-  private sphere(c: Chunk, m: { yMin: number; yMax: number }, margin: number) {
-    return bounds(c.cx * CHUNK_SIZE, c.cz * CHUNK_SIZE, CHUNK_SIZE, m.yMin, m.yMax, margin);
-  }
-
   private addBuildings(c: Chunk, level: number, m: Tasks['buildings']['result']): void {
     if (this.held) {
       this.held.push(() => this.addBuildings(c, level, m));
@@ -477,15 +472,13 @@ export class Streamer {
       const meshes: Mesh[] = [];
       if (m.index.length) {
         const parts = facadeParts(m);
-        const side = parts.length > 1 ? CHUNK_SIZE / 2 : CHUNK_SIZE;
-        for (const [k, { geometry: g, first, fine, end }] of parts.entries()) {
+        for (const { geometry: g, first, fine, end, reach } of parts) {
           if (end === first) continue;
-          g.boundingSphere = bounds(c.cx * CHUNK_SIZE + (k & 1) * side, c.cz * CHUNK_SIZE + (k >> 1) * side, side, m.yMin, m.yMax, 60);
           const mesh = new Mesh(g, this.facade);
           mesh.castShadow = mesh.receiveShadow = true;
           mesh.name = `buildings ${c.cx}_${c.cz}`;
           mesh.renderOrder = 1 + Math.min(60, Math.floor(c.distance / 100));
-          if (end > fine) hideFine(mesh, first, fine, end, side / 2 + FINE);
+          if (end > fine) hideFine(mesh, first, fine, end, reach + FINE);
           meshes.push(mesh);
           if (!this.depth) continue;
           const depth = new Mesh(g, this.depth);
@@ -515,13 +508,13 @@ export class Streamer {
       }
       const material = groundMaterial(paint, field, m.grid.x0, m.grid.z0, m.grid.mpp * size, this.tide);
       const land = new Mesh(terrainGeometry(m), material);
-      land.geometry.boundingSphere = this.sphere(c, m, 0);
+      land.geometry.boundingSphere = bounds(c.cx * CHUNK_SIZE, c.cz * CHUNK_SIZE, CHUNK_SIZE, m.yMin, m.yMax, 0);
       land.receiveShadow = true;
       land.name = `ground ${c.cx}_${c.cz}`;
       land.renderOrder = 1.5 + Math.min(60, Math.floor(c.distance / 100));
       const meshes: Mesh[] = [land];
       if (m.structures.index.length) {
-        const s = new Mesh(solidGeometry(m.structures, this.sphere(c, m.structures, 60)), this.solid);
+        const s = new Mesh(solidGeometry(m.structures, ballOf(m.structures.box)), this.solid);
         s.castShadow = s.receiveShadow = true;
         s.name = `structures ${c.cx}_${c.cz}`;
         meshes.push(s);
@@ -535,20 +528,19 @@ export class Streamer {
     this.later(m.markings.position.length * 12 + m.props.position.length * 6, () => {
       if (c.layers.detail.asked !== 1) return;
       const meshes: Mesh[] = [];
-      const ball = { yMin: -10, yMax: 130 };
       if (m.markings.index.length) {
-        const mesh = new Mesh(markingGeometry(m.markings, this.sphere(c, ball, 80)), this.paint);
+        const mesh = new Mesh(markingGeometry(m.markings, ballOf(m.markings.box)), this.paint);
         mesh.receiveShadow = true;
         mesh.renderOrder = -20;
         mesh.name = `markings ${c.cx}_${c.cz}`;
         meshes.push(mesh);
       }
       if (m.props.index.length) {
-        const mesh = new Mesh(solidGeometry(m.props, this.sphere(c, m.props, 20)), this.solid);
+        const mesh = new Mesh(solidGeometry(m.props, ballOf(m.props.box)), this.solid);
         mesh.castShadow = mesh.receiveShadow = true;
         mesh.name = `props ${c.cx}_${c.cz}`;
         const { fine } = m.props, end = m.props.index.length;
-        if (end > fine) hideFine(mesh, 0, fine, end, CHUNK_SIZE / 2 + GARDEN[this.ctx.quality.level]);
+        if (end > fine) hideFine(mesh, 0, fine, end, reachOf(m.props.box) + GARDEN[this.ctx.quality.level]);
         meshes.push(mesh);
       }
       this.swap(c, 'detail', 1, meshes, []);
@@ -596,6 +588,4 @@ function terrainGeometry(m: { position: Float32Array; normal: Int8Array; index: 
 
 const NAMES: readonly LayerName[] = ['ground', 'buildings', 'detail'];
 const key = (cx: number, cz: number) => (cx + 4096) * 8192 + cz + 4096;
-/** Number of the 1 km square of a chunk inside its region. */
-const quarter = (cx: number, cz: number) => ((cx & 3) >> 1) + ((cz & 3) >> 1) * 2;
 const forward = new Mesh().position.clone();

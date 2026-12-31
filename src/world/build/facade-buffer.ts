@@ -1,4 +1,5 @@
 /** Growing vertex store for meshes with the facade shader. */
+import { boxOf } from './box';
 
 /** Wall coordinates are stored in steps of 2 cm. */
 export const UV_SCALE = 50;
@@ -16,8 +17,8 @@ export interface FacadeMesh {
   index: Uint32Array;
   /** Three numbers for each part of the mesh: first index, first index of its smallest shapes, and end. */
   parts: number[];
-  yMin: number;
-  yMax: number;
+  /** Six numbers for each part, see boxOf(). */
+  boxes: number[];
 }
 
 type Store = Float32Array | Int8Array | Int16Array | Uint8Array | Uint32Array;
@@ -42,8 +43,9 @@ export class FacadeBuffer {
   fine = false;
   private readonly small: number[] = [];
   private readonly parts: number[] = [];
-  private yMin = Infinity;
-  private yMax = -Infinity;
+  private readonly boxes: number[] = [];
+  /** Points before this one belong to a part that has ended. */
+  private boxed = 0;
   private readonly n = new Int8Array(4);
   private readonly s = new Uint8Array(4);
   private readonly o = new Uint8Array(4);
@@ -89,8 +91,6 @@ export class FacadeBuffer {
     this.style.set(this.s, q);
     this.option.set(this.o, q);
     this.colour.set(this.c, q);
-    if (y < this.yMin) this.yMin = y;
-    if (y > this.yMax) this.yMax = y;
     return k;
   }
 
@@ -121,6 +121,8 @@ export class FacadeBuffer {
     for (let k = 0; k < small.length; k += 3) this.add(small[k]!, small[k + 1]!, small[k + 2]!);
     small.length = 0;
     this.parts.push(this.used);
+    this.boxes.push(...boxOf(this.position, this.boxed, this.count));
+    this.boxed = this.count;
   }
 
   private grow(): void {
@@ -169,7 +171,7 @@ export class FacadeBuffer {
     return {
       position: this.position.slice(0, n * 3), normal: this.normal.slice(0, n * 4), place: this.place.slice(0, n * 4),
       style: this.style.slice(0, n * 4), option: this.option.slice(0, n * 4), colour: this.colour.slice(0, n * 4),
-      index: this.index.slice(0, this.used), parts: this.parts, yMin: n ? this.yMin : 0, yMax: n ? this.yMax : 0,
+      index: this.index.slice(0, this.used), parts: this.parts, boxes: this.boxes,
     };
   }
 }

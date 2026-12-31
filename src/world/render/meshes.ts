@@ -3,7 +3,7 @@ import {
   BufferAttribute, BufferGeometry, DataTexture, LinearFilter, LinearMipmapLinearFilter, RGBAFormat, Sphere, Vector3, type TypedArray, type WebGLRenderer,
 } from 'three';
 import type { FacadeMesh } from '../build/facade-buffer';
-import { FAR_XZ, FAR_Y, FAR_Y0, type FarMesh } from '../build/far-buildings';
+import { FAR_EDGE, FAR_XZ, FAR_Y, FAR_Y0, type FarMesh } from '../build/far-buildings';
 import type { MarkingMesh } from '../build/markings';
 import type { SolidMesh } from '../build/solid-buffer';
 
@@ -23,8 +23,17 @@ export function bounds(x0: number, z0: number, side: number, yMin: number, yMax:
   return new Sphere(new Vector3(x0 + side / 2, (yMin + yMax) / 2, z0 + side / 2), Math.hypot(side / 2 + margin, side / 2 + margin, (yMax - yMin) / 2));
 }
 
+/** Ball around box number k of a list. */
+export function ballOf(boxes: readonly number[], k = 0): Sphere {
+  const [x0, y0, z0, x1, y1, z1] = boxes.slice(k * 6, k * 6 + 6) as [number, number, number, number, number, number];
+  return new Sphere(new Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2);
+}
+
+/** Half the longer side of a box, seen from above. */
+export const reachOf = (boxes: readonly number[], k = 0): number => Math.max(boxes[k * 6 + 3]! - boxes[k * 6]!, boxes[k * 6 + 5]! - boxes[k * 6 + 2]!) / 2;
+
 /** One geometry for each part of the mesh. They share the data on the graphics card, so dispose of them together. */
-export function facadeParts(m: FacadeMesh): { geometry: BufferGeometry; first: number; fine: number; end: number }[] {
+export function facadeParts(m: FacadeMesh): { geometry: BufferGeometry; first: number; fine: number; end: number; reach: number }[] {
   const g = new BufferGeometry();
   g.setAttribute('position', attribute(m.position, 3));
   g.setAttribute('normal', attribute(m.normal, 4, true));
@@ -41,7 +50,8 @@ export function facadeParts(m: FacadeMesh): { geometry: BufferGeometry; first: n
     }
     const first = m.parts[k * 3]!, fine = m.parts[k * 3 + 1]!, end = m.parts[k * 3 + 2]!;
     geometry.setDrawRange(first, end - first);
-    return { geometry, first, fine, end };
+    geometry.boundingSphere = ballOf(m.boxes, k);
+    return { geometry, first, fine, end, reach: reachOf(m.boxes, k) };
   });
 }
 
@@ -56,7 +66,7 @@ export function solidGeometry(m: SolidMesh, sphere: Sphere): BufferGeometry {
   return g;
 }
 
-export function markingGeometry(m: MarkingMesh, sphere: Sphere): BufferGeometry {
+export function markingGeometry(m: Omit<MarkingMesh, 'box'>, sphere: Sphere): BufferGeometry {
   const g = new BufferGeometry();
   g.setAttribute('position', attribute(m.position, 3));
   // Lambert light needs a normal. The strips lie almost flat, so one value is enough.
@@ -78,7 +88,7 @@ export function farGeometry(m: FarMesh, parts: number): BufferGeometry[] {
   return Array.from({ length: parts }, () => new BufferGeometry().setAttribute('position', position).setAttribute('tint', tint));
 }
 export const FAR_SCALE = new Vector3(FAR_XZ, FAR_Y, FAR_XZ);
-export { FAR_Y0 };
+export { FAR_EDGE, FAR_Y0 };
 
 /** Bytes of one piece of a picture. More at once can stop a phone, or a busy laptop, for two or three frames. */
 const PIECE = 1 << 20;

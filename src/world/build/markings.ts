@@ -2,6 +2,7 @@
  * Road paint as thin strips that lie on the ground. The strip carries metres across and along the line, and the
  * shader draws the pattern (dashes, zebra bars, double lines), so the paint is sharp at every distance.
  */
+import { boxOf } from './box';
 import { inCrossing } from './railway';
 import { CONTROL, GROUND, PLACE, ROAD, ROAD_FLAG, type PlaceData, type RoadData } from '../../core/city';
 import { hash2 } from '../../core/rng';
@@ -18,6 +19,8 @@ export interface MarkingMesh {
   /** Metres across (from the middle) and along the strip, half width, pattern. */
   mark: Float32Array;
   index: Uint32Array;
+  /** See boxOf(). */
+  box: number[];
 }
 
 export interface RoadTopology {
@@ -289,7 +292,7 @@ export function markings(edges: readonly number[], controls: ReadonlyMap<number,
     if (a.type === GROUND.pitch) pitch(out, a);
     else if (a.type === GROUND.asphalt) parkingBays(out, a);
   }
-  return { position: new Float32Array(out.position), mark: new Float32Array(out.mark), index: new Uint32Array(out.index) };
+  return { position: new Float32Array(out.position), mark: new Float32Array(out.mark), index: new Uint32Array(out.index), box: boxOf(out.position) };
 }
 
 export function pointAt(line: ArrayLike<number>, at: number): { x: number; z: number; tx: number; tz: number } {

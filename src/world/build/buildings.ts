@@ -5,14 +5,22 @@
 import { BUILDING, BUILDING_FLAG, CHUNK_SIZE, ROOF } from '../../core/city';
 import { ROOF_COLOURS, WALL_COLOURS } from '../../core/palette';
 import { hash2 } from '../../core/rng';
-import { findFront, topAt, type Building, type RegionIndex, type StreetIndex } from './city-index';
+import { chunkAt, findFront, topAt, type Building, type RegionIndex, type StreetIndex } from './city-index';
 import { divideFacade, edgeWall, finishOf, FINISH, hasBalcony, houseWindow, isHouse, roofStyle, STYLE, styleOf, WALL } from './facade';
 import { FacadeBuffer, type FacadeMesh } from './facade-buffer';
 import { insideRing, offsetRing, triangulate, type Ring } from './polygon';
 import { creaseShares, leanOf, roofHeight, roofParts, roofPlanes, type Plane, type RoofPart } from './roofs';
 
 const near = { distance: 0, dx: 0, dz: 0, edge: -1 };
-const mod = (v: number) => ((v % CHUNK_SIZE) + CHUNK_SIZE) % CHUNK_SIZE;
+/** Middle of a footprint on one axis: 0 is x, 1 is z. */
+function middle(ring: Ring, axis: 0 | 1): number {
+  let low = Infinity, high = -Infinity;
+  for (let i = axis; i < ring.length; i += 2) {
+    low = Math.min(low, ring[i]!);
+    high = Math.max(high, ring[i]!);
+  }
+  return (low + high) / 2;
+}
 
 export const secondSeed = (b: Building): number => (b.seed * 73 + b.index * 31) & 255;
 /** Small brightness change for each building, so rows of equal houses do not look printed. */
@@ -21,8 +29,10 @@ export const toneOf = (b: Building): number => 0.93 + ((b.seed ^ secondSeed(b)) 
 export function nearBuildings(list: readonly Building[], index: RegionIndex, streets: StreetIndex, lod: 0 | 1): FacadeMesh {
   const out = new FacadeBuffer();
   // Close chunks are divided in quarters, so the shadow map and the camera can leave out what they do not see.
-  const half = CHUNK_SIZE / 2;
-  const quarter = (b: Building) => (mod(b.ring[0]!) < half ? 0 : 1) + (mod(b.ring[1]!) < half ? 0 : 2);
+  const quarter = (b: Building) => {
+    const [cx, cz] = chunkAt(b.chunk);
+    return (middle(b.ring, 0) < (cx + 0.5) * CHUNK_SIZE ? 0 : 1) + (middle(b.ring, 1) < (cz + 0.5) * CHUNK_SIZE ? 0 : 2);
+  };
   for (let q = 0; q < (lod === 0 ? 4 : 1); q++) {
     for (const b of list) if (!(b.flags & BUILDING_FLAG.landmark) && (lod === 1 || quarter(b) === q)) building(out, b, index, streets, lod);
     out.part();

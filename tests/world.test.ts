@@ -11,9 +11,9 @@ import { Rng } from '../src/core/rng';
 import { atmosphere, updateAtmosphere } from '../src/world/atmosphere';
 import { nearBuildings } from '../src/world/build/buildings';
 import { levelTracks } from '../src/world/build/railway';
-import { RegionIndex, StreetIndex } from '../src/world/build/city-index';
+import { chunkAt, chunkKey, RegionIndex, StreetIndex } from '../src/world/build/city-index';
 import { divideFacade, houseWindow, STYLE } from '../src/world/build/facade';
-import { BLOCK, coarse, FAR_XZ, FAR_Y, FAR_Y0, farBuildings, plain } from '../src/world/build/far-buildings';
+import { BLOCK, coarse, FAR_EDGE, FAR_XZ, FAR_Y, FAR_Y0, farBuildings, plain, quarter } from '../src/world/build/far-buildings';
 import { bilinear, bilinearRow, type HeightGrid } from '../src/world/build/heights';
 import { clipHalfPlane, insideRing, offsetRing, signedArea, triangulate, type Ring } from '../src/world/build/polygon';
 import { groundAreas, LAMP_STRIDE, lampStations, openCoast, placeLamps, prepare, wallLines } from '../src/world/build/prepare';
@@ -156,6 +156,38 @@ describe('near buildings', () => {
   });
 });
 
+describe('what the camera may leave out', () => {
+  /** True when a box (six numbers from the place k) holds a point. */
+  const holds = (boxes: readonly number[], k: number, x: number, y: number, z: number) =>
+    [x, y, z].every((v, a) => v >= boxes[k * 6 + a]! - 0.03 && v <= boxes[k * 6 + a + 3]! + 0.03);
+
+  it('puts a building into the quarter of its middle, also when it starts in the next chunk', () => {
+    // The first corner is 3 m past the chunk border at x = 500. Once this block of flats went to the quarter at x = 0.
+    const block: Ring = [503, 330, 503, 310, 440, 310, 440, 330];
+    const index = new RegionIndex(regionWith([block], ROOF.flat));
+    const m = nearBuildings(index.buildings, index, new StreetIndex(NO_ROADS), 0);
+    expect(m.parts.length / 3).toBe(4);
+    const used = [0, 1, 2, 3].filter((k) => m.parts[k * 3 + 2]! > m.parts[k * 3]!);
+    expect(used).toEqual([3]);
+    for (let k = 0; k < m.position.length; k += 3) expect(holds(m.boxes, 3, m.position[k]!, m.position[k + 1]!, m.position[k + 2]!)).toBe(true);
+    expect(m.boxes[3 * 6]).toBeCloseTo(440, 0);
+    expect(m.boxes[3 * 6 + 3]).toBeCloseTo(503, 0);
+  });
+
+  it('gives a row that runs over the border of its region to the last chunk inside, near and far', () => {
+    const row = Array.from({ length: 6 }, (_, i): Ring => [-(i * 5), 9, 5 - i * 5, 9, 5 - i * 5, 0, -(i * 5), 0]);
+    const index = new RegionIndex(regionWith(row, ROOF.gabled, { ridge: Math.PI / 2 }));
+    expect(index.byChunk.size).toBe(1);
+    expect(index.byChunk.get(chunkKey(0, 0))!.length).toBe(6);
+    // The far city keeps the houses past the border where they are, once they lay flat on it.
+    const m = farBuildings(index, 0, 0);
+    let west = Infinity;
+    for (let k = 0; k < m.position.length; k += 4) west = Math.min(west, m.position[k]! * FAR_XZ - FAR_EDGE);
+    expect(west).toBeCloseTo(-25, 0);
+    expect(m.boxes[quarter(0, 0) * 6]).toBeCloseTo(-25, 0);
+  });
+});
+
 describe('far buildings', () => {
   const row = Array.from({ length: 10 }, (_, i): Ring => [i * 5, 9, i * 5 + 5, 9, i * 5 + 5, 0, i * 5, 0]);
 
@@ -174,7 +206,7 @@ describe('far buildings', () => {
     const small: Ring = [0, 40, 8, 40, 8, 32, 0, 32], large: Ring = [20, 60, 60, 60, 60, 30, 20, 30];
     const m = farBuildings(new RegionIndex(regionWith([small, large], ROOF.flat)), 0, 0);
     const corner = m.index[m.blocks[6]!]!;
-    expect(m.position[corner * 4]! * FAR_XZ).toBeGreaterThan(15);
+    expect(m.position[corner * 4]! * FAR_XZ - FAR_EDGE).toBeGreaterThan(15);
   });
 
   it('lists the triangles of each chunk in three detail levels', () => {
@@ -186,7 +218,7 @@ describe('far buildings', () => {
     expect(bn).toBeGreaterThan(cn!);
     expect(Math.max(a! + an!, b! + bn!, c! + cn!)).toBeLessThanOrEqual(m.index.length);
     for (let k = 0; k < m.position.length; k += 4) {
-      expect(m.position[k]! * FAR_XZ).toBeLessThanOrEqual(50.01);
+      expect(m.position[k]! * FAR_XZ - FAR_EDGE).toBeLessThanOrEqual(50.01);
       const y = m.position[k + 1]! * FAR_Y + FAR_Y0;
       expect(y).toBeGreaterThan(-1);
       expect(y).toBeLessThan(3 + 5.6 + 2.5);
@@ -400,9 +432,15 @@ describe.skipIf(!hasCity)('the real city', () => {
     const far = farBuildings(index, region.i * 2000, region.j * 2000);
     expect(far.yMin).toBeGreaterThan(-12);
     expect(far.yMax).toBeLessThan(260);
-    let checked = 0, broken = 0;
+    // Every building has a chunk that asks for it, and stands inside the room of the far city.
+    for (const [chunk, list] of index.byChunk) {
+      expect(chunkAt(chunk).map((c) => Math.floor(c / 4))).toEqual([region.i, region.j]);
+      for (const b of list) for (let i = 0; i < b.ring.length; i++) if (b.ring[i]! < (i & 1 ? region.j : region.i) * 2000 - FAR_EDGE) throw new Error(`building ${b.index} is too far outside`);
+    }
+    let checked = 0, broken = 0, wide = 0;
     for (const list of index.byChunk.values()) {
-      const { position, index: corners } = nearBuildings(list, index, streets, 0);
+      const { position, index: corners, boxes } = nearBuildings(list, index, streets, 0);
+      for (let k = 0; k < boxes.length; k += 6) wide = Math.max(wide, boxes[k + 3]! - boxes[k]!, boxes[k + 5]! - boxes[k + 2]!);
       const count = position.length / 3;
       // Millions of values: plain loops, one check at the end.
       for (let i = 0; i < position.length; i++) if (!Number.isFinite(position[i])) broken++;
@@ -411,6 +449,8 @@ describe.skipIf(!hasCity)('the real city', () => {
     }
     expect(broken).toBe(0);
     expect(checked).toBe(index.buildings.length);
+    // One building in the wrong quarter makes a part of 500 m.
+    expect(wide).toBeLessThan(400);
   });
 
   it('cuts no hole into the beaches, and keeps the sea deep at quay walls', () => {
