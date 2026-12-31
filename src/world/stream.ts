@@ -256,9 +256,8 @@ export class Streamer {
         // Keep a finer level a little longer, so a bird on the border does not load it again and again.
         if (layer.have > want && c.distance < (list[layer.have - 1] ?? 0) * 1.15 + 40) want = layer.have;
         if (name !== 'buildings' && !this.overview) continue;
-        if (name !== 'ground' && !region?.told) {
-          if (name === 'buildings' || region?.exists) continue;
-        }
+        // The ground waits too: its picture has the gardens, and they come from the houses.
+        if (!region?.told && (name === 'buildings' || region?.exists)) continue;
         // After the start or a jump the small picture of the ground comes first. It is ready ten times sooner.
         if (name === 'ground' && !layer.have && want > 1) want = 1;
         if (want === layer.asked) continue;
