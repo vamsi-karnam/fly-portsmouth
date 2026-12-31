@@ -96,12 +96,12 @@ export function handover(gull: { x: number; z: number; up: number; speed: number
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
 /**
- * Everything in it is invented and impossible: a state that does not exist (UTO is the example of the international standard
- * for passports), a number of zeros and days that no calendar has.
+ * Everything in it is invented: a state that does not exist (UTO is the example of the international standard for passports), a
+ * number of zeros, and a last day that no calendar has: 32 June, ten years after the second of July on which it was issued.
  */
 export const PAGE = {
   state: 'UTOPIA', code: 'UTO', surname: 'RAO', given: 'A', name: 'A RAO', nationality: 'UTOPIA', number: '000000000',
-  born: '31 FEB 1999', place: 'SOMEWHERE NICE', issued: '30 FEB 2019', expires: '32 JUN 2029', word: 'SPECIMEN',
+  born: '27 DEC 1999', place: 'SOMEWHERE NICE', issued: '02 JUL 2019', expires: '32 JUN 2029', word: 'SPECIMEN',
 } as const;
 
 /** True for a day that exists. */
@@ -112,7 +112,7 @@ export function realDate(text: string): boolean {
   return m >= 0 && date.getUTCMonth() === m && date.getUTCDate() === Number(day);
 }
 
-/** 990231 for "31 FEB 1999". */
+/** 991227 for "27 DEC 1999". */
 const short = (text: string): string => {
   const [day, month, year] = text.split(' ') as [string, string, string];
   return year.slice(2) + String(MONTHS.indexOf(month) + 1).padStart(2, '0') + day;
