@@ -146,11 +146,11 @@ export function paintEdges(g: Grid, pixels: Uint8Array, shade: Float32Array, plo
   };
   for (const p of plots) {
     for (const e of p.edges) stamp(e, ...LOOK[e.kind]!);
-    // Sheds and bushes from above. Their shapes come only when the gull is near.
+    // Sheds, bushes and containers from above. Their shapes come only when the gull is near.
     for (const t of p.things) {
-      if (t.kind > THING.bush) continue;
-      const shed = t.kind === THING.shed, l = shed ? t.a - t.b : 0;
-      stamp({ ax: t.x - p.nx * l, az: t.z - p.nz * l, bx: t.x + p.nx * l, bz: t.z + p.nz * l, rgb: shed ? 0x55585a : t.rgb }, t.b, 0.9);
+      if (t.kind > THING.bush && t.kind < THING.container) continue;
+      const lx = -Math.sin(t.yaw) * (t.a - t.b), lz = Math.cos(t.yaw) * (t.a - t.b);
+      stamp({ ax: t.x - lx, az: t.z - lz, bx: t.x + lx, bz: t.z + lz, rgb: t.kind === THING.shed ? 0x55585a : t.rgb }, t.b, 0.9);
     }
   }
 }

@@ -6,7 +6,7 @@ import { CHUNK_SIZE, decodeGround, decodeRegion, decodeRoads, GROUND, REGION_SIZ
 import { chunkKey, RegionIndex, StreetIndex, type Building } from '../src/world/build/city-index';
 import { driveways, gardenThings, gardenWalls } from '../src/world/build/gardens';
 import { paintEdges, paintPlots } from '../src/world/build/plot-paint';
-import { cutSpan, makePlots, wayHalf, type Plot } from '../src/world/build/plots';
+import { cutSpan, EDGE, makePlots, wayHalf, type Plot } from '../src/world/build/plots';
 import { insideRing } from '../src/world/build/polygon';
 import { groundAreas, type Area } from '../src/world/build/prepare';
 import type { Grid } from '../src/world/build/raster';
@@ -107,13 +107,15 @@ describe.skipIf(!hasCity)('garden plots in the real city', () => {
         if (Math.hypot(x - ax - ex * t, z - az - ez * t) < wayHalf(roads, e)) onWay++;
       }
       for (const h of cell?.houses ?? []) if (x > h.x0 && x < h.x1 && z > h.z0 && z < h.z1 && insideRing(h.b.ring, x, z)) inHouse++;
+      // The wire fence of a court stands on the court.
+      if (own < 0) return;
       for (const a of closed) if (a.type !== own && x > a.x0 && x < a.x1 && z > a.z0 && z < a.z1 && insideRing(a.rings[0]!, x, z) && !a.rings.slice(1).some((h) => insideRing(h, x, z))) onOther++;
     };
     for (const p of plots) {
       for (const e of p.edges) {
         const n = Math.max(2, Math.ceil(Math.hypot(e.bx - e.ax, e.bz - e.az) / 0.8));
         // The ends may touch a wall, so the points stand between them.
-        for (let k = 0.5; k < n; k++) check(e.ax + ((e.bx - e.ax) * k) / n, e.az + ((e.bz - e.az) * k) / n, p.own);
+        for (let k = 0.5; k < n; k++) check(e.ax + ((e.bx - e.ax) * k) / n, e.az + ((e.bz - e.az) * k) / n, e.kind === EDGE.mesh ? -1 : p.own);
       }
       for (const t of p.things) check(t.x, t.z, p.own);
       if (p.car) check(p.car[0], p.car[1], p.own);

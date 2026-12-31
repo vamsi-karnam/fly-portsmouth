@@ -12,6 +12,7 @@ import { hash2 } from '../../core/rng';
 import { findFront, isMotor, type Building, type RegionIndex, type StreetIndex } from './city-index';
 import { FINISH, finishOf, isHouse, STYLE, styleOf } from './facade';
 import type { Area } from './prepare';
+import { insideRing } from './polygon';
 import { fillPolygon } from './raster';
 
 export const EDGE = { brick: 0, fence: 1, hedge: 2, low: 3, rail: 4, mesh: 5 } as const;
@@ -42,7 +43,7 @@ export interface Thing {
   /** Turn of the shape, as in SolidBuffer.at(). */
   yaw: number;
 }
-export const THING = { shed: 0, bush: 1, trampoline: 2, bins: 3, post: 4 } as const;
+export const THING = { shed: 0, bush: 1, trampoline: 2, bins: 3, post: 4, container: 5, pallets: 6 } as const;
 
 /**
  * Local frame: u along the front of the house (0 = first corner), v out to the street (0 = front wall). The plot is a
@@ -675,10 +676,74 @@ export function makePlots(cx: number, cz: number, { roads, areas, streets, edges
     p.things.push({ x, z, kind, a, b, height, rgb, yaw: Math.atan2(p.tz, p.tx) });
   }
 
+  // ---------------------------------------------------------------- yards
+
+  /** Fences around works yards, playgrounds and small courts, and what stands beside the walls of works. Not a garden: nothing is painted. */
+  function grounds(): void {
+    const p: Plot = {
+      x: 0, z: 0, tx: 1, tz: 0, nx: 0, nz: 1, u0: 0, u1: 0, back0: 0, back1: 0, front0: 0, front1: 0, w0: 0, w1: 0, rear: 0, wing: 0, seed: 0,
+      rank: 0, own: GROUND.yard, back: COVER.concrete, front: COVER.concrete, patio: 0, path: 0, drive0: 1, drive1: 0, car: null, edges: [], things: [],
+    };
+    const inner = (x: number, z: number, room: number) => x > x0 + room && z > z0 + room && x < x1 - room && z < z1 - room;
+    for (const a of areas) {
+      if (a.x1 < x0 || a.x0 > x1 || a.z1 < z0 || a.z0 > z1) continue;
+      const r = a.rings[0]!, size = ringSize(r), play = a.type === GROUND.playground;
+      if (!(play || (a.type === GROUND.pitch && size < 1500) || (a.type === GROUND.yard && size < 90_000))) continue;
+      p.own = a.type;
+      let gate = play;
+      for (let k = 0, j = r.length - 2; k < r.length; j = k, k += 2) {
+        const ex = r[k]! - r[j]!, ez = r[k + 1]! - r[j + 1]!, l = Math.hypot(ex, ez);
+        if (l < 1) continue;
+        // Half a metre inside, so the fence stands on its own ground.
+        let nx = (-ez / l) * 0.5, nz = (ex / l) * 0.5;
+        if (!insideRing(r, r[j]! + ex / 2 + nx, r[j + 1]! + ez / 2 + nz)) nx = -nx, nz = -nz;
+        const parts = Math.ceil(l / 24);
+        for (let s = 0; s < parts; s++) {
+          const ax = r[j]! + (ex * s) / parts + nx, az = r[j + 1]! + (ez * s) / parts + nz, bx = ax + ex / parts, bz = az + ez / parts;
+          if (!inner((ax + bx) / 2, (az + bz) / 2, REACH)) continue;
+          const open = gate && l / parts > 4 ? 1.4 / (l / parts) : 0;
+          if (open) gate = false;
+          line(p, ax + (bx - ax) * open, az + (bz - az) * open, bx, bz, EDGE.mesh, play ? 1 : a.type === GROUND.pitch ? 2.8 : 2.2, play ? 0x2c5a48 : 0x59645c);
+        }
+      }
+    }
+    p.own = GROUND.yard;
+    for (const b of list) {
+      if ((b.type !== BUILDING.industrial && b.type !== BUILDING.warehouse) || b.area < 250) continue;
+      const r = b.ring, h = (k: number) => hash2(b.seed * 7919 + b.index, k);
+      for (let k = 0, j = r.length - 2; k < r.length; j = k, k += 2) {
+        const ex = r[k]! - r[j]!, ez = r[k + 1]! - r[j + 1]!, l = Math.hypot(ex, ez);
+        if (l < 13 || h(k) < 0.45) continue;
+        const u = h(k + 100) < 0.5 ? 0.3 : 0.7, q = h(k + 200);
+        const box = q < 0.4, skip = q > 0.8;
+        const [half, deep] = box ? [3.03, 1.22] : skip ? [1.75, 0.85] : [1.25, 0.6];
+        let nx = -ez / l, nz = ex / l;
+        if (insideRing(r, r[j]! + ex * u + nx * 0.5, r[j + 1]! + ez * u + nz * 0.5)) nx = -nx, nz = -nz;
+        const out = deep + 0.6, x = r[j]! + ex * u + nx * out, z = r[j + 1]! + ez * u + nz * out;
+        if (!inner(x, z, REACH) || kindAt(x, z) === GROUND.garden) continue;
+        // Free along its middle and along its outer side.
+        const dx = (ex / l) * half, dz = (ez / l) * half;
+        if ([0, deep].some((o) => freeParts(x + nx * o - dx, z + nz * o - dz, x + nx * o + dx, z + nz * o + dz, p).join() !== '0,1')) continue;
+        p.things.push({
+          x, z, kind: box || skip ? THING.container : THING.pallets, a: half, b: deep, height: box ? 2.59 : skip ? 1.3 : 0.6 + h(k + 300) * 1.1,
+          rgb: box ? BOXES[Math.floor(h(k + 400) * BOXES.length)]! : skip ? 0xc79a2b : 0x9b7f5a, yaw: Math.atan2(nz, nx),
+        });
+      }
+    }
+    if (p.edges.length || p.things.length) plots.push(p);
+  }
+
   let fields: Cells;
   let markP: Int32Array;
   build(cx * CHUNK_SIZE, cz * CHUNK_SIZE);
+  grounds();
   return plots;
+}
+
+function ringSize(r: ArrayLike<number>): number {
+  let sum = 0;
+  for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) sum += r[j]! * r[i + 1]! - r[i]! * r[j + 1]!;
+  return Math.abs(sum / 2);
 }
 
 interface Sides {
@@ -698,6 +763,7 @@ const near = { distance: 0, dx: 0, dz: 0, edge: -1 };
 const BRICKS = [0x8f5140, 0x9a5b45, 0x7d4a3c, 0xa87a5c, 0x8a5a48] as const;
 const FENCES = [0x8b6b4a, 0x7c7468, 0x6d5039, 0x9b7a55, 0x5f5a50, 0x57684f, 0x84705a] as const;
 const HEDGES = [0x3f5a2c, 0x4a6632, 0x35502b, 0x566b34] as const;
+const BOXES = [0x7d3a2c, 0x2f5674, 0x3f6650, 0x8a8f90, 0x9a5b2a] as const;
 const SHEDS = [0x86694b, 0x6f5a45, 0x9a8264, 0x5d6f5a, 0x7d7a72, 0x6b7f8c] as const;
 
 /** Houses, and small shops with a yard behind them. */

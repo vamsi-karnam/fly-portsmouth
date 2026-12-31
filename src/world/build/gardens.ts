@@ -21,15 +21,16 @@ export function gardenThings(out: SolidBuffer, cx: number, cz: number, plots: re
   // In a mixed order, so when the room is gone the rest is left out evenly over the chunk.
   const own = plots.filter((p) => p.edges.length > 0 || p.things.length > 0).sort((p, q) => (p.seed % 1009) - (q.seed % 1009));
   const end = first + MOST;
-  // Sheds and short walls first: they show the most.
-  for (const bushes of [false, true]) {
+  // First what shows the most: sheds and short walls, then the tops of the walls, then bushes.
+  for (const step of [0, 1, 2]) {
     for (const p of own) {
       if (out.triangles > end - 100) return;
-      for (const t of p.things) if ((t.kind === THING.bush) === bushes && inside(t.x, t.z, cx, cz, 1)) thing(out, t, height);
+      if (step !== 1) for (const t of p.things) if ((t.kind === THING.bush) === (step === 2) && inside(t.x, t.z, cx, cz, 1)) thing(out, t, height);
+      if (step === 2) continue;
       out.at(0, 0, 0);
       for (const e of p.edges) {
         if (!inside(e.ax + e.bx, e.az + e.bz, cx, cz, 2)) continue;
-        if (bushes) trim(out, e, height);
+        if (step === 1) trim(out, e, height);
         else if (short(e)) wall(out, e, height);
       }
     }
@@ -52,7 +53,7 @@ export function driveways(cx: number, cz: number, plots: readonly Plot[]): Float
 const inside = (x: number, z: number, cx: number, cz: number, k: number) => Math.floor(x / k / CHUNK_SIZE) === cx && Math.floor(z / k / CHUNK_SIZE) === cz;
 
 const SURFACE: Record<number, number> = {
-  [EDGE.brick]: PATTERN.brick, [EDGE.fence]: PATTERN.boards, [EDGE.hedge]: PATTERN.leaves, [EDGE.low]: PATTERN.brick, [EDGE.rail]: PATTERN.brick, [EDGE.mesh]: PATTERN.none,
+  [EDGE.brick]: PATTERN.brick, [EDGE.fence]: PATTERN.boards, [EDGE.hedge]: PATTERN.leaves, [EDGE.low]: PATTERN.brick, [EDGE.rail]: PATTERN.brick,
 };
 
 /** One upright quad between two points, "o" metres to the side at the foot and "p" at the top. */
@@ -106,6 +107,12 @@ const toneOf = (e: Edge): number => 0.94 + ((e.ax * 7 + e.az * 3) & 7) * 0.02;
 function wall(out: SolidBuffer, whole: Edge, height: Height): void {
   const [nx, nz] = normalOf(whole);
   pieces(whole, height, (e, ya, yb) => {
+    if (e.kind === EDGE.mesh) {
+      // Wire is too thin to draw: the rails show the fence, and the posts come from close by.
+      out.paint(e.rgb);
+      for (const y of [0.12, e.height - 0.05]) sheet(out, e, nx, nz, 0, 0, ya, yb, y, y + 0.05);
+      return;
+    }
     out.paint(e.rgb, 0, toneOf(whole)).pattern(SURFACE[e.kind]!);
     if (e.kind === EDGE.hedge) {
       for (const s of [1, -1]) sheet(out, e, nx, nz, 0.38 * s, 0.28 * s, ya, yb, FOOT, e.height);
@@ -125,16 +132,20 @@ function trim(out: SolidBuffer, whole: Edge, height: Height): void {
   const [nx, nz, l] = normalOf(whole);
   const { kind } = whole;
   if (kind === EDGE.hedge) return;
-  pieces(whole, height, (e, ya, yb) => {
+  if (kind !== EDGE.mesh) pieces(whole, height, (e, ya, yb) => {
     const top = solidTop(e), fence = kind === EDGE.fence;
     out.paint(fence ? e.rgb : COPING, 0, 0.88);
     lid(out, e, nx, nz, fence ? 0.045 : 0.15, ya + top + 0.02, yb + top + 0.02);
   });
-  if (kind !== EDGE.rail) return;
-  out.paint(RAILING);
-  for (let k = 0, n = Math.min(14, Math.round(l / 0.4)); k <= n; k++) {
+  // Bars of a railing, or the posts of a wire fence.
+  const wire = kind === EDGE.mesh && whole.height > 1.5;
+  if (kind !== EDGE.rail && kind !== EDGE.mesh) return;
+  out.paint(kind === EDGE.rail ? RAILING : whole.rgb);
+  const half = wire ? 0.035 : 0.02;
+  for (let k = 0, n = wire ? Math.ceil(l / 3) : Math.min(kind === EDGE.rail ? 14 : 80, Math.round(l / (kind === EDGE.rail ? 0.4 : 0.3))); k <= n; k++) {
     const s = (k / n) * l, x = whole.ax + nz * s, z = whole.az - nx * s, y = height(x, z);
-    sheet(out, { ...whole, ax: x - nz * 0.02, az: z + nx * 0.02, bx: x + nz * 0.02, bz: z - nx * 0.02 }, nx, nz, 0, 0, y, y, 0.3, whole.height);
+    sheet(out, { ...whole, ax: x - nz * half, az: z + nx * half, bx: x + nz * half, bz: z - nx * half }, nx, nz, 0, 0, y, y, kind === EDGE.rail ? 0.3 : 0, whole.height);
+    if (wire) sheet(out, { ...whole, ax: x - nx * half, az: z - nz * half, bx: x + nx * half, bz: z + nz * half }, nz, -nx, 0, 0, y, y, 0, whole.height);
   }
 }
 
@@ -173,6 +184,14 @@ function thing(out: SolidBuffer, t: Thing, height: Height): void {
     out.paint(0x16181b).tube(0, 0, h - 0.02, h, a * 0.82, a * 0.82, 10, true);
     out.paint(0x4a4f54);
     for (let k = 0; k < 3; k++) out.bar(Math.cos(k * 2.1) * a * 0.9, 0, Math.sin(k * 2.1) * a * 0.9, Math.cos(k * 2.1) * a * 0.9, h - 0.05, Math.sin(k * 2.1) * a * 0.9, 0.03);
+  } else if (t.kind === THING.container) {
+    // A steel box, or an open skip when it is low.
+    const skip = h < 2;
+    out.paint(t.rgb).pattern(PATTERN.boards).box(0, h / 2 + 0.05, 0, b * 2, h - 0.1, a * 2);
+    if (skip) out.paint(0x6d6459).box(0, h + 0.02, 0, b * 1.7, 0.1, a * 1.8);
+  } else if (t.kind === THING.pallets) {
+    out.paint(t.rgb).pattern(PATTERN.boards);
+    for (const [s, k] of [[-1, 1], [1, 0.6]] as const) out.box(0, (h * k) / 2, s * a * 0.5, b * 1.8, h * k, a * 0.86);
   } else if (t.kind === THING.post) {
     out.paint(t.rgb, 0, 0.92).pattern(PATTERN.brick).box(0, h / 2 - 0.1, 0, a * 2, h + 0.2, a * 2);
   } else {
