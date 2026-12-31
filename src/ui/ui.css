@@ -398,6 +398,7 @@
 .map-stage { position: absolute; z-index: 0; inset: 0; overflow: hidden; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
 .map-stage:active { cursor: grabbing; }
 .ui .map-stage:focus-visible { outline-width: 2px; outline-offset: -2px; }
+.map-small { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .map-sheet { position: absolute; left: 0; top: 0; transform-origin: 0 0; opacity: 0; transition: opacity var(--soft-move); }
 .map-sheet.ready { opacity: 1; }
 /* Names and icons wait for the paper that they stand on. */
