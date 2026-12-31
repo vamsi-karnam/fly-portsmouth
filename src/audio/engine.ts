@@ -32,6 +32,7 @@ export class Engine {
   readonly voices: Voices;
   private bells!: Shots;
   private quiet!: Shots;
+  private fireworks!: Shots;
   murmur!: Murmur;
   private flight!: FlightSound;
   private readonly rng: Rng;
@@ -63,6 +64,8 @@ export class Engine {
     // Bells and waves overlap by nature. They get their own room, so they never push out a horn.
     this.bells = new Shots(audio, ear, false, small ? 8 : 14);
     this.quiet = new Shots(audio, ear, hrtf, small ? 6 : 10);
+    // At the tower a bang is on its way for five seconds, so many of them wait here at the same time.
+    this.fireworks = new Shots(audio, ear, false, small ? 10 : 20);
     this.gulls = new Gulls(audio, this.quiet, rng);
     this.voices.connect(audio, mixer.voices, hrtf);
     const murmur = (this.murmur = new Murmur(audio, this.voices.packs));
@@ -153,7 +156,11 @@ export class Engine {
     const vary = e.vary ?? 0;
     const rate = vary ? this.rng.range(1 - vary, 1 + vary) : 1;
     if (!at || SCREEN_SOUNDS.has(id)) this.shots.flat(buffer, SCREEN_SOUNDS.has(id) ? mixer.screens : mixer.world, { gain: e.gain * gain, rate });
-    else this.shots.at(buffer, mixer.world, at.x, at.y, at.z, { gain: e.gain * gain, rate, full: e.full, reach: e.reach });
+    else (e.show ? this.fireworks : this.shots).at(buffer, mixer.world, at.x, at.y, at.z, { gain: e.gain * gain, rate, full: e.full, reach: e.reach, late: e.late });
+  }
+
+  hushFireworks(): void {
+    this.fireworks.clear();
   }
 
   /** Two systems can report the same thing, one by a message and one by a call. It must sound once. */
@@ -207,6 +214,7 @@ export class Engine {
     this.shots.update(t);
     this.quiet.update(t);
     this.bells.update(t);
+    this.fireworks.update(t);
 
     if (env.clock.warping !== this.warping) {
       this.warping = env.clock.warping;
@@ -214,9 +222,9 @@ export class Engine {
     }
     for (let i = this.later.length - 1; i >= 0; i--) if (this.age >= this.later[i]!.at) this.later.splice(i, 1)[0]!.run();
     if (this.age > 8 && !this.stocked) {
-      // Everything that must answer at once is made before somebody asks for it. Thunder waits for its weather.
+      // Everything that must answer at once is made before somebody asks for it. Thunder waits for its weather, and fireworks for their night.
       this.stocked = true;
-      for (const e of Object.values(EFFECTS)) if (e.sound !== 'thunder') e.takes ? this.bank.wantTakes(e.sound, e.takes) : this.bank.want(e.sound);
+      for (const e of Object.values(EFFECTS)) if (!e.rare) e.takes ? this.bank.wantTakes(e.sound, e.takes) : this.bank.want(e.sound);
     }
     // The talk of the streets comes when the first rush of the start is over.
     if (this.age > 6 && this.voices.packs[0]!.loaded) void this.voices.packs[1]!.load();

@@ -153,6 +153,10 @@ export class Audio implements GameSystem, AudioApi {
     this.engine!.play(id, at, gain);
   }
 
+  hushFireworks(): void {
+    this.engine?.hushFireworks();
+  }
+
   say(group: LineGroup, at: Position, voice: number): string | null {
     return this.engine?.say(group, at, voice, this.running) ?? null;
   }

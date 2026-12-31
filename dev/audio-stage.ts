@@ -71,7 +71,7 @@ export class Stage {
     } as never as Stage['env']);
     const player = (this.player = { position: new Vector3(-69, 170.5, 64), velocity: new Vector3(), yaw: 0, mode: 'perched', view: 'third', airspeed: 0, carrier: null });
     const life = (this.life = { bustle: 0, stats: { people: 0, vehicles: 0, boats: 0 } });
-    const audio = { muted: false, volume: 0.8, unlock() {}, play: (id: SoundId, at?: Vector3, gain?: number) => this.engine.play(id, at, gain), say: () => null } as AudioApi;
+    const audio = { muted: false, volume: 0.8, unlock() {}, play: (id: SoundId, at?: Vector3, gain?: number) => this.engine.play(id, at, gain), say: () => null, hushFireworks() {} } as AudioApi;
     this.ctx = {
       camera: new PerspectiveCamera(), city, events: new EventBus(), quality: { ...detectQuality(quality), touch: quality === 'low' }, options: { ...readOptions(''), seed },
       time: 0, paused: false, env, world: makeWorld(city, () => env.tide), player,

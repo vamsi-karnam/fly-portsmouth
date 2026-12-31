@@ -1,6 +1,7 @@
 /** All sounds that the game makes by code. A worker runs these recipes when a sound is needed for the first time. */
 import { level, seamless, type Samples } from './dsp';
 import * as E from './effects';
+import * as F from './fireworks';
 import * as M from './engines';
 import * as H from './horns';
 import * as T from './music';
@@ -67,6 +68,10 @@ export const RECIPES: Readonly<Record<string, Recipe>> = {
   gulp: mono(24000, E.gulp),
   ...takes('crunch', 2, 32000, (r, k) => E.crunch(r, k + 1)),
   ...takes('splash', 2, 24000, (r, k) => E.splash(r, k + 1)),
+  ...takes('firework-lift', 3, 16000, (r, k) => F.lift(r, k + 1)),
+  ...takes('firework-burst', 4, 24000, (r, k) => F.burst(r, k + 1, false)),
+  ...takes('firework-boom', 2, 24000, (r, k) => F.burst(r, k + 1, true)),
+  ...takes('firework-crackle', 2, 32000, (r, k) => F.crackle(r, k + 1)),
   shutter: mono(32000, E.shutter),
   'clock-swish': mono(24000, E.clockSwish),
   'city-hum': { rate: 8000, make: (r) => pair((c) => level(seamless(E.cityHum(r, c), r, 3), -22)) },
