@@ -3,9 +3,10 @@ import { ROAD_FLAG, type RoadData } from '../../core/city';
 import type { SurfaceHit } from '../../core/contracts';
 import { insideRing } from '../../world/build/polygon';
 import type { Footing } from './people';
+import { Walls, type Outlines } from './walls';
 
 /** The part of the world that this needs. */
-export interface Floor {
+export interface Floor extends Outlines {
   groundHeight(x: number, z: number): number;
   roadHeight(edge: number, at: number): number;
   isWater(x: number, z: number): boolean;
@@ -15,14 +16,22 @@ export interface Floor {
 const GROUND = 1, BRIDGE = 2, DECK = 3, NONE = 4;
 /** Highest pier or quay, metres above the datum. */
 const HIGHEST = 9.5;
+/** Steps, ramps and stages up to this height are a part of the way, metres. */
+const LOW = 0.9;
+/** Decks of landmarks that a way leads to, and old sea walls with a walk on top. */
+const DECKS = /etty|anding|pontoon/, WALKS = /Walls|Battery/;
 
 export class CityFooting implements Footing {
+  readonly walls: Walls;
   private readonly kind: Uint8Array;
+  /** Height of the deck of piers and pontoons at their lowest place: a kiosk on a pier is not its floor. */
+  private readonly decks = new Map<number, number>();
   private level = NaN;
   private closed: readonly (readonly number[])[] = [];
 
   constructor(private readonly roads: RoadData, private readonly world: Floor) {
     this.kind = new Uint8Array(roads.count);
+    this.walls = new Walls(world);
   }
 
   /** Paths on the shore are under water at high tide, so look again when the sea has moved. */
@@ -43,19 +52,49 @@ export class CityFooting implements Footing {
     const { roads, world } = this;
     if (roads.flags[edge]! & ROAD_FLAG.bridge) return BRIDGE;
     const { start, xs, zs } = roads.lines;
-    let kind = GROUND;
+    let kind = GROUND, deck = HIGHEST, all = true;
     for (let k = start[edge]!; k + 1 < start[edge + 1]!; k++) {
       const dx = xs[k + 1]! - xs[k]!, dz = zs[k + 1]! - zs[k]!;
       const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 6));
       for (let i = 0; i <= n; i++) {
         const x = xs[k]! + (dx * i) / n, z = zs[k]! + (dz * i) / n;
         for (const ring of this.closed) if (insideRing(ring, x, z)) return NONE;
-        if (!world.isWater(x, z)) continue;
-        if (world.surface(x, z, HIGHEST).kind === 'water') return NONE;
-        kind = DECK;
+        if (world.isWater(x, z)) {
+          const hit = world.surface(x, z, HIGHEST);
+          if (hit.kind === 'water') return NONE;
+          deck = Math.min(deck, hit.y);
+          kind = DECK;
+          continue;
+        }
+        const ground = world.groundHeight(x, z), label = world.surface(x, z, HIGHEST).label ?? '';
+        const { y } = world.surface(x, z, DECKS.test(label) ? HIGHEST : ground + LOW);
+        if (label && y > ground + 0.5) {
+          deck = Math.min(deck, y);
+          kind = DECK;
+        }
+        all &&= WALKS.test(label);
       }
     }
+    if (all && this.isLevel(edge)) {
+      deck = HIGHEST;
+      kind = DECK;
+    }
+    if (kind === DECK) this.decks.set(edge, deck);
     return kind;
+  }
+
+  /** True when the top of an old wall has no gap along a way. */
+  private isLevel(edge: number): boolean {
+    const { start, xs, zs } = this.roads.lines;
+    for (let k = start[edge]!, last = NaN; k + 1 < start[edge + 1]!; k++) {
+      const dx = xs[k + 1]! - xs[k]!, dz = zs[k + 1]! - zs[k]!, n = Math.ceil(Math.hypot(dx, dz)) || 1;
+      for (let i = 0; i <= n; i++) {
+        const { y } = this.world.surface(xs[k]! + (dx * i) / n, zs[k]! + (dz * i) / n, HIGHEST);
+        if (Math.abs(y - last) > 0.6) return false;
+        last = y;
+      }
+    }
+    return true;
   }
   private of(edge: number): number {
     return this.kind[edge] || (this.kind[edge] = this.look(edge));
@@ -69,12 +108,13 @@ export class CityFooting implements Footing {
     const { world } = this;
     const kind = edge < 0 ? (world.isWater(x, z) ? DECK : GROUND) : this.of(edge);
     if (kind === BRIDGE) return world.roadHeight(edge, at);
-    if (kind === DECK) return world.surface(x, z, Math.min(HIGHEST, y + 1.6)).y;
+    if (kind === DECK) return world.surface(x, z, Math.min((this.decks.get(edge) ?? HIGHEST) + 1.6, HIGHEST, y + 1.6)).y;
     return world.groundHeight(x, z);
   }
 
-  free(x: number, z: number): boolean {
+  /** False over water and inside of walls. */
+  free(x: number, z: number, room = 0): boolean {
     const { world } = this;
-    return !world.isWater(x, z) && world.surface(x, z).y - world.groundHeight(x, z) < 0.5;
+    return !world.isWater(x, z) && this.walls.gap(x, world.groundHeight(x, z), z) >= room;
   }
 }

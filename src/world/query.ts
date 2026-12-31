@@ -1,6 +1,6 @@
 /** Height, surface and collision queries on the static city. No rendering here. */
 import { Vector3 } from 'three';
-import { BUILDING_FLAG, GROUND, REGION_SIZE, ROOF, type CityStore, type RegionData } from '../core/city';
+import { BUILDING, BUILDING_FLAG, GROUND, REGION_SIZE, ROOF, type CityStore, type RegionData } from '../core/city';
 import type { SurfaceHit, SurfaceKind, WorldQuery } from '../core/contracts';
 import { edgeWall } from './build/facade';
 import { bilinear as smoothAt, inGrid, triangleHeight, type HeightGrid } from './build/heights';
@@ -168,7 +168,29 @@ export class CityQuery implements WorldQuery {
     return this.groundHeight(xs[k]! + (xs[k + 1]! - xs[k]!) * t, zs[k]! + (zs[k + 1]! - zs[k]!) * t);
   }
 
+  /** Goes up with every new building and solid. */
+  built = 0;
+
+  /**
+   * The walls near the line from a to b, for people on foot: all outlines within one metre, and some more. One outline can come twice.
+   * A roof on posts has no walls. The last number tells how far bay windows stand out from the first wall (bays() in build/buildings.ts).
+   */
+  outlines(ax: number, az: number, bx: number, bz: number, visit: (xs: ArrayLike<number>, zs: ArrayLike<number>, from: number, to: number, bottom: number, top: number, bay: number) => void): void {
+    const i1 = Math.floor(Math.max(ax, bx) / CELL), j0 = Math.floor(Math.min(az, bz) / CELL), j1 = Math.floor(Math.max(az, bz) / CELL);
+    for (let i = Math.floor(Math.min(ax, bx) / CELL); i <= i1; i++) {
+      for (let j = j0; j <= j1; j++) {
+        const key = cellKey(i, j);
+        for (const { region: r, index: k } of this.cells.get(key) ?? []) {
+          if (r.type[k] === BUILDING.canopy) continue;
+          visit(r.rings.xs, r.rings.zs, r.rings.start[k]!, r.rings.start[k + 1]!, r.base[k]! - 2, r.base[k]! + Math.max(1.8, r.eaves[k]!), r.flags[k]! & BUILDING_FLAG.bay ? 0.62 : 0);
+        }
+        for (const s of this.solids.get(key) ?? []) visit(s.xs, s.zs, 0, s.xs.length, s.bottom, s.top, 0);
+      }
+    }
+  }
+
   addRegion(region: RegionData): void {
+    this.built++;
     const { start, xs, zs } = region.rings;
     for (let index = 0; index < region.count; index++) {
       // The hand-made models bring their own solids.
@@ -183,6 +205,7 @@ export class CityQuery implements WorldQuery {
   }
 
   addSolid(solid: Solid): void {
+    this.built++;
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let k = 0; k < solid.xs.length; k++) {
       x0 = Math.min(x0, solid.xs[k]!); x1 = Math.max(x1, solid.xs[k]!);

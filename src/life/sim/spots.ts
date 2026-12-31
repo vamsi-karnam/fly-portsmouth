@@ -54,8 +54,8 @@ export interface Spot {
 export interface GroundInfo {
   height(x: number, z: number): number;
   type(x: number, z: number): number;
-  /** False where a building stands. */
-  free(x: number, z: number): boolean;
+  /** False where a building stands, or closer than "room" to it. */
+  free(x: number, z: number, room?: number): boolean;
   /** Sea level now. */
   tide(): number;
 }
@@ -135,7 +135,7 @@ export class Spots {
         if (this.closed.has(key)) return;
         const made = make();
         if (made) {
-          for (let k = made.slots.length - 1; k >= 0; k--) if (!this.ground.free(made.slots[k]!.x, made.slots[k]!.z)) made.slots.splice(k, 1);
+          for (const list of [made.slots, made.things]) for (let k = list.length - 1; k >= 0; k--) if (!this.ground.free(list[k]!.x, list[k]!.z, 0.24)) list.splice(k, 1);
         }
         if (!made?.slots.length) {
           this.closed.add(key);

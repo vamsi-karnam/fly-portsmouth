@@ -490,6 +490,7 @@ export class Street {
     if (w && (w.leaving || !this.people.people.includes(w))) this.warden = null;
     else if (w && this.level < 3) {
       w.goal = null;
+      this.people.calm(w);
       this.warden = null;
     } else if (w) {
       const at = player.position;

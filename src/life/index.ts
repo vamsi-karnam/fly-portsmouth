@@ -187,10 +187,10 @@ export class Life implements GameSystem, LifeApi {
     this.footing = footing;
     footing.close(this.closed);
     const ways = new Walkways(net, places);
-    ways.isFree = (x, z) => footing.free(x, z) || world.isWater(x, z);
     yield* ways.prepare();
+    ways.use({ walls: footing.walls, height: (e, at, x, z) => footing.height(e, at, x, z, 1e3), dry: (x, z) => !world.isWater(x, z) });
     const spots = new Spots(ways, places, {
-      height: heights.height, type: (x, z) => world.groundType(x, z), free: (x, z) => footing.free(x, z), tide: () => ctx.env.tide,
+      height: heights.height, type: (x, z) => world.groundType(x, z), free: (x, z, room) => footing.free(x, z, room), tide: () => ctx.env.tide,
     });
     yield* spots.prepare(ground);
     const people = new People(ways, spots, traffic, footing, ctx.options.seed);

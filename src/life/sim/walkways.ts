@@ -6,6 +6,7 @@
  * "side" is +1 on the right of an edge and -1 on the left, seen from node a to node b. No rendering here.
  */
 import { PLACE, ROAD, ROAD_FLAG, type PlaceData, type RoadData } from '../../core/city';
+import { Bends, ROOM, type Site } from './bends';
 import type { Place } from './demand';
 import type { Crossing, Network } from './network';
 import { clamp } from './path';
@@ -57,11 +58,6 @@ export interface Exit {
   weight: number;
 }
 
-/** Height of the walking surface, or NaN where nobody can walk. */
-export interface Footing {
-  height(edge: number, at: number, x: number, z: number): number;
-}
-
 const cellOf = (x: number, z: number): number => (Math.floor(x / CELL) + 1024) * 4096 + Math.floor(z / CELL) + 1024;
 
 export class Walkways {
@@ -85,10 +81,8 @@ export class Walkways {
   /** How much food there is around a sample, 0 to 1. */
   readonly sampleFood: Float32Array;
   readonly exits: Exit[] = [];
-  /** False where a building stands. Set when the buildings are known. */
-  isFree: (x: number, z: number) => boolean = () => true;
-  /** Free part of each pavement: 0 = not checked yet, 1 = all of it, 2 = the half at the kerb, 3 = only the kerb. */
-  private readonly room: Uint8Array;
+  private site: Site | null = null;
+  private bends: Bends | null = null;
   private used = 0;
 
   constructor(private readonly net: Network, private readonly places: PlaceData) {
@@ -96,7 +90,6 @@ export class Walkways {
     this.length = net.topology.length;
     this.pull = new Float32Array(r.count * C);
     this.bearing = new Float32Array(r.count * 2);
-    this.room = new Uint8Array(r.count * 2);
     const nodes = r.nodeX.length;
     this.start = new Uint32Array(nodes + 1);
     this.ends = new Uint32Array(r.count * 2);
@@ -142,27 +135,92 @@ export class Walkways {
     if (this.isFoot(e)) return side * lane * Math.max(0.15, half - 0.45);
     const paved = (this.roads.flags[e]! & (side > 0 ? ROAD_FLAG.pavementRight : ROAD_FLAG.pavementLeft)) !== 0;
     if (!paved) return side * (half - 0.45);
-    const wide = pavement(this.roads.cls[e]!);
-    const room = this.room[e * 2 + (side > 0 ? 1 : 0)] || this.measure(e, side, half, wide);
-    return side * (half + (room === 1 ? wide * (0.42 + 0.34 * lane) : room === 2 ? wide * (0.3 + 0.16 * lane) : 0.32 + 0.12 * lane));
+    // A bridge has less room, with a parapet at its side (deckHalf in src/world/build/structures.ts).
+    return side * (half + Math.min(pavement(this.roads.cls[e]!) * (0.42 + 0.34 * lane), this.roads.flags[e]! & ROAD_FLAG.bridge ? 1.2 : 9));
   }
 
-  /** In some narrow streets the house fronts stand on the painted pavement. */
-  private measure(e: number, side: 1 | -1, half: number, wide: number): number {
-    const length = this.length[e]!;
-    const n = Math.min(12, Math.max(2, Math.round(length / 9)));
-    let room = 1;
-    for (const [level, share] of [[1, 0.86], [2, 0.6]] as const) {
-      let blocked = 0;
-      for (let i = 1; i <= n; i++) {
-        const p = this.net.edgePoint(e, (length * i) / (n + 1));
-        const o = (half + wide * share) * side;
-        if (!this.isFree(p.x - p.tz * o, p.z + p.tx * o)) blocked++;
-      }
-      if (blocked <= n * 0.12) break;
-      room = level + 1;
+  // ---------------------------------------------------------------- walls
+
+  /** From now on nobody plans a way through a wall. Without it all ways are open. */
+  use(site: Site): void {
+    this.site = site;
+    this.bends = new Bends(this, site);
+  }
+
+  /** Looks at the ways again now and then, and soon after the world has got new walls. */
+  refresh(dt: number): void {
+    this.bends?.refresh(dt);
+  }
+
+  /** The offset of a lane at one place, or NaN where nobody gets through. */
+  offsetAt(e: number, side: 1 | -1, lane: number, at: number): number {
+    const way = this.bends?.of(e, side, lane);
+    if (!way) return this.offset(e, side, lane);
+    const s = clamp(at / (this.length[e]! || 1), 0, 1) * (way.length - 1), k = Math.min(way.length - 2, Math.floor(s));
+    return s - k < 0.01 ? way[k]! : way[k]! + (way[k + 1]! - way[k]!) * (s - k);
+  }
+
+  /** Where a person stands on a way. NaN where nobody can. */
+  spot(e: number, side: 1 | -1, lane: number, at: number): { x: number; z: number } {
+    const p = this.point(e, clamp(at, 0, this.length[e]!)), o = this.offsetAt(e, side, lane, at);
+    return { x: p.x - p.tz * o, z: p.z + p.tx * o };
+  }
+
+  point(e: number, at: number): { x: number; z: number; tx: number; tz: number } {
+    return this.net.edgePoint(e, at);
+  }
+
+  /** Appends the line of a lane between two distances, past all walls. Returns the distance where it ends: before "to" when nobody gets through. */
+  walk(e: number, side: 1 | -1, lane: number, from: number, to: number, out: number[]): number {
+    const way = this.bends?.of(e, side, lane);
+    if (!way) {
+      this.trace(e, this.offset(e, side, lane), from, to, out);
+      return to;
     }
-    return (this.room[e * 2 + (side > 0 ? 1 : 0)] = room);
+    const n = way.length - 1, step = this.length[e]! / n, up = to >= from ? 1 : -1;
+    let end = from;
+    const add = (at: number): boolean => {
+      const p = this.spot(e, side, lane, at);
+      if (Number.isNaN(p.x)) return false;
+      out.push(p.x, p.z, at);
+      end = at;
+      return true;
+    };
+    if (!add(from)) return from;
+    for (let k = up > 0 ? Math.ceil(from / step + 0.2) : Math.floor(from / step - 0.2); k >= 0 && k <= n && (to - k * step) * up > 0.3; k += up) if (!add(k * step)) return end;
+    add(to);
+    return end;
+  }
+
+  /** True when a person can walk over the road here, from pavement to pavement. */
+  canCross(e: number, side: 1 | -1, lane: number, at: number): boolean {
+    if (!this.site) return true;
+    const a = this.spot(e, side, lane, at), b = this.spot(e, -side as 1 | -1, lane, at);
+    return !Number.isNaN(a.x + b.x) && this.site.walls.clear(a.x, a.z, b.x, b.z, this.site.height(e, at, a.x, a.z), ROOM * 0.8);
+  }
+
+  /**
+   * The corner from one way to the next one for a person: see corner(). Where a wall stands in the way, the person goes closer
+   * to the middle of the junction. Returns false when that does not help.
+   */
+  turn(from: number, side: 1 | -1, to: number, toSide: 1 | -1, lane: number, out: { x: number; z: number; leave: number; join: number }): boolean {
+    const e = from >> 1, w = to >> 1, first = from & 1 ? this.length[e]! : 0, last = to & 1 ? this.length[w]! : 0;
+    const a = this.offsetAt(e, side, lane, first), b = this.offsetAt(w, toSide, lane, last);
+    if (Number.isNaN(a + b)) return false;
+    this.corner(from, from & 1 ? -a : a, to, to & 1 ? -b : b, out);
+    const { site } = this;
+    if (!site) return true;
+    const node = from & 1 ? this.roads.b[e]! : this.roads.a[e]!, nx = this.roads.nodeX[node]!, nz = this.roads.nodeZ[node]!;
+    const { x, z } = out;
+    const p = this.spot(e, side, lane, Math.abs(first - out.leave)), q = this.spot(w, toSide, lane, Math.abs(last - out.join));
+    const y = site.height(e, first, nx, nz);
+    // Only people on footways go right through the middle.
+    for (const k of this.isFoot(e) && this.isFoot(w) ? [0, 0.3, 0.6, 1] : [0, 0.25, 0.5]) {
+      out.x = x + (nx - x) * k;
+      out.z = z + (nz - z) * k;
+      if (site.walls.clear(p.x, p.z, out.x, out.z, y, ROOM * 0.8) && site.walls.clear(out.x, out.z, q.x, q.z, y, ROOM * 0.8)) return true;
+    }
+    return false;
   }
 
   *prepare(): Generator<void> {

@@ -6,11 +6,13 @@
  * Deterministic: fixed steps, seeded, no rendering, no clock of its own.
  */
 import { Rng } from '../../core/rng';
+import { TOUCH } from './bends';
 import { footLevel, ramp, type Conditions } from './demand';
 import { clamp, wrapAngle } from './path';
 import { dress, isChild, Person, taste, type Arms, type Food, type Look, type Taste } from './person';
 import type { Slot, Spot, Spots, Thing } from './spots';
 import type { Traffic, Vehicle, Viewer } from './traffic';
+import type { Walls } from './walls';
 import { CATEGORIES, SAMPLE, type Walkways } from './walkways';
 
 /** The gull, as people see it. */
@@ -30,7 +32,9 @@ export interface Footing {
   height(edge: number, at: number, x: number, z: number, y: number): number;
   /** False where the map has a way that nobody can walk on, for example over open water. */
   firm(edge: number): boolean;
-  free(x: number, z: number): boolean;
+  /** False over water, inside of a wall, and closer than "room" to one. */
+  free(x: number, z: number, room?: number): boolean;
+  readonly walls: Walls;
 }
 
 /** Food that lies on the ground. */
@@ -52,6 +56,8 @@ const HUNT = 45;
 const AWAY = [0, 0.7, -0.7, 1.25, -1.25] as const;
 const STEP_AHEAD = 0.9;
 const LOOKS_AT_GULL = 11;
+/** Seconds against a wall until somebody turns round. */
+const BUMP = 0.7;
 
 const out = { x: 0, z: 0, leave: 0, join: 0 };
 
@@ -209,7 +215,8 @@ export class People {
       const side = rng.chance(0.5) ? 1 : -1;
       if (!ways.hasSide(e, side)) continue;
       const at = clamp(ways.sampleAt[i]! + rng.range(-SAMPLE / 2, SAMPLE / 2), 0.2, ways.lengthOf(e) - 0.2);
-      return this.spawnAt(e, side, at, i);
+      const n = this.spawnAt(e, side, at, i);
+      if (n) return n;
     }
     return 0;
   }
@@ -235,11 +242,14 @@ export class People {
     };
     set(p);
     p.dir = rng.chance(0.5) ? 1 : -1;
-    const line: number[] = [];
-    ways.trace(e, ways.offset(e, side, p.lane), at, at, line);
-    p.x = p.lastX = line[0]!;
-    p.z = p.lastZ = line[1]!;
+    const spot = ways.spot(e, side, p.lane, at);
+    p.x = p.lastX = spot.x;
+    p.z = p.lastZ = spot.z;
     p.y = p.lastY = this.footing.height(e, at, p.x, p.z, 1e3);
+    if (Number.isNaN(p.x) || !this.stands(p)) {
+      this.remove(this.people.length - 1);
+      return 0;
+    }
     let n = 1;
     if (kind < (t.shore ? 0.07 : 0.035) * morning * (t.night ? 0.3 : 1)) {
       // A runner.
@@ -312,6 +322,11 @@ export class People {
       } else if (food === 'ice cream' || (food && rng.chance(0.4))) this.giveFood(f, 'ice cream');
     }
     this.plan(p);
+    // A corner between two houses that leads nowhere is no place for a walk.
+    if (!p.next && !p.kerb && Math.hypot(p.path[p.path.length - 3]! - p.x, p.path[p.path.length - 2]! - p.z) < 5) {
+      for (let k = 0; k < n; k++) this.remove(this.people.length - 1);
+      return 0;
+    }
     const [nx, nz] = [p.path[3] ?? p.x, p.path[4] ?? p.z];
     p.yaw = p.lastYaw = Math.atan2(nx - p.x, -(nz - p.z));
     for (const f of p.friends) {
@@ -320,6 +335,10 @@ export class People {
       f.x = f.lastX = f.besideX;
       f.z = f.lastZ = f.besideZ;
       f.y = f.lastY = p.y;
+      if (!this.stands(f)) {
+        f.x = f.lastX = p.x;
+        f.z = f.lastZ = p.z;
+      }
       f.yaw = f.lastYaw = p.yaw;
     }
     return n;
@@ -343,6 +362,26 @@ export class People {
     const cos = Math.cos(p.yaw), sin = Math.sin(p.yaw);
     f.besideX = p.x + cos * gapSide * s - sin * gapBack;
     f.besideZ = p.z + sin * gapSide * s + cos * gapBack;
+    // Between two walls one goes behind the other.
+    if (p.id % 6 === this.turn || !f.x) f.behind = !this.footing.walls.clear(p.x, p.z, f.besideX, f.besideZ, p.y, TOUCH);
+    if (!f.behind) return;
+    f.besideX = p.x - sin * (0.85 + gapBack * 0.8);
+    f.besideZ = p.z + cos * (0.85 + gapBack * 0.8);
+  }
+
+  /** True when nothing of the person is inside a wall. */
+  private stands(p: { x: number; y: number; z: number }): boolean {
+    return this.footing.walls.gap(p.x, p.y, p.z) >= TOUCH;
+  }
+
+  /** True when a person can walk straight to a point. */
+  private open(p: { x: number; y: number; z: number }, x: number, z: number): boolean {
+    return this.footing.walls.clear(p.x, p.z, x, z, p.y, TOUCH * 0.8);
+  }
+
+  /** True when a way is much higher or lower than a person: a quay and the pontoon below it are two places. */
+  private apart(p: Person, edge: number, at: number, { x, z }: { x: number; z: number }): boolean {
+    return Math.abs(this.footing.height(edge, at, x, z, 1e3) - p.y) > 1.2;
   }
 
   private fillSpot(viewer: Viewer, anywhere: boolean): number {
@@ -453,7 +492,6 @@ export class People {
     const { ways, rng } = this;
     const e = p.edge;
     const length = ways.lengthOf(e);
-    const offset = ways.offset(e, p.side, p.lane);
     p.path.length = 0;
     p.path.push(p.x, p.z, p.at);
     p.corner = p.part = 0;
@@ -478,10 +516,10 @@ export class People {
           kerb = there < here - 20 ? { crossing: null, at: clamp(p.at + p.dir * 2, Math.min(1.5, length / 2), Math.max(length - 1.5, length / 2)) } : null;
         }
       }
-      if (kerb && ways.hasSide(e, -p.side as 1 | -1)) {
+      const spread = kerb ? clamp(kerb.at + (p.lane - 0.5) * 1.7, 0, length) : 0;
+      if (kerb && ways.hasSide(e, -p.side as 1 | -1) && ways.canCross(e, p.side, p.lane, spread)) {
+        if (ways.walk(e, p.side, p.lane, p.at, spread, p.path) !== spread) return;
         p.kerb = kerb;
-        const spread = clamp(kerb.at + (p.lane - 0.5) * 1.7, 0, length);
-        ways.trace(e, offset, p.at, spread, p.path);
         this.kerbPoint(e, p.side, spread, p.path);
         return;
       }
@@ -499,26 +537,35 @@ export class People {
       }
       sum += x.weight;
     }
-    if (sum <= 0) {
-      // The end of the way: turn round.
-      ways.trace(e, offset, p.at, node, p.path);
-      return;
+    // A corner with a wall in it is no way on: take another one.
+    let pick: (typeof exits)[number] | null = null;
+    while (sum > 1e-12) {
+      let r = rng.next() * sum;
+      for (const x of exits) {
+        r -= x.weight;
+        if (x.weight > 0) pick = x;
+        if (r <= 0) break;
+      }
+      if (!pick || (this.level(e, from, pick.end) && ways.turn(from, p.side, pick.end, pick.side, p.lane, out))) break;
+      sum -= pick.weight;
+      pick.weight = 0;
+      pick = null;
     }
-    let r = rng.next() * sum;
-    let pick = exits[0]!;
-    for (const x of exits) {
-      r -= x.weight;
-      if (x.weight > 0) pick = x;
-      if (r <= 0) break;
-    }
-    p.next = { ...pick };
-    const to = pick.end >> 1;
-    ways.corner(from, p.dir > 0 ? -offset : offset, pick.end, (pick.end & 1 ? -1 : 1) * ways.offset(to, pick.side, p.lane), out);
-    const leave = p.dir > 0 ? length - out.leave : out.leave;
+    // The end of the way, or a place where nobody gets through: turn round there.
+    const leave = pick ? (p.dir > 0 ? length - out.leave : out.leave) : node;
     // Already past the corner: go straight to it.
-    if ((leave - p.at) * p.dir > 0.3) ways.trace(e, offset, p.at, leave, p.path);
+    if ((leave - p.at) * p.dir > 0.3 && ways.walk(e, p.side, p.lane, p.at, leave, p.path) !== leave) return;
+    if (!pick) return;
+    p.next = { ...pick };
     p.path.push(out.x, out.z, leave);
     p.next.weight = out.join;
+  }
+
+  /** A walk on top of an old wall has no steps to the street below. */
+  private level(e: number, from: number, to: number): boolean {
+    const { ways, footing } = this;
+    const { x, z } = ways.point(e, from & 1 ? ways.lengthOf(e) : 0), w = to >> 1;
+    return Math.abs(footing.height(e, from & 1 ? ways.lengthOf(e) : 0, x, z, 1e3) - footing.height(w, to & 1 ? ways.lengthOf(w) : 0, x, z, 1e3)) < 1.7;
   }
 
   /** The shortest way to the goal from a way end, for somebody on one side of the street. */
@@ -578,12 +625,14 @@ export class People {
       return;
     }
     if (!p.next) {
+      this.count(p);
       p.dir = -p.dir as 1 | -1;
-      p.at = p.dir > 0 ? 0 : ways.lengthOf(p.edge);
+      p.at = clamp(p.path[p.path.length - 1]!, 0, ways.lengthOf(p.edge));
       if (ways.isFoot(p.edge)) p.side = -p.side as 1 | -1;
       this.plan(p);
       return;
     }
+    this.count(p);
     const { end, side, cross, weight: join } = p.next;
     p.edge = end >> 1;
     p.side = side;
@@ -594,13 +643,22 @@ export class People {
     this.plan(p);
   }
 
+  /** Walls on all sides: nobody walks up and down on a few metres for ever. */
+  private count(p: Person): void {
+    if (Math.hypot(p.x - p.turnX, p.z - p.turnZ) > 5) {
+      p.turnX = p.x;
+      p.turnZ = p.z;
+      p.turns = 0;
+    } else if (++p.turns > 3) this.leave(p);
+  }
+
   /** Sometimes a walker has a rest: a free bench, a queue, a view. */
   private dropIn(p: Person): boolean {
     if (p.friends.length || p.leader || p.cart || p.dog || p.look.body === 'runner' || !this.rng.chance(0.4)) return false;
     for (const s of this.spots.open.values()) {
       if (s.have >= s.want || Math.hypot(s.x - p.x, s.z - p.z) > 16) continue;
       const slot = s.slots.find((o) => !o.person && o.role !== 'child' && o.role !== 'angler' && !o.roam);
-      if (!slot || Math.hypot(slot.x - p.x, slot.z - p.z) > 16 || this.crosses(p.x, p.z, slot.x, slot.z)) continue;
+      if (!slot || Math.hypot(slot.x - p.x, slot.z - p.z) > 16 || this.crosses(p.x, p.z, slot.x, slot.z) || !this.open(p, slot.x, slot.z)) continue;
       p.spot = s;
       p.slot = slot;
       slot.person = p;
@@ -638,6 +696,8 @@ export class People {
   private getUp(p: Person): boolean {
     const n = this.ways.nearest(p.x, p.z, 14);
     if (!n || !this.footing.firm(n.edge)) return false;
+    const way = this.ways.spot(n.edge, n.side, p.lane, n.at);
+    if (Number.isNaN(way.x) || !this.open(p, way.x, way.z) || this.apart(p, n.edge, n.at, way)) return false;
     if (p.slot?.roam || p.held === 'rod' || p.stance === 'lie' || p.stance === 'floor') return false;
     this.free(p);
     p.stance = 'stand';
@@ -656,6 +716,7 @@ export class People {
 
   step(dt: number): void {
     const { people } = this;
+    this.ways.refresh(dt);
     this.onRoad.length = 0;
     this.turn = (this.turn + 1) % 6;
     for (const p of people) {
@@ -669,6 +730,7 @@ export class People {
     }
     this.stepAside(dt);
     this.keepApart(dt);
+    for (const p of people) if (p.mode !== 'stay') this.holdOff(p, dt);
     for (let i = people.length - 1; i >= 0; i--) {
       const p = people[i]!;
       p.shown = clamp(p.shown + (p.leaving ? -dt : dt) / 0.8, 0, 1);
@@ -681,11 +743,55 @@ export class People {
     }
   }
 
+  /**
+   * Others push, a vehicle comes too close, somebody runs after the gull: whatever moves a person, no part of the body gets
+   * into a wall. Who only bumps against it for a while turns round.
+   */
+  private holdOff(p: Person, dt: number): void {
+    // Far from the walls the next look can wait.
+    if ((p.x - p.freeX) ** 2 + (p.z - p.freeZ) ** 2 < p.free * p.free && Math.abs(p.y - p.freeY) < 0.05) return;
+    const { walls } = this.footing;
+    let gap = walls.gap(p.x, p.y, p.z), bumps = false;
+    for (let k = 0; k < 3 && gap < TOUCH; k++) {
+      bumps = true;
+      p.x += walls.nx * (TOUCH + 0.01 - gap);
+      p.z += walls.nz * (TOUCH + 0.01 - gap);
+      gap = walls.gap(p.x, p.y, p.z);
+    }
+    if (gap < 0 || ((bumps || Math.hypot(p.x - p.lastX, p.z - p.lastZ) > 0.2) && !walls.clear(p.lastX, p.lastZ, p.x, p.z, p.y, 0))) {
+      p.x = p.lastX;
+      p.z = p.lastZ;
+      // A wall that was not there before, or a jump of the clock.
+      if (walls.gap(p.x, p.y, p.z) < 0) this.leave(p);
+    }
+    p.freeX = p.x;
+    p.freeZ = p.z;
+    p.freeY = p.y;
+    p.free = Math.max(0, gap - TOUCH);
+    const way = Math.hypot(p.x - p.lastX, p.z - p.lastZ);
+    p.bump = bumps && way < p.v * dt * 0.4 ? p.bump + dt : Math.max(0, p.bump - dt * 0.3);
+    if (p.bump < BUMP) return;
+    p.bump = 0;
+    if (p.mode === 'go') {
+      if (p.boards || !p.slot) this.leave(p);
+      else {
+        this.free(p);
+        this.rejoin(p);
+      }
+    } else if (p.mode === 'walk') this.giveUp(p);
+    else if (p.mode === 'chase' && p.goal) {
+      this.calm(p);
+      p.sight = 6;
+    }
+    else if (p.mode === 'play') p.path.length = 0;
+  }
+
   private move(p: Person, dt: number): void {
     p.lastX = p.x;
     p.lastY = p.y;
     p.lastZ = p.z;
     p.lastYaw = p.yaw;
+    p.roundIn -= dt;
     this.mood(p, dt);
     // Somebody who throws the arms up does not walk on.
     const stopped = p.act !== null && p.act !== 'laugh' && p.act !== 'up' && p.mode !== 'chase' && p.mode !== 'cross';
@@ -737,7 +843,8 @@ export class People {
         wish = p.goal ? 2.1 : 1.9;
         if (p.goal) {
           this.hunt(p);
-          if (this.lets(p)) wish = 0;
+          // Beside the gull the warden stands still.
+          if (this.lets(p) || Math.hypot(p.goal.x - p.x, p.goal.z - p.z) < 0.9) wish = 0;
         }
         break;
       case 'walk':
@@ -750,7 +857,14 @@ export class People {
           }
         }
         // At the mouth of a street a car can stand across the way.
-        if ((p.road && this.goRound(p, dt)) || this.lets(p)) wish = 0;
+        if (p.road && p.jam >= 0 && this.goRound(p, dt)) {
+          wish = 0;
+          // The driver waits for this person, and this person for the driver: squeeze past.
+          if ((p.jam += dt) > 3) p.jam = -6;
+        } else {
+          p.jam = p.jam < 0 ? Math.min(0, p.jam + dt) : Math.max(0, p.jam - dt * 0.2);
+          if (this.lets(p)) wish = 0;
+        }
         break;
       default: break;
     }
@@ -762,6 +876,12 @@ export class People {
     if (this.follow(p, dt)) {
       if (p.mode === 'chase') p.v = 0;
       else this.arrive(p);
+    }
+    // Nobody runs into the harbour or through a wall after a gull.
+    if (p.mode === 'chase' && !this.footing.free(p.x, p.z, TOUCH) && this.footing.free(p.lastX, p.lastZ)) {
+      p.x = p.lastX;
+      p.z = p.lastZ;
+      p.v = 0;
     }
     p.idle = p.v < 0.1 && !p.busy ? p.idle + dt : 0;
     this.finish(p, dt);
@@ -850,7 +970,7 @@ export class People {
       for (let k = 0; k < 4; k++) {
         const a = this.rng.next() * Math.PI * 2, r = s.roam * (0.3 + 0.7 * this.rng.next());
         const x = s.x + Math.cos(a) * r, z = s.z + Math.sin(a) * r;
-        if (!this.footing.free(x, z)) continue;
+        if (!this.footing.free(x, z, TOUCH) || !this.open(p, x, z)) continue;
         p.path.push(p.x, p.z, -1, x, z, -1);
         p.corner = p.part = 0;
         break;
@@ -870,7 +990,7 @@ export class People {
     if (!this.traffic) return;
     for (const v of this.traffic.vehicles) {
       if (v.v < 0.4) {
-        this.keepOut(v);
+        this.keepOut(v, dt);
         continue;
       }
       const { x, y, z, yaw } = v.pose;
@@ -893,7 +1013,7 @@ export class People {
           const c = Math.cos(turn), s = Math.sin(turn);
           const px = p.x + (-fz * away * c + fx * s) * k, pz = p.z + (fx * away * c + fz * s) * k;
           // In a bend a vehicle points at people on the pavement. They never step out into the road for that.
-          if (!this.footing.free(px, pz) || (!onEdge && this.ways.roadAt(px, pz) >= 0)) continue;
+          if (!this.footing.free(px, pz, TOUCH) || (!onEdge && this.ways.roadAt(px, pz) >= 0)) continue;
           p.x = px;
           p.z = pz;
           break;
@@ -903,7 +1023,7 @@ export class People {
   }
 
   /** Nobody walks through a vehicle that stands. Pushed by others or in a group, people slide along its side. */
-  private keepOut(v: Vehicle): void {
+  private keepOut(v: Vehicle, dt: number): void {
     const { x, y, z, yaw } = v.pose;
     const l = v.info.length / 2 + 0.2, w = v.info.width / 2 + 0.2, fx = Math.sin(yaw), fz = -Math.cos(yaw);
     for (const p of this.people) {
@@ -912,13 +1032,19 @@ export class People {
       const along = dx * fx + dz * fz, across = -dx * fz + dz * fx;
       const a = l - Math.abs(along), b = w - Math.abs(across);
       if (a <= 0 || b <= 0 || p.mode === 'stay' || Math.abs(p.y - y) > 2) continue;
-      if (a < b) {
-        p.x += along < 0 ? -fx * a : fx * a;
-        p.z += along < 0 ? -fz * a : fz * a;
-      } else {
-        p.x += across < 0 ? fz * b : -fz * b;
-        p.z += across < 0 ? -fx * b : fx * b;
+      // Who walks at it goes round it, and keeps to the side that they took first.
+      const ends = a < b, tx = ends ? -fz : fx, tz = ends ? fx : fz, pull = p.vx * tx + p.vz * tz;
+      if (p.v > 0.3) {
+        if (p.roundIn <= 0) p.roundEnd = p.roundSide = 0;
+        p.roundIn = 1.5;
+        const first = (Math.abs(pull) > p.v * 0.25 ? pull : ends ? across : along) < 0 ? -1 : 1;
+        const way = ends ? (p.roundEnd ||= first) : (p.roundSide ||= first), slip = (1.3 * way - pull) * dt;
+        p.x += tx * slip;
+        p.z += tz * slip;
       }
+      const out = ends ? (along < 0 ? -a : a) : across < 0 ? -b : b;
+      p.x += ends ? fx * out : -fz * out;
+      p.z += ends ? fz * out : fx * out;
     }
   }
 
@@ -1039,6 +1165,7 @@ export class People {
 
   private giveUp(p: Person): void {
     if (p.crossing) this.release(p);
+    this.count(p);
     p.mode = 'walk';
     p.crossSoon = false;
     p.kerb = null;
@@ -1104,6 +1231,8 @@ export class People {
   /** Walks straight to a point. Returns false for people who cannot. */
   chase(p: Person, x: number, z: number): boolean {
     if (p.stance !== 'stand' || p.cart || p.mode === 'cross' || p.mode === 'wait' || p.mode === 'go') return false;
+    // On a bridge or a pier the straight way ends in the water.
+    if (p.edge >= 0 && !p.slot && Math.abs(p.y - this.footing.height(-1, 0, p.x, p.z, p.y)) > 0.5) return false;
     if (p.mode !== 'chase') p.before = p.mode;
     p.mode = 'chase';
     p.path.length = 0;
@@ -1115,22 +1244,35 @@ export class People {
   /** Back to what the person did before the chase. */
   calm(p: Person): void {
     if (p.mode !== 'chase') return;
-    p.path.length = 0;
+    p.path.length = p.idle = 0;
     if (p.before === 'follow' && p.leader) p.mode = 'follow';
-    else if (p.slot) {
+    else if (p.slot && this.open(p, p.slot.x, p.slot.z)) {
       p.path.push(p.x, p.z, -1, p.slot.x, p.slot.z, -1);
       p.corner = p.part = 0;
       p.mode = 'go';
     } else {
-      p.mode = 'walk';
-      const n = this.ways.nearest(p.x, p.z, 20);
-      if (n) {
-        p.edge = n.edge;
-        p.side = n.side;
-        p.at = n.at;
-      }
-      this.plan(p);
+      this.free(p);
+      this.rejoin(p);
     }
+  }
+
+  /** Goes back to the nearest way that has no wall before it. */
+  private rejoin(p: Person): void {
+    p.mode = 'walk';
+    p.stance = 'stand';
+    const n = this.ways.nearest(p.x, p.z, 20);
+    const at = n && this.ways.spot(n.edge, n.side, p.lane, n.at);
+    if (!n || !at || Number.isNaN(at.x) || !this.open(p, at.x, at.z) || this.apart(p, n.edge, n.at, at)) {
+      p.path.length = 0;
+      p.path.push(p.x, p.z, p.at);
+      p.next = p.kerb = null;
+      this.leave(p);
+      return;
+    }
+    p.edge = n.edge;
+    p.side = n.side;
+    p.at = n.at;
+    this.plan(p);
   }
 
   /** True when nothing stands between a person and a point. A road does not stop the warden, but he looks before he steps out. */
@@ -1138,7 +1280,7 @@ export class People {
     const dx = to.x - p.x, dz = to.z - p.z, d = Math.hypot(dx, dz);
     if (d > HUNT) return false;
     for (let s = 1; s < d - 1; s += 1.2) if (!this.footing.free(p.x + (dx / d) * s, p.z + (dz / d) * s)) return false;
-    return true;
+    return this.open(p, p.x + dx * (1 - 1 / d), p.z + dz * (1 - 1 / d));
   }
 
   /** The warden follows the gull over open ground, and goes back to the streets when it is far away. */
@@ -1175,11 +1317,14 @@ export class People {
     p.edge = ways.sampleEdge[sample]!;
     p.side = ways.hasSide(p.edge, 1) ? 1 : -1;
     p.at = ways.sampleAt[sample]!;
-    const line: number[] = [];
-    ways.trace(p.edge, ways.offset(p.edge, p.side, p.lane), p.at, p.at, line);
-    p.x = p.lastX = line[0]!;
-    p.z = p.lastZ = line[1]!;
+    const spot = ways.spot(p.edge, p.side, p.lane, p.at);
+    p.x = p.lastX = spot.x;
+    p.z = p.lastZ = spot.z;
     p.y = p.lastY = this.footing.height(p.edge, p.at, p.x, p.z, 1e3);
+    if (Number.isNaN(p.x) || !this.stands(p)) {
+      this.remove(this.people.length - 1);
+      return null;
+    }
     p.shown = 0;
     p.held = 'umbrella';
     p.habit = 'umbrella';
@@ -1222,7 +1367,7 @@ export class People {
     if (s) {
       for (const slot of s.slots) {
         const p = slot.person;
-        if (!p || p.mode !== 'stay' || p.busy || !this.rng.chance(0.7)) continue;
+        if (!p || p.mode !== 'stay' || p.busy || !this.rng.chance(0.7) || !this.open(p, x, z)) continue;
         this.free(p);
         p.stance = 'stand';
         p.mode = 'go';
@@ -1235,12 +1380,14 @@ export class People {
     }
     const n = this.ways.nearest(x, z, 14);
     if (!n || !this.c || !this.ways.hasSide(n.edge, n.side)) return;
+    const way = this.ways.spot(n.edge, n.side, 0.5, n.at), door = { x, y: this.footing.height(-1, 0, x, z, 1e3), z };
+    if (Number.isNaN(way.x) || !this.stands(door) || !this.open(door, way.x, way.z)) return;
     const off = Math.round(this.rng.next() * 2.4 * ramp(0, 0.4, this.levels[4]!));
     for (let k = 0; k < off; k++) {
       const p = this.create(dress(this.rng, taste(this.c, x, z)), this.rng.range(1.1, 1.5));
       p.x = p.lastX = x - sin * k * 0.5;
       p.z = p.lastZ = z + cos * k * 0.5;
-      p.y = p.lastY = this.footing.height(-1, 0, x, z, 1e3);
+      p.y = p.lastY = door.y;
       p.yaw = p.lastYaw = v.pose.yaw - Math.PI / 2;
       p.shown = 0;
       p.edge = n.edge;

@@ -175,6 +175,24 @@ export class Person {
   gapBack = 0;
   besideX = 0;
   besideZ = 0;
+  /** No room beside the leader: walks behind. */
+  behind = false;
+  /** On the way round a vehicle: which way along its ends and its sides, and for how long that counts. */
+  roundEnd: -1 | 0 | 1 = 0;
+  roundSide: -1 | 0 | 1 = 0;
+  roundIn = 0;
+  /** From this place it is so many metres to the nearest wall, and seconds against a wall. */
+  freeX = Infinity;
+  freeY = 0;
+  freeZ = 0;
+  free = 0;
+  bump = 0;
+  /** Seconds before a vehicle that stands in the way; below 0 it squeezes past. */
+  jam = 0;
+  /** Ways that began and ended near one place, one after the other. */
+  turns = 0;
+  turnX = Infinity;
+  turnZ = 0;
   /** What the person did before the chase. */
   before: Mode = 'walk';
   /** Stands on a road although this is no crossing: some junctions leave no other way. The traffic must know. */

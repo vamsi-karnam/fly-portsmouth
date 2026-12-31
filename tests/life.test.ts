@@ -1,22 +1,12 @@
 /// <reference types="node" />
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { decodeGround, decodePlaces, decodeRegion, decodeRoads, decodeTerrain, type Manifest, type RegionData } from '../src/core/city';
-import { readCity } from './city-file';
 import { BoatView } from '../src/life/draw/boats';
 import { Boats, meets, wallClock, type Boat } from '../src/life/sim/boats';
 import { footLevel, trafficLevel, type Conditions, type Place } from '../src/life/sim/demand';
-import { CityFooting } from '../src/life/sim/footing';
 import { Network } from '../src/life/sim/network';
-import { People } from '../src/life/sim/people';
-import { Spots } from '../src/life/sim/spots';
 import { CAR_FERRY, CATAMARAN, DAY, HARBOUR_FERRY, HAYLING, HOVERCRAFT, SHIPS, list, rotate, season, week, type Table } from '../src/life/sim/timetable';
-import { Traffic, type Vehicle } from '../src/life/sim/traffic';
-import { Walkways } from '../src/life/sim/walkways';
-import { roadTopology } from '../src/world/build/markings';
-import { groundAreas, prepare, typeRaster } from '../src/world/build/prepare';
-import { CityQuery } from '../src/world/query';
+import type { Vehicle } from '../src/life/sim/traffic';
+import { hasCity, streets, town, type Streets } from './town';
 
 /** Seconds of the local clock since 1970, for a local date and time. */
 const at = (date: string, time: string): number => Date.parse(`${date}T${time}:00Z`) / 1000;
@@ -277,54 +267,12 @@ describe('how busy the city is', () => {
 
 // ---------------------------------------------------------------- traffic and people on the real streets
 
-const CITY = resolve(import.meta.dirname, '../city');
-const hasCity = existsSync(resolve(CITY, 'manifest.json'));
-const read = <M>(name: string) => {
-  return readCity<M>(resolve(CITY, name));
-};
 const AREAS: readonly (readonly [string, number, number])[] = [
   ['Guildhall', 1005, -26], ['Commercial Road', 1331, -737], ['Southsea', 1255, 1330], ['Fratton', 2250, 200], ['Hilsea', 2381, -4613],
 ];
 const FRAME = 1 / 30;
 /** Minutes of game time for each area. LIFE_MINUTES=10 is the full check before a release. */
 const MINUTES = Number(process.env.LIFE_MINUTES ?? 10);
-
-/** The streets, and the houses near the test areas. */
-function streets() {
-  const manifest = JSON.parse(readFileSync(resolve(CITY, 'manifest.json'), 'utf8')) as Manifest;
-  const terrain = decodeTerrain(read('terrain.fpb')), roads = decodeRoads(read('roads.fpb')), ground = decodeGround(read('ground.fpb')), places = decodePlaces(read('places.fpb'));
-  const base = { manifest, terrain, roads, ground, places } as unknown as Parameters<typeof prepare>[0];
-  const p = prepare(base), query = new CityQuery(base as unknown as ConstructorParameters<typeof CityQuery>[0]);
-  query.useGround({ land: { ...terrain, h: p.land }, bed: p.bed, coast: p.coast, types: typeRaster(base, groundAreas(ground), p.coast), lakes: new Float32Array(0), deck: p.deck } as unknown as Parameters<CityQuery['useGround']>[0]);
-  query.seaLevel = 0.5;
-  for (const file of readdirSync(CITY)) {
-    if (!/^region_-?\d+_-?\d+\.fpb$/.test(file)) continue;
-    const region: RegionData = decodeRegion(read(file));
-    const { start, xs, zs } = region.rings;
-    let near = false;
-    for (let i = 0; i < region.count && !near; i += 5) near = AREAS.some(([, x, z]) => Math.hypot(xs[start[i]!]! - x, zs[start[i]!]! - z) < 420);
-    if (near) query.addRegion(region);
-  }
-  const net = new Network(roads, roadTopology(roads), places, { height: (x, z) => query.groundHeight(x, z), road: (e, a) => query.roadHeight(e, a) });
-  for (const _ of net.prepare());
-  const footing = new CityFooting(roads, query), ways = new Walkways(net, places);
-  ways.isFree = (x, z) => footing.free(x, z) || query.isWater(x, z);
-  for (const _ of ways.prepare());
-  return { roads, ground, places, query, net, ways };
-}
-type Streets = ReturnType<typeof streets>;
-
-/** Traffic and people of one place, as the game runs them. */
-function town({ roads, ground, places, query, net, ways }: Streets, seed: number) {
-  const traffic = new Traffic(net, seed), footing = new CityFooting(roads, query);
-  for (const _ of traffic.prepare());
-  const spots = new Spots(ways, places, { height: (x, z) => query.groundHeight(x, z), type: (x, z) => query.groundType(x, z), tide: () => query.seaLevel, free: (x, z) => footing.free(x, z) });
-  for (const _ of spots.prepare(ground));
-  const people = new People(ways, spots, traffic, footing, seed);
-  traffic.walkers = people.onRoad;
-  traffic.onBus = (v, stop) => people.bus(v, stop);
-  return { traffic, people };
-}
 
 type Quad = readonly (readonly [number, number])[];
 function outline(p: { x: number; z: number; yaw: number }, length: number, width: number): Quad {
@@ -343,7 +291,7 @@ function touch(a: Quad, b: Quad): boolean {
 }
 
 describe.runIf(hasCity)('streets', () => {
-  const city = hasCity ? streets() : (null as unknown as Streets);
+  const city = hasCity ? streets(AREAS) : (null as unknown as Streets);
 
   it.each(AREAS)('%s: nobody passes a red light, nothing touches and nobody is stuck', (_, x, z) => {
     const { traffic, people } = town(city, 1), viewer = { x, z, sees: () => false };
