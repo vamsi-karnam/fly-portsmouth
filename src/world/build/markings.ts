@@ -2,6 +2,7 @@
  * Road paint as thin strips that lie on the ground. The strip carries metres across and along the line, and the
  * shader draws the pattern (dashes, zebra bars, double lines), so the paint is sharp at every distance.
  */
+import { inCrossing } from './railway';
 import { CONTROL, GROUND, PLACE, ROAD, ROAD_FLAG, type PlaceData, type RoadData } from '../../core/city';
 import { hash2 } from '../../core/rng';
 import { isMotor } from './city-index';
@@ -164,6 +165,24 @@ export interface MarkingSources {
   deckHeight(edge: number): Height | null;
 }
 
+/** The parts of a railway line that do not lie in the road of the level crossing. */
+function outside(line: readonly number[], length: number): [number, number][] {
+  const out: [number, number][] = [];
+  let from = 0, s = 0, inside = false;
+  for (let i = 0; i + 3 < line.length; i += 2) {
+    const ax = line[i]!, az = line[i + 1]!, bx = line[i + 2]!, bz = line[i + 3]!, l = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(l / 2));
+    for (let k = 0; k < n; k++) {
+      const t = (k + 0.5) / n, now = inCrossing(ax + (bx - ax) * t, az + (bz - az) * t), at = s + (l * k) / n;
+      if (now && !inside) out.push([from, at]);
+      if (!now && inside) from = at;
+      inside = now;
+    }
+    s += l;
+  }
+  if (!inside) out.push([from, length]);
+  return out;
+}
+
 export function markings(edges: readonly number[], controls: ReadonlyMap<number, number[]>, placeList: readonly number[], areaList: readonly Area[], s: MarkingSources): MarkingMesh {
   const out = new Strips(s.height);
   const { roads, topology } = s;
@@ -178,7 +197,8 @@ export function markings(edges: readonly number[], controls: ReadonlyMap<number,
     const height = s.deckHeight(e) ?? s.height;
     if (cls === ROAD.rail) {
       // The ballast lies on top of the ground. This also keeps the wide strip free of the humps of the terrain below it.
-      out.along(line, 0, length, 0, 1.6, MARK.rail, 0, (x, z) => height(x, z) + 0.16);
+      // At a level crossing the rails lie in the road (src/rail).
+      for (const [a, b] of outside(line, length)) out.along(line, a, b, 0, 1.6, MARK.rail, 0, (x, z) => height(x, z) + 0.16);
       continue;
     }
     if (!isMotor(cls)) continue;

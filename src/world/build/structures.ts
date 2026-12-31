@@ -136,7 +136,9 @@ export function bridges(out: SolidBuffer, roads: RoadData, edges: readonly numbe
       const length = Math.hypot(l1[0]! - l0[0]!, l1[2]! - l0[2]!);
       if (ramp && above(k) < 0.5) {
         // No railing at the foot of a ramp.
-      } else if (motor || cls === ROAD.rail) {
+      } else if (cls === ROAD.rail) {
+        // The railway draws its own walls (src/rail/bed.ts): one here would stand in the way of the trains.
+      } else if (motor) {
         // Solid parapet, seen from both sides.
         const h = 0.95;
         out.paint(CONCRETE, 0, 1.02);

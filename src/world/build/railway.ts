@@ -146,6 +146,11 @@ export function liftRamps(roads: RoadData, ground: HeightGrid, deck: Float32Arra
   });
 }
 
+/** Middle of the level crossing of Cosham, High Street. It is the only one in the city: the others are bridges now. */
+export const CROSSING: readonly [number, number] = [2721, -5127];
+/** On the road at the level crossing: the rails lie in the asphalt, without ballast. */
+export const inCrossing = (x: number, z: number): boolean => Math.hypot(x - CROSSING[0], z - CROSSING[1]) < 9;
+
 /** Takes the short humps out of the ground below the tracks: ends of road embankments, bushes, parked wagons. */
 export function levelTracks(roads: RoadData, grid: HeightGrid): void {
   const { start, xs, zs } = roads.lines;
