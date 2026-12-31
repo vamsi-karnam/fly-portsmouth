@@ -192,6 +192,10 @@
 
 /* The free strip between the title and the start button. In the air there is only sky here. */
 .turn-phone { position: absolute; left: 50%; top: calc(var(--top) + 15.6rem); translate: -50% 0; display: flex; align-items: center; gap: .7rem; padding: .55rem 1.1rem .55rem .8rem; border-radius: .9rem; background: rgba(12, 24, 34, .92); border: 1px solid var(--line); box-shadow: 0 .4rem 1.6rem rgba(4, 12, 18, .28); font-weight: 600; white-space: nowrap; pointer-events: auto; visibility: hidden; opacity: 0; transition: opacity var(--soft-move), visibility 0s .22s; -webkit-tap-highlight-color: transparent; }
+@media (max-height: 37.5em) and (max-width: 40em) {
+  /* On a very small phone: below the score lines. */
+  .ui:has(.score:not([hidden])) .turn-phone { top: calc(var(--top) + 12.6rem); }
+}
 /* Below a new postcard or the box of a challenge. */
 .ui:has(.side:not([hidden]), .new-card.on) .turn-phone { top: calc(var(--top) + 19rem); }
 .turn-phone.on { visibility: visible; opacity: 1; transition: opacity var(--soft-move); }
@@ -216,7 +220,7 @@
 /* The open clock lies on these. Text that shines through the glass is hard to read. */
 .clock-open :is(.column, .hint, .new-card.on) { visibility: hidden; }
 
-.clock-panel { position: absolute; top: calc(var(--top) + var(--size) + .6rem); right: var(--right); width: min(22rem, calc(100vw - var(--left) - var(--right))); padding: .7rem 1rem .9rem; display: grid; gap: .65rem; pointer-events: auto; background: var(--glass-deep); }
+.clock-panel { position: absolute; z-index: 1; top: calc(var(--top) + var(--size) + .6rem); right: var(--right); width: min(22rem, calc(100vw - var(--left) - var(--right))); padding: .7rem 1rem .9rem; display: grid; gap: .65rem; pointer-events: auto; background: var(--glass-deep); }
 .clock-panel:not([hidden]) { animation: panel var(--soft-move); }
 .clock-panel header { display: flex; align-items: center; gap: .8rem; margin-right: -.5rem; }
 .clock-panel header .key-button { margin-left: auto; }
@@ -437,12 +441,13 @@
 .soft { color: var(--soft); }
 .map-buttons { position: absolute; right: var(--right); bottom: calc(var(--bottom) + 1.6rem); display: grid; gap: .4rem; }
 .map-buttons .key-button { background: rgba(12, 24, 34, .96); }
-.map-credit { position: absolute; right: 0; bottom: 0; padding: .1rem .6rem calc(.1rem + env(safe-area-inset-bottom)); border-radius: .5rem 0 0; background: rgba(253, 250, 241, .85); font-size: .8rem; }
+.map-credit { position: absolute; right: 0; bottom: 0; padding: .1rem max(.6rem, env(safe-area-inset-right)) calc(.1rem + env(safe-area-inset-bottom)) .6rem; border-radius: .5rem 0 0; background: rgba(253, 250, 241, .85); font-size: .8rem; }
 .ui .map-credit a { color: #1d3a49; }
 
 /* ---------------------------------------------------------------- photo mode */
 
-.photo-on > :not(.photo) { visibility: hidden !important; }
+/* Also what is inside: a message that shows sets its own visibility. */
+.photo-on > :not(.photo), .photo-on > :not(.photo) * { visibility: hidden !important; }
 .photo { position: absolute; inset: 0; padding: var(--top) var(--right) var(--bottom) var(--left); pointer-events: auto; overflow: hidden; }
 .photo-stage { position: absolute; inset: 0; cursor: grab; touch-action: none; }
 .photo-stage:active { cursor: grabbing; }
@@ -620,27 +625,30 @@
 @media (max-height: 30em) {
   .panel > header { padding-top: .2rem; padding-bottom: .2rem; }
   .panel-body { padding-top: .8rem; padding-bottom: 1rem; }
-  .clock-panel { top: calc(var(--top) + var(--size) + .3rem); padding: .4rem .9rem .6rem; gap: .35rem; }
+  .clock-panel { top: calc(var(--top) + var(--size) + .3rem); bottom: auto; padding: .4rem .9rem .6rem; gap: .35rem; }
+  .clock-open .place { visibility: hidden; }
 }
 @media (max-height: 30em) and (min-width: 40.01em) {
-  /* A phone on its side has width and no height: the menu and the settings in two columns each. */
+  /* A phone on its side has width and no height: the menu and the settings in two columns each, where they fit. */
   .panel-menu { width: min(62rem, calc(100vw - 2 * var(--side))); }
-  .menu { grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr); gap: 1rem; }
-  .menu-list { grid-template-columns: 1fr 1fr; gap: .1rem; margin-right: 0; }
-  .menu-item { padding: .3rem .6rem; gap: .6rem; }
-  .settings { display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 0 1.4rem; padding-left: 1rem; }
+  .panel-menu .panel-body { padding-left: 1.1rem; padding-right: 1.1rem; }
+  .menu { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 1rem; }
+  .menu-list { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .1rem; margin-right: 0; }
+  .menu-item { padding: .3rem .4rem .3rem .6rem; gap: .5rem; }
+  .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(12.2rem, 1fr)); align-content: start; gap: 0 1.2rem; padding-left: 1rem; }
   .settings h3 { display: none; }
   .setting { min-height: 2.75rem; gap: .7rem; }
   .setting > span { white-space: nowrap; }
   .setting small { white-space: normal; }
-  .ui .setting input[type='range'] { flex: 1 1 4rem; width: 4rem; max-width: 9rem; }
-  .setting-choice { grid-column: 1 / -1; display: flex; margin: .3rem 0 .6rem; }
+  .ui .setting input[type='range'] { flex: 1 1 3.2rem; width: 3.2rem; min-width: 0; max-width: 9rem; }
+  .setting-choice { grid-column: 1 / -1; display: flex; flex-wrap: wrap; margin: .3rem 0 .6rem; }
   /* A floating legend stands in the row like any other box. */
   .setting-choice legend { float: left; padding: 0; }
-  .choice { flex: 1; max-width: 21rem; }
+  .choice { flex: 1 1 16rem; max-width: 21rem; }
   .settings > .button { justify-self: start; }
 }
 @media (max-width: 23.75em) {
+  .place { padding: .3rem .8rem .36rem; font-size: 1.08rem; }
   .key-button { padding: 0 .4rem; }
   .clock-button .icon { display: none; }
   .clock-text { padding: 0 .2rem; }
@@ -664,7 +672,7 @@
 .touch .postcard-more { position: relative; }
 
 @media (prefers-reduced-motion: reduce) {
-  .ui *, .ui *::before, .ui *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+  .ui *, .ui *::before, .ui *::after { transition: none !important; animation-duration: .01ms !important; }
   .panel::backdrop { animation: none; }
   .key-button:active, .button:active, .album-tile:hover { transform: none; }
   .deed { animation: none; }
