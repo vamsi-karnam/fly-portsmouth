@@ -261,12 +261,18 @@ function prison(b: Kit): void {
     });
 
     // Gatehouse to Milton Road.
-    b.paint(RAG, STONE, 1).box(0.2, 4.6, -60, 9.6, 15.6, 9.4, 0x75716a);
+    // The drive runs through it below a pointed arch.
+    b.paint(RAG, STONE, 1).box(-3.2, 4.2, -60, 2.8, 6, 9.4, null).box(3.6, 4.2, -60, 2.8, 6, 9.4, null).box(0.2, 10.2, -60, 9.6, 10, 9.4, 0x75716a);
     crown(b, 0.2, 20.2, -60, 9.6, 9.4, 1.8, YSTONE, 1.6);
     turret(b, -4.2, 18, -64.3, 1.3, 23.2, YSTONE);
     b.paint(YSTONE).box(0.2, 12.4, -60, 9.9, 0.35, 9.7);
-    b.paint(YSTONE, STONE, 1).box(0.2, 4.6, -64.9, 6.2, 7.4, 0.8, null);
-    for (const [z, a] of [[-65.32, 0], [-55.3, 180]] as P2[]) arch(b, 0.2, 4.6, z, a, 4, 6.2, 0x3b271f, { pointed: true, rim: [0.6, 0xd9c99c] });
+    b.paint(YSTONE, STONE, 1).box(-2.35, 4.2, -64.9, 1.1, 7.8, 0.8, null).box(2.75, 4.2, -64.9, 1.1, 7.8, 0.8, null).box(0.2, 10.2, -64.9, 4, 1.8, 0.8, null);
+    b.paint(0x5d5a54).quad([-1.8, 10.19, -65.2], [2.2, 10.19, -65.2], [2.2, 10.19, -55.3], [-1.8, 10.19, -55.3]);
+    b.paint(0xd9c99c);
+    for (const z of [-65.28, -55.32]) for (const x of [-1.8, 2.2]) {
+      const [top, foot, tip]: P3[] = [[x, 10.2, z], [x, 7.4, z], [0.2, 10.2, z]];
+      b.tri(top!, foot!, tip!).tri(top!, tip!, foot!);
+    }
     if (b.hi) for (const x of [-1.5, 1.9]) b.paint(0x2a2c2d).box(x, 14, -64.75, 0.18, 2.6, 0.1).box(x, 15.3, -64.75, 1, 0.18, 0.1);
     for (const s of [-1, 1]) {
       const [x0, x1] = s > 0 ? [5.2, 23] : [-18.9, -4.9];

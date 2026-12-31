@@ -345,7 +345,7 @@ export const CATALOGUE: readonly LandmarkInfo[] = [
   },
   {
     // Head office on land won from the harbour, Arup Associates, opened December 1976: https://en.wikipedia.org/wiki/IBM_North_Harbour
-    id: 'lakeside', name: 'Lakeside North Harbour', model: 'lakeside', kind: 'civic', x: 1575, z: -5060, radius: 420,
+    id: 'lakeside', name: 'Lakeside North Harbour', model: 'lakeside', kind: 'civic', x: 1546, z: -5024, radius: 420,
     text: 'Glass offices round a lake, on ground that was harbour mud until the 1970s. A computer firm built them in 1976. The ducks and I took over the lake.',
     link: 'https://en.wikipedia.org/wiki/IBM_North_Harbour',
   },

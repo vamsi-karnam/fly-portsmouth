@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BUILDING_FLAG, decodeRegion, type CityStore, type Manifest, type RegionData } from '../src/core/city';
+import { BUILDING_FLAG, decodeRegion, decodeRoads, ROAD, ROAD_FLAG, type CityStore, type Manifest, type RegionData } from '../src/core/city';
 import { readCity } from './city-file';
 import { SPAWN } from '../src/core/geo';
 import { CATALOGUE } from '../src/landmarks/catalogue';
@@ -291,5 +291,34 @@ describe('building in small steps', () => {
       expect(kit.solids).toEqual(whole.solids);
       expect(kit.movers.map(({ x, y, z, yaw, kit: k }) => [x, y, z, yaw, k.idx.length])).toEqual(whole.movers.map(({ x, y, z, yaw, kit: k }) => [x, y, z, yaw, k.idx.length]));
     }
+  });
+});
+
+describe('streets around the landmarks', () => {
+  const city = resolve('city');
+  it.runIf(existsSync(resolve(city, 'manifest.json')))('no model stands on a road with traffic', () => {
+    const roads = decodeRoads(readCity(resolve(city, 'roads.fpb')));
+    const { start, xs, zs } = roads.lines;
+    const foot = new Set<number>([ROAD.pedestrian, ROAD.footway, ROAD.cycleway, ROAD.path, ROAD.steps, ROAD.track, ROAD.rail]);
+    // Known since the first models: berths and forecourts with a private drive that ends in them. The superstore stands on legs.
+    const known = new Set(['port-ferry', 'portsmouth-southsea-station', 'civic-offices', 'fratton-park', 'fratton-superstore']);
+    const others = built.filter((b) => !known.has(b.model.id));
+    const bad = new Set<string>();
+    for (let e = 0; e < roads.count; e++) {
+      if (foot.has(roads.cls[e]!) || roads.flags[e]! & (ROAD_FLAG.noMotor | ROAD_FLAG.tunnel)) continue;
+      for (let k = start[e]!; k + 1 < start[e + 1]!; k++) {
+        const [ax, az, dx, dz] = [xs[k]!, zs[k]!, xs[k + 1]! - xs[k]!, zs[k + 1]! - zs[k]!], long = Math.hypot(dx, dz);
+        for (const { model, lo } of others) {
+          if (Math.hypot(model.x - ax, model.z - az) > long + 420) continue;
+          // The foot of a model: the lowest solids. Roofs and bridges above the road are no obstacle.
+          const low = Math.min(...lo.solids.map((s) => s.bottom)) + 4;
+          for (const s of lo.solids) if (s.bottom < low && s.top > low - 2) for (let d = 0; d <= long; d += 1.5) {
+            const [x, z] = [ax + (dx * d) / long, az + (dz * d) / long];
+            if (gap(s, x, z) < roads.width[e]! / 2 - 0.3) bad.add(`${model.id} "${s.label}" on road ${e} at ${x.toFixed(0)}, ${z.toFixed(0)}, ${s.bottom.toFixed(1)} to ${s.top.toFixed(1)}`);
+          }
+        }
+      }
+    }
+    expect([...bad]).toEqual([]);
   });
 });
