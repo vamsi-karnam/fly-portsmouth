@@ -379,6 +379,12 @@ export class People {
     return this.footing.walls.clear(p.x, p.z, x, z, p.y, TOUCH * 0.8);
   }
 
+  /** True when no wall is between a person and the last step to a place. */
+  faces(p: Person, x: number, z: number): boolean {
+    const dx = x - p.x, dz = z - p.z, k = Math.max(0, 1 - 1.2 / (Math.hypot(dx, dz) || 1));
+    return this.open(p, p.x + dx * k, p.z + dz * k);
+  }
+
   /** True when a way is much higher or lower than a person: a quay and the pontoon below it are two places. */
   private apart(p: Person, edge: number, at: number, { x, z }: { x: number; z: number }): boolean {
     return Math.abs(this.footing.height(edge, at, x, z, 1e3) - p.y) > 1.2;
@@ -1200,13 +1206,13 @@ export class People {
     const { gull } = this;
     // People look up when the gull comes close, more so when it is famous.
     const reach = LOOKS_AT_GULL + this.alarm * 3;
-    const dx = gull.x - p.x, dz = gull.z - p.z;
-    if (dx * dx + dz * dz < reach * reach && gull.y - p.y < 14 && p.gaze <= 0 && this.rng.chance(dt * (0.3 + 0.25 * this.alarm))) p.gaze = 1.5 + p.seed * 2.5;
+    const dx = gull.x - p.x, dz = gull.z - p.z, low = gull.y - p.y < 14;
+    if (dx * dx + dz * dz < reach * reach && low && p.gaze <= 0 && this.rng.chance(dt * (0.3 + 0.25 * this.alarm))) p.gaze = 1.5 + p.seed * 2.5;
     if (p.gaze > 0 && p.gazeX !== Infinity) {
       p.gazeX = gull.x;
       p.gazeZ = gull.z;
     }
-    if (p.food && !p.busy && this.alarm >= 2 && dx * dx + dz * dz < 15 * 15 && p.brave < 0.12 + this.alarm * 0.14) {
+    if (p.food && !p.busy && low && this.alarm >= 2 && dx * dx + dz * dz < 15 * 15 && p.brave < 0.12 + this.alarm * 0.14) {
       p.act = 'guard';
       p.actLeft = 2.5;
     }

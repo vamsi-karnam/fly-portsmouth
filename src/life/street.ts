@@ -36,6 +36,9 @@ interface Drop {
   x: number; y: number; z: number;
   vx: number; vy: number; vz: number;
 }
+/** Somebody who is nearer than this can send the gull away from where they are, metres. */
+const ARM = 4.5;
+
 /** Keeps the speech bubble above somebody who moves. */
 interface Speaker {
   at: Vector3;
@@ -59,12 +62,14 @@ export class Street {
   private readonly off: (() => void)[] = [];
   private shooer: Person | null = null;
   private shooFor = 0;
+  private shooSaid = false;
   private perched = 0;
   private photoIn = 4;
   private chatIn = 3;
   private snackIn = 0;
   private wardenIn = 0;
   private alone = 0;
+  private readonly spot = new Vector3();
 
   constructor(private readonly ctx: GameContext, private readonly people: People, private readonly crowd: Crowd, private readonly fleet: Fleet, private readonly decals: Decals) {
     const { events } = ctx;
@@ -81,6 +86,12 @@ export class Street {
 
   dispose(): void {
     for (const f of this.off) f();
+  }
+
+  /** True when the player has this person in the picture: then a shout has a face. */
+  private shown(p: Person): boolean {
+    const { x, y, z } = this.spot.set(p.x, p.y + 1.2, p.z).project(this.ctx.camera);
+    return Math.abs(x) < 1 && Math.abs(y) < 1 && z < 1;
   }
 
   // ---------------------------------------------------------------- speech
@@ -425,8 +436,11 @@ export class Street {
       s.gaze = 1;
       s.act = 'shoo';
       s.actLeft = 0.5;
-      if (s.leaving || d > 14) {
+      if (!this.shooSaid && (d < ARM || this.shown(s))) this.shooSaid = this.speak('shoo', s) || this.shooFor > 2;
+      if (s.leaving || d > 14 || (this.shooFor > 7.5 && d > ARM)) {
+        // Somebody who cannot come near gives up.
         this.shooer = null;
+        s.patience = 14;
         people.calm(s);
       } else if (d < 1.65 || this.shooFor > 7.5) {
         player.launch('shooed');
@@ -437,7 +451,7 @@ export class Street {
     if (this.perched < 2.2 - this.level * 0.3) return;
     let best: Person | null = null, least = 6.2 + this.level * 0.7;
     people.around(at.x, at.z, least, (p, d) => {
-      if (Math.abs(p.y + 1 - at.y) > 2.1 || p.busy || p.patience > 0 || p.look.body === 'runner') return;
+      if (Math.abs(p.y + 1 - at.y) > 2.1 || p.busy || p.patience > 0 || p.look.body === 'runner' || !people.faces(p, at.x, at.z)) return;
       if (p.kind) {
         if (this.photoIn > 0) return;
         this.photoIn = 9;
@@ -451,18 +465,19 @@ export class Street {
         } else p.react({ arms: 'photo', for: 4 }, { arms: 'laugh', for: 1.5 });
         return;
       }
-      if (p.brave < 0.35 - this.level * 0.07 || d >= least) return;
+      if (p.brave < 0.35 - this.level * 0.07 || d >= least || (d > ARM && p.stance !== 'stand')) return;
       least = d;
       best = p;
     });
     if (!best) return;
     const p: Person = best;
     if (this.people.random() > dt * (0.45 + this.level * 0.3)) return;
+    // Who does not get up waves for a moment, from close by.
+    const comes = people.chase(p, at.x, at.z);
+    if (!comes && Math.hypot(p.x - at.x, p.z - at.z) > ARM) return;
     this.shooer = p;
-    this.shooFor = 0;
-    if (p.stance === 'stand') people.chase(p, at.x, at.z);
-    else this.shooFor = 5.2;
-    this.speak('shoo', p);
+    this.shooFor = comes ? 0 : 5.2;
+    this.shooSaid = false;
     events.emit('life:shoo', { at: new Vector3(p.x, p.y + 1, p.z) });
   }
 
@@ -479,7 +494,7 @@ export class Street {
       this.level = level;
       this.ctx.events.emit('life:wanted', { level });
       if (up && level >= 3) {
-        const near = this.nearest(14, (p) => !isChild(p.look.body) && !p.busy);
+        const near = this.nearest(14, (p) => !isChild(p.look.body) && !p.busy && this.shown(p));
         if (near) this.speak('wanted', near);
       }
     }
@@ -498,7 +513,7 @@ export class Street {
       w.goal!.z = at.z;
       const d = Math.hypot(w.x - at.x, w.z - at.z);
       w.gaze = d < 40 ? 1 : 0;
-      if (d < 9 && at.y - w.y < 6 && !w.busy) w.react({ arms: 'shoo', for: 2.2, say: 'wanted' }, { arms: 'point', for: 1.5 });
+      if (d < 9 && at.y - w.y < 6 && !w.busy && (d < ARM || this.shown(w))) w.react({ arms: 'shoo', for: 2.2, say: 'wanted' }, { arms: 'point', for: 1.5 });
       if (d < 2.6 && player.mode === 'perched' && Math.abs(at.y - w.y - 1) < 2) player.launch('shooed');
       this.wardenIn = 12;
     } else if (this.level >= 4 && (this.wardenIn -= dt) <= 0) {
@@ -509,8 +524,10 @@ export class Street {
 
   private nearest(reach: number, fits: (p: Person) => boolean): Person | null {
     let best: Person | null = null, least = reach;
-    const { x, z } = this.ctx.player.position;
-    this.people.around(x, z, reach, (p, d) => {
+    const { x, y, z } = this.ctx.player.position;
+    this.people.around(x, z, reach, (p, flat) => {
+      // A gull high above the street hears nobody.
+      const d = Math.hypot(flat, y - p.y - 1);
       if (d < least && fits(p)) {
         least = d;
         best = p;

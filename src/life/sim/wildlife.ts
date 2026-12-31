@@ -153,7 +153,10 @@ export class Wildlife {
   readonly drying: Critter[] = [];
   /** The murmuration: how many there are now, 0 to 1, and its place. */
   readonly starlings = { shown: 0, x: 0, y: 0, z: 0, time: 0 };
-  readonly hawk = { active: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, roll: 0, wing: 0, tip: 0, shown: 0, rest: 0 };
+  readonly hawk = { active: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, roll: 0, wing: 0, tip: 0, shown: 0, rest: 0, diving: false };
+  /** The way that the gull flies. */
+  private aheadX = 0;
+  private aheadZ = -1;
   /** The hawk hits the gull: direction of the push. */
   onStrike: ((x: number, y: number, z: number) => void) | null = null;
   /** Place of somebody on foot near the gull: pigeons go where people are. */
@@ -510,28 +513,36 @@ export class Wildlife {
   /** The trained hawk comes at level 5. It never hurts the gull, but it pushes it out of the way. */
   private hunt(dt: number, w: Watcher, s: Season, level: number): void {
     const h = this.hawk;
+    if (w.speed > 1) {
+      this.aheadX = w.vx / w.speed;
+      this.aheadZ = w.vz / w.speed;
+    }
     if (!h.active) {
       if (level < 5 || s.daylight < 0.1 || h.shown > 0) return this.fadeHawk(dt);
       h.active = true;
-      h.x = w.x - w.vx * 2 + 35;
-      h.y = w.y + 24;
-      h.z = w.z - w.vz * 2 + 35;
+      h.x = w.x + this.aheadX * 48;
+      h.y = w.y + 17;
+      h.z = w.z + this.aheadZ * 48;
       h.vx = h.vy = h.vz = 0;
-      h.rest = 0;
+      h.rest = 2.5;
     }
     if (level < 4) h.active = false;
     h.shown = Math.min(1, h.shown + dt * 2);
     h.rest -= dt;
     const dx = w.x - h.x, dy = w.y - h.y, dz = w.z - h.z, d = Math.hypot(dx, dy, dz) || 1;
     let gx: number, gy: number, gz: number, speed: number;
-    if (h.rest > 0 || w.sits) {
-      // Between two attacks it circles above.
-      const a = this.clock * 0.7;
-      gx = w.x + Math.cos(a) * 17 - h.x;
-      gy = w.y + 11 - h.y;
-      gz = w.z + Math.sin(a) * 17 - h.z;
-      speed = 13;
+    // The player must see where the push comes from: it dives from the front only.
+    const front = -(dx * this.aheadX + dz * this.aheadZ);
+    if (h.rest > 0 || w.sits || (h.diving ? front < -1 : front < 24 || front < d * 0.85)) {
+      h.diving = false;
+      // Between two attacks it circles above, and in front of a gull that flies.
+      const a = this.clock * 0.9, far = w.sits ? 0 : 30, r = w.sits ? 17 : 8;
+      gx = w.x + this.aheadX * far + Math.cos(a) * r - h.x;
+      gy = w.y + (w.sits ? 11 : 8) - h.y;
+      gz = w.z + this.aheadZ * far + Math.sin(a) * r - h.z;
+      speed = w.sits ? 13 : Math.max(17, w.speed + 9);
     } else {
+      h.diving = true;
       const lead = Math.min(1.2, d / 26);
       gx = dx + w.vx * lead;
       gy = dy + w.vy * lead;
