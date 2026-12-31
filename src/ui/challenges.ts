@@ -137,7 +137,7 @@ export class Challenges {
     ui.hud.side.append(this.box);
     this.card.addEventListener('keydown', (e) => void (e.key === 'Tab' && (this.reading = true)));
     this.root.append(this.name, this.card);
-    ui.ctx.events.on('snatch:contact', ({ success }) => void (success && this.snacks++));
+    ui.ctx.events.on('snatch:contact', ({ target, success }) => void (success && target.kind !== 'thing' && this.snacks++));
   }
 
   get active(): boolean {
@@ -153,25 +153,57 @@ export class Challenges {
 
   /** From the menu: puts the gull in the air before the start ring. */
   play(c: Challenge): void {
+    this.ui.passport.cancel();
     this.stop(true);
     this.hideCard();
     this.ui.posters.hide();
     const { player } = this.ui.ctx;
     const [x, z, y] = c.start;
     const yaw = heading(c.towards[0] - x, c.towards[1] - z);
-    player.teleport(x - Math.sin(yaw) * RUN_UP, y + 1, z + Math.cos(yaw) * RUN_UP, yaw);
+    if (c.kind === 'deliver') this.ui.passport.place();
+    else player.teleport(x - Math.sin(yaw) * RUN_UP, y + 1, z + Math.cos(yaw) * RUN_UP, yaw);
     this.from.copy(player.position);
     this.armed = c;
     this.ui.postcards.hide();
     this.arrow(c.start, 'Start');
     this.title.textContent = c.name;
     this.clock.textContent = '';
-    this.count.textContent = 'Fly through the ring';
+    this.count.textContent = c.kind === 'deliver' ? 'Pick up the passport' : 'Fly through the ring';
     this.goal.textContent = c.text;
     this.shown = '';
     this.box.classList.add('waiting');
     this.ui.hud.side.hidden = false;
   }
+
+  /** The gull has chosen this one in the list, but not started it. */
+  waitsFor(c: Challenge): boolean {
+    return this.armed === c;
+  }
+
+  /** The gull has the thing in its beak: the clock starts, and the arrow leads to the place. */
+  carry(c: Challenge): void {
+    this.stop(true);
+    this.begin(c);
+    const [x, z] = c.towards;
+    const foot = this.ui.ctx.world.surface(x, z).y;
+    this.ui.hud.guide = { label: 'Police station', x, y: foot + 5, z, foot };
+  }
+
+  /** The thing is there: the clock stops. The medal comes with award(), after the scene. */
+  deliver(): void {
+    const { run } = this;
+    if (!run) return;
+    run.deliver();
+    this.clear();
+    this.done = run;
+  }
+
+  award(): void {
+    const { done } = this;
+    this.done = null;
+    if (done) this.finish(done);
+  }
+  private done: Run | null = null;
 
   private begin(c: Challenge): void {
     this.hideCard();
@@ -199,7 +231,9 @@ export class Challenges {
     if (!this.active) return;
     this.clear();
     if (run) this.ui.ctx.events.emit('challenge:end', { id: run.c.id, success: false, score: 0 });
-    if (!quiet) this.ui.hud.toast('Challenge stopped');
+    if (quiet) return;
+    if (run?.c.kind === 'deliver') this.ui.hud.toast('The passport lies by the door again.', 4.5, 'Challenge stopped');
+    else this.ui.hud.toast('Challenge stopped');
   }
 
   private clear(): void {
@@ -351,15 +385,17 @@ export class Challenges {
     const { aim } = run;
     const streak = c.kind === 'streak';
     const time = streak ? `${run.streak.toFixed(1)} s` : lapText(run.time);
-    const count = streak ? `${lapText(run.limit - run.time)} left` : `${run.count} of ${run.need}`;
-    const goal = aim ? `${MEDAL_NAMES[aim]} ${resultText(c, c.seconds[['bronze', 'silver', 'gold'].indexOf(aim)]!, false)}` : 'Gold is yours';
+    const deliver = c.kind === 'deliver';
+    const count = streak ? `${lapText(run.limit - run.time)} left` : deliver ? '' : `${run.count} of ${run.need}`;
+    const goal = aim ? `${MEDAL_NAMES[aim]} ${resultText(c, c.seconds[['bronze', 'silver', 'gold'].indexOf(aim)]!, false)}` : deliver ? 'Better late than never' : 'Gold is yours';
     const all = time + count + goal;
     if (all === this.shown) return;
     this.shown = all;
     this.clock.textContent = time;
     this.count.textContent = count;
     this.goal.textContent = goal;
-    this.goal.dataset.medal = aim ?? 'gold';
+    if (aim || !deliver) this.goal.dataset.medal = aim ?? 'gold';
+    else delete this.goal.dataset.medal;
   }
 
   private draw(dt: number, ctx: GameContext): void {

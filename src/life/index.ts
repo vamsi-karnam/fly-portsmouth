@@ -397,6 +397,10 @@ export class Life implements GameSystem, LifeApi {
     return found;
   }
 
+  makeRoom(x: number, z: number, radius: number): void {
+    this.people?.makeRoom(x, z, radius);
+  }
+
   private surfaceAt(x: number, z: number, maxY: number): SurfaceHit | null {
     const { fleet, flotilla, hit } = this;
     if (!fleet || !flotilla) return null;

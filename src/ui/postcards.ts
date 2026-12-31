@@ -4,7 +4,7 @@ import { CATALOGUE, type LandmarkInfo } from '../landmarks/catalogue';
 import { button, clamp, h, iconButton } from './dom';
 import { visitDate } from './numbers';
 import { postcard } from './postcard';
-import { cropAround, fits, lineFree, Look, shows, staySeconds, type Picture, type Sight } from './postcard-rule';
+import { cropAround, fits, inFrame, lineFree, Look, shows, staySeconds, WANTED_SECONDS, type Picture, type Sight } from './postcard-rule';
 import { photograph } from './snapshot';
 import { sightRadius, wish } from './travel';
 import type { Ui } from './ui';
@@ -14,6 +14,8 @@ const STEP = 0.25;
 /** The least time before the next card, seconds. */
 const REST = 5;
 const WIDTH = 540;
+/** The place at the end of the arrow counts from here at least, metres. */
+const ASKED = 110;
 /** A landmark whose picture is lower than this share of the screen gets a long lens, for example the forts out at sea. */
 const SMALL = 0.2;
 /** The gull is nearer to the camera than this, metres. */
@@ -71,8 +73,17 @@ export class Postcards {
     this.wait -= dt;
     if (this.wait > 0 || this.rest > 0 || !this.flown || photo.active || challenges.showing || posters.showing) return;
     this.wait = STEP;
-    const id = this.look.step(STEP, this.sights());
+    const sights = this.sights();
+    // Who follows the arrow to a place wants this card, and not the one of the next building.
+    const wanted = sights.find((s) => this.asked(this.targets.get(s.id)!.l) && inFrame(s) && s.clear());
+    const id = wanted ? this.look.step(STEP, [wanted], WANTED_SECONDS) : this.look.step(STEP, sights);
     if (id) this.find(this.targets.get(id)!);
+  }
+
+  /** The arrow of the player leads to this place. */
+  private asked(l: LandmarkInfo): boolean {
+    const { marker } = this.ui.hud;
+    return marker !== null && l.x === marker.x && l.z === marker.z;
   }
 
   private sights(): Sight[] {
@@ -84,11 +95,13 @@ export class Postcards {
       const distance = Math.hypot(position.x - l.x, position.z - l.z);
       let t = this.targets.get(l.id);
       if (!t) this.targets.set(l.id, (t = { l, radius: sightRadius(l, ctx.world.boundaryDistance(l.x, l.z)), y0: 0, y1: 0, lift: 0 }));
-      if (distance > t.radius) continue;
+      // A statue is easy to miss for somebody who does not look for it. With the arrow it counts from further away.
+      const radius = this.asked(l) ? Math.max(t.radius, ASKED) : t.radius;
+      if (distance > radius) continue;
       t.y0 = Math.max(ctx.world.groundHeight(l.x, l.z), ctx.env.tide);
       t.y1 = Math.max(t.y0 + 6, ctx.world.surface(l.x, l.z).y);
       const s = this.screenOf(t);
-      out.push({ id: l.id, distance, radius: t.radius, sx: s.x, sy: s.y, ahead: s.z < 1, clear: () => this.clear(t), picture: () => this.possible(t) });
+      out.push({ id: l.id, distance, radius, sx: s.x, sy: s.y, ahead: s.z < 1, clear: () => this.clear(t), picture: () => this.possible(t) });
     }
     return out;
   }

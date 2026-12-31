@@ -102,7 +102,11 @@ export class Engine {
     events.on('player:dodge', ({ source }) => live() && this.warn(source));
     // These can come while the game is paused, so they go through the switch, which wakes the sound.
     events.on('postcard:found', () => this.ctx.audio.play('postcard'));
-    events.on('challenge:start', () => this.ctx.audio.play('challenge-start'));
+    events.on('challenge:start', ({ id }) => {
+      this.ctx.audio.play('challenge-start');
+      // The words at the end of this one are a small file of their own.
+      if (id === 'passport') this.voices.load('praise');
+    });
     events.on('challenge:end', ({ success }) => this.ctx.audio.play(success ? 'challenge-win' : 'challenge-end'));
   }
 

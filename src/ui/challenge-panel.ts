@@ -4,6 +4,7 @@ import { CHALLENGES, longWins, resultText, type Challenge } from './challenge-ru
 import { medalIcon } from './challenges';
 import { button, h, icon } from './dom';
 import type { Panel } from './panels';
+import { known } from './passport-rule';
 import { HUNT, nextMedal, POSTERS } from './poster-rule';
 import { IDEAS } from './photo-ideas';
 import { MEDALS } from './store';
@@ -55,7 +56,7 @@ export function challengePanel(ui: Ui): Panel {
     title: 'Challenges', className: 'panel-challenges',
     body: h('div', null, list, h('h3', { class: 'ideas-title' }, 'Photo ideas'), ideas),
     open: () => {
-      list.replaceChildren(hunt(), ...CHALLENGES.map(row));
+      list.replaceChildren(hunt(), ...[...CHALLENGES, ...known(ui.store.progress)].map(row));
       ideas.replaceChildren(...IDEAS.map(idea).filter((n) => n !== null));
     },
   };

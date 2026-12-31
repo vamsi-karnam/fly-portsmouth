@@ -456,6 +456,11 @@ export class People {
     for (const f of p.friends) f.leaving = true;
   }
 
+  /** Whoever stands or walks here fades out, so that nobody walks through a scene. */
+  makeRoom(x: number, z: number, radius: number): void {
+    for (const p of this.people) if (!p.leaving && Math.hypot(p.x - x, p.z - z) < radius) this.leave(p);
+  }
+
   private remove(i: number): void {
     const p = this.people[i]!;
     this.free(p);

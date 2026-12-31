@@ -26,6 +26,7 @@ export const GROUPS: GroupSource[] = [
   { x: 1050, z: 1550, load: () => import('./models/seafront') },
   { x: 1300, z: -150, load: () => import('./models/city') },
   { x: 1600, z: -2500, load: () => import('./models/outer') },
+  { x: 3435, z: 1015, load: () => import('./models/police') },
 ];
 
 interface Entry {

@@ -1,6 +1,6 @@
 {
  "voices": [["docker", "man"], ["nan", "woman"], ["lad", "man"], ["mum", "woman"], ["busdriver", "man"], ["angler", "man"], ["posh", "woman"], ["teen", "girl"], ["tourist", "woman"], ["trader", "man"]],
- "packs": [{"name": "reactions", "hash": "06541baa", "ogg": 598046, "mp3": 675432}, {"name": "city", "hash": "57c9d54c", "ogg": 331982, "mp3": 385992}],
+ "packs": [{"name": "reactions", "hash": "06541baa", "ogg": 598046, "mp3": 675432}, {"name": "city", "hash": "57c9d54c", "ogg": 331982, "mp3": 385992}, {"name": "praise", "hash": "af21e422", "ogg": 4353, "mp3": 4080}],
  "lines": [
   ["shoo", 0, 0, 3060, 6843, 8280, -18.4, "Oi! Shoo! Go on, get out of it!"],
   ["shoo", 0, 0, 1860, 4204, 5328, -19.2, "Oi mush! Get off me roof!"],
@@ -143,6 +143,7 @@
   ["wanted", 1, 1, 2360, 5493, 6792, -18.3, "Watch your sandwiches! Pompey Billy's back!"],
   ["wanted", 3, 1, 2420, 5550, 6888, -18.9, "Cover the food! It's Pompey Billy!"],
   ["wanted", 4, 1, 3780, 9210, 10200, -19.6, "Attention please. Pompey Billy is in the area."],
-  ["wanted", 9, 1, 3240, 7316, 9000, -19.0, "Pompey Billy! You're barred! You 'ear me? Barred!"]
+  ["wanted", 9, 1, 3240, 7316, 9000, -19.0, "Pompey Billy! You're barred! You 'ear me? Barred!"],
+  ["praise", 4, 2, 1560, 4353, 4080, -22.3, "Good work, Billy!"]
  ]
 }
