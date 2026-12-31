@@ -4,7 +4,7 @@ import { CATALOGUE, type LandmarkInfo } from '../landmarks/catalogue';
 import { button, clamp, h, iconButton } from './dom';
 import { visitDate } from './numbers';
 import { postcard } from './postcard';
-import { cropAround, fits, inFrame, Look, staySeconds, WANTED_SECONDS, type Sight } from './postcard-rule';
+import { ARRIVED, cropAround, fits, inFrame, Look, staySeconds, WANTED_SECONDS, type Sight } from './postcard-rule';
 import { Target } from './sight';
 import { photograph } from './snapshot';
 import { wish } from './travel';
@@ -64,8 +64,9 @@ export class Postcards {
     this.wait = STEP;
     const sights = this.sights();
     // Who follows the arrow to a place wants this card, and not the one of the next building.
-    const wanted = sights.find((s) => this.asked(this.targets.get(s.id)!.l) && inFrame(s) && s.clear());
-    const id = wanted ? this.look.step(STEP, [wanted], WANTED_SECONDS) : this.look.step(STEP, sights);
+    const wanted = sights.find((s) => this.asked(this.targets.get(s.id)!.l));
+    const arrived = wanted !== undefined && wanted.distance < ARRIVED && ctx.player.position.y < this.targets.get(wanted.id)!.y1 + ARRIVED;
+    const id = wanted && (arrived || inFrame(wanted)) && wanted.clear() ? this.look.step(STEP, [wanted], WANTED_SECONDS, arrived) : this.look.step(STEP, sights);
     if (id) this.find(this.targets.get(id)!);
   }
 
@@ -115,7 +116,7 @@ export class Postcards {
     const tiny = size < height * SMALL;
     const cut = cropAround(width, height, cx, cy, clamp(size, height * 0.32, height));
     // A place at the edge, or one that is too large for an upright phone, gets a picture of its own too.
-    if (tiny || t.lift > 0 || !fits(cut, cx, cy, size)) return this.longLens(t, camera, metres * (tiny ? 0.65 : 1));
+    if (tiny || t.lift > 0 || s.z >= 1 || !fits(cut, cx, cy, size)) return this.longLens(t, camera, metres * (tiny ? 0.65 : 1));
     const part = camera.clone();
     part.setViewOffset(width, height, cut.x, cut.y, cut.w, cut.h);
     part.updateMatrixWorld();

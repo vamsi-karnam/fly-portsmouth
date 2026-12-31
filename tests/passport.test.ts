@@ -1,7 +1,8 @@
 /// <reference types="node" />
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { PerspectiveCamera, Vector3 } from 'three';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decodeRegion } from '../src/core/city';
 import { GROUPS } from '../src/landmarks';
 import { beforeDoor, DEEP, PLANTER, STATION } from '../src/landmarks/police-place';
@@ -85,6 +86,46 @@ describe('the lost passport: to find it', () => {
     expect(start).toBeLessThan(NEAR);
     // It looks at it.
     expect(Math.cos(START.yaw - Math.atan2(LIES.x - START.x, -(LIES.z - START.z)))).toBeGreaterThan(0.95);
+  });
+});
+
+describe('the lost passport: a jump that the player breaks off', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('asks again as soon as the gull is there again', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {} }));
+    vi.stubGlobal('document', { createElement: () => ({}) });
+    const { Passport } = await import('../src/ui/passport');
+    const camera = new PerspectiveCamera(62, 1.6, 0.1, 1000), said: string[] = [];
+    const player = { mode: 'flying', position: new Vector3(), hungry: true, lure: null, hop: () => true };
+    const world = { surface: () => ({ y: 0, kind: 'ground' }), groundHeight: () => 0 };
+    const mine = Object.assign(Object.create(Passport.prototype) as object, {
+      state: 'lies', free: true, caught: false, jumping: 0, asked: false, words: '', at: new Vector3(), wait: 0, look: new Look(), lure: {}, parts: { things: { update() {} }, stay: 4 },
+      ui: { ctx: { player, camera, world, time: 0, paused: false }, photo: { active: false }, challenges: { active: false, waitsFor: () => false }, panels: {} },
+      farewell() {}, pick() {},
+      say(this: { words: string }, text: string | null) {
+        this.words = text ?? '';
+        if (text) said.push(text);
+      },
+    }) as unknown as { update(dt: number, real: number): void; take(): boolean };
+    const at = (away: number, seconds: number) => {
+      said.length = 0;
+      player.position.set(LIES.x + away, away > 100 ? 40 : 1.5, LIES.z);
+      camera.position.set(player.position.x + 3, 2.5, LIES.z);
+      camera.lookAt(LIES.x, 0, LIES.z);
+      camera.updateMatrixWorld();
+      for (let i = 0; i < seconds * 10; i++) mine.update(0.1, 0.1);
+      return said.length > 0;
+    };
+    expect(at(3, 2)).toBe(true);
+    expect(mine.take()).toBe(true);
+    // The player presses forward: the gull does not land and flies on.
+    expect(at(500, 1)).toBe(false);
+    expect(at(3, 2)).toBe(true);
+    // The same when it only circles beside the door.
+    expect(mine.take()).toBe(true);
+    expect(at(3, 1)).toBe(false);
+    expect(at(3, 5)).toBe(true);
   });
 });
 

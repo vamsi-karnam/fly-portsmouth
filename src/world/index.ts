@@ -133,6 +133,10 @@ export class World extends CityQuery implements GameSystem {
   private adding = false;
   /** Work for the next frames before the picture, one piece in each. */
   private readonly chores: (() => void)[] = [];
+  /** New shaders are drawn for the first time, one in each picture. These pictures say nothing about the speed of the device. */
+  get busy(): boolean {
+    return this.chores.length > 0;
+  }
   private readonly inFrame = (work: () => void) => new Promise<void>((resolve) => void this.chores.push(() => (work(), resolve())));
 
   /** For parts that arrive while the player flies: compiles their shaders and draws each once, before they come into view. */

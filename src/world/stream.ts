@@ -304,6 +304,7 @@ export class Streamer {
       void this.pool.tell('region', data);
       r.told = true;
       this.onRegion(r);
+      this.finishBorder(r);
       const near = () => r.distance;
       void this.pool.ask('far', { i: r.i, j: r.j }, near).then((m) => {
         if (!m || !m.index.length) return;
@@ -338,6 +339,20 @@ export class Streamer {
       r.asked = false;
     } finally {
       this.loading--;
+    }
+  }
+
+  /** Gardens and walls look at the houses beside them. Squares at the border of a new region were made without its houses. */
+  private finishBorder(r: Region): void {
+    const x = r.i * REGION_SIZE, z = r.j * REGION_SIZE;
+    for (const c of this.chunks) {
+      if (c.region === r || !c.region?.told) continue;
+      const cx = c.cx * CHUNK_SIZE, cz = c.cz * CHUNK_SIZE;
+      if (cx > x + REGION_SIZE || cx + CHUNK_SIZE < x || cz > z + REGION_SIZE || cz + CHUNK_SIZE < z) continue;
+      const { detail, ground } = c.layers;
+      if (detail.asked) this.ask(c, 'detail', detail.asked);
+      // The small picture is for squares far away, where nobody sees a garden.
+      if (ground.asked > 1) this.ask(c, 'ground', ground.asked);
     }
   }
 

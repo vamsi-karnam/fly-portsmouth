@@ -15,6 +15,10 @@ const smooth = (a: number, b: number, v: number) => {
   return t * t * (3 - 2 * t);
 };
 
+/** Whole days from the date of one moment to the date of another, on the calendar of Portsmouth. */
+const daysBetween = (from: number, to: number): number => dayNumber(to) - dayNumber(from);
+const dayNumber = (ms: number): number => Math.floor((ms + localTime(ms).offset) / DAY);
+
 /** Base values for the weather that a test option forces. */
 const TYPICAL: HourWeather = {
   t: 0, code: 2, temperature: 12, rain: 0, snow: 0, cloud: 0.45, visibility: 22_000, wind: 5, windFrom: 235, gust: 8,
@@ -61,6 +65,8 @@ export class Environment implements GameSystem, EnvironmentState {
   private lastFetch = -Infinity;
   /** Game time minus real time, ms. */
   private shift = 0;
+  /** The same without a choice of the player: 0, or the way to the day of a test. */
+  private today = 0;
   private warp: { from: number; to: number; t: number; live: boolean } | null = null;
   private readonly frozen: number | null;
   private started = false;
@@ -68,7 +74,7 @@ export class Environment implements GameSystem, EnvironmentState {
 
   constructor(private readonly options: GameOptions) {
     this.frozen = options.time ? parseLocal(options.time) : null;
-    if (this.frozen !== null) this.shift = this.frozen - Date.now();
+    if (this.frozen !== null) this.shift = this.today = this.frozen - Date.now();
     this.forced = options.weather ? { ...TYPICAL, ...OVERRIDES[options.weather] } : null;
     if (this.live) this.source.weather = 'cached';
     const self = this;
@@ -99,15 +105,17 @@ export class Environment implements GameSystem, EnvironmentState {
 
   update(dt: number, _ctx: GameContext): void {
     if (this.warp) {
-      this.warp.t += dt / WARP_SECONDS;
-      const k = smooth(0, 1, this.warp.t);
-      this.shift = this.warp.from + (this.warp.to - this.warp.from) * k;
-      if (this.warp.t >= 1) {
-        // A whole number of days ahead looks the same as today, so live mode drops the extra days.
-        // The rest falls by whole weeks, so it stays the same weekday. A test date stays where it is.
-        this.shift = this.warp.live ? 0 : this.frozen !== null ? this.warp.to : this.warp.to % (7 * DAY);
-        this.warp = null;
+      const { warp } = this;
+      warp.t += dt / WARP_SECONDS;
+      if (warp.t >= 0.5) {
+        // The run always goes forward, and the date stays today: the extra day falls away in the fastest moment, when nobody
+        // sees the step. Else each earlier hour would lead one day further, out of the season and away from the forecast.
+        const extra = warp.live ? warp.to : daysBetween(Date.now() + this.today, Date.now() + warp.to) * DAY;
+        warp.from -= extra;
+        warp.to -= extra;
       }
+      this.shift = warp.from + (warp.to - warp.from) * smooth(0, 1, warp.t);
+      if (warp.t >= 1) this.warp = null;
     }
     if (performance.now() - this.lastFetch > REFRESH_MS) this.refresh();
     this.apply(dt);
@@ -136,7 +144,7 @@ export class Environment implements GameSystem, EnvironmentState {
 
   private apply(dt: number): void {
     // With a fixed test time the clock still runs, but only during unpaused play.
-    if (this.frozen !== null && !this.warp && dt >= 0 && !this.started) this.shift = this.frozen - Date.now();
+    if (this.frozen !== null && !this.warp && dt >= 0 && !this.started) this.shift = this.today = this.frozen - Date.now();
     this.started = true;
     const ms = Date.now() + this.shift;
     this.now.setTime(ms);

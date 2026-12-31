@@ -260,6 +260,16 @@ describe('postcards', () => {
     for (let i = 1; i < WANTED_SECONDS / 0.25; i++) expect(look.step(0.25, [sight()], WANTED_SECONDS)).toBeNull();
     expect(look.step(0.25, [sight()], WANTED_SECONDS)).toBe('a');
   });
+  it('counts the place at the end of the arrow when the gull is right at it, also below the edge of the picture', () => {
+    const below = sight({ distance: 20, sy: -1.6 }), look = new Look();
+    let found: string | null = null;
+    for (let i = 0; i < 40; i++) found ??= look.step(0.25, [below], WANTED_SECONDS);
+    expect(found).toBeNull();
+    for (let i = 0; i < WANTED_SECONDS / 0.25; i++) found = look.step(0.25, [below], WANTED_SECONDS, true);
+    expect(found).toBe('a');
+    // A wall is still a wall.
+    for (let i = 0; i < 20; i++) expect(look.step(0.25, [{ ...below, clear: () => false }], WANTED_SECONDS, true)).toBeNull();
+  });
   it('forgives a short moment without a view', () => {
     const look = new Look();
     for (let i = 0; i < 5; i++) look.step(0.25, [sight()]);

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { GameContext } from '../src/core/contracts';
 import { parseLocal } from '../src/env/sky-maths';
+import { Festive, festive, type FestivePart } from '../src/festive';
 import { DISPLAY_SECONDS, displayDay, programme } from '../src/festive/calendar';
 import { defaultSettings, readSave } from '../src/ui/store';
 
@@ -41,6 +43,56 @@ describe('decor and events: the calendar', () => {
   it('has no fireworks at New Year', () => {
     expect(at('2026-12-31T23:59').display).toBeNull();
     expect(at('2027-01-01T00:00').display).toBeNull();
+  });
+});
+
+describe('decor and events: a paused game', () => {
+  /** The real system with two shows that only write down what they get. */
+  function evening(start: string) {
+    const now = new Date(parseLocal(start)), system = new Festive(), seen: { shown: boolean; display: number | null }[] = [];
+    const slots = (system as unknown as { slots: { state: string; part: FestivePart }[] }).slots;
+    for (const slot of slots) {
+      const mine = { shown: false, display: null as number | null };
+      seen.push(mine);
+      Object.assign(slot, { state: 'ready', part: { init: async () => {}, show: (on: boolean) => void (mine.shown = on), update: (_: number, __: unknown, p: { display: number | null }) => void (mine.display = p.display) } });
+    }
+    const ctx = { env: { now }, world: { ready: true }, paused: false } as unknown as GameContext;
+    /** The clock runs on by itself, paused or not. "to" moves it. */
+    const run = (seconds: number, paused = false, to = 0) => {
+      now.setTime(now.getTime() + to * 1000);
+      for (let i = 0; i < seconds * 60; i++) {
+        now.setTime(now.getTime() + 1000 / 60);
+        system.update(paused ? 0 : 1 / 60, ctx);
+      }
+    };
+    return { run, christmas: seen[0]!, fire: seen[1]! };
+  }
+
+  it('holds the fireworks still for a photograph, and goes on with the clock', () => {
+    const { run, fire } = evening('2026-11-04T19:05');
+    run(3);
+    expect(fire.display).toBeCloseTo(303, 0);
+    const held = fire.display;
+    run(20, true);
+    expect(fire.display).toBe(held);
+    run(3);
+    // The calendar counts whole seconds.
+    expect(Math.abs(fire.display! - 325.5)).toBeLessThan(0.6);
+  });
+  it('follows the time slider of the photo mode and the switch, also while paused', () => {
+    const { run, fire, christmas } = evening('2026-11-04T18:59');
+    run(1);
+    run(1, true, 600);
+    expect(fire.display).toBeCloseTo(541, 0);
+    festive.on = false;
+    run(1, true);
+    expect(fire.shown).toBe(false);
+    festive.on = true;
+    run(1, true);
+    expect(fire.shown).toBe(true);
+    expect(christmas.shown).toBe(false);
+    run(1, true, 14 * 86_400);
+    expect([fire.shown, christmas.shown]).toEqual([false, true]);
   });
 });
 

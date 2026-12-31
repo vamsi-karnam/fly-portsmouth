@@ -21,18 +21,24 @@ export interface Sight {
   picture: () => boolean;
 }
 
+/** Who came along the arrow and is this near has arrived, metres. A statue below the bill is out of the picture again in a moment. */
+export const ARRIVED = 40;
+
 export const inFrame = (s: Sight): boolean => s.ahead && s.distance <= s.radius && Math.abs(s.sx) < FRAME && Math.abs(s.sy) < FRAME;
 
 export class Look {
   private readonly seconds = new Map<string, number>();
 
-  /** Call this a few times each second. Returns the landmark that was in view long enough, the one nearest to the middle first. */
-  step(dt: number, sights: readonly Sight[], needed = LOOK_SECONDS): string | null {
+  /**
+   * Call this a few times each second. Returns the landmark that was in view long enough, the one nearest to the middle first.
+   * "arrived": the gull is at the place that it looked for, so it need not be in the picture.
+   */
+  step(dt: number, sights: readonly Sight[], needed = LOOK_SECONDS, arrived = false): string | null {
     const seen = new Set<string>();
     let best: string | null = null;
     let least = Infinity;
     for (const s of sights) {
-      if (!inFrame(s) || !s.clear()) continue;
+      if (!(arrived || inFrame(s)) || !s.clear()) continue;
       seen.add(s.id);
       const time = (this.seconds.get(s.id) ?? 0) + dt;
       this.seconds.set(s.id, time);

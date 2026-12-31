@@ -76,7 +76,7 @@ The third column uses six words:
 
 ## Time, sun and moon
 
-**The clock is the real one.** The game shows the time in Portsmouth, with British Summer Time, wherever you are in the world. You can move the clock. It always runs forward to the hour you choose, in about six seconds, so the sun never goes backwards.
+**The clock is the real one.** The game shows the time in Portsmouth, with British Summer Time, wherever you are in the world. You can move the clock. It always runs forward to the hour you choose, in about six seconds, so the sun never goes backwards. The date stays today, also when you choose an earlier hour, so the weather, the timetables and the season stay those of today.
 
 **The sun and moon are calculated.** Standard astronomical formulas give their position in the sky for latitude 50.796 north and longitude 1.108 west. The sun is right to about 0.02 degrees and the moon to about half a degree, which is its own width. The part of the moon that is lit is also calculated, so a full moon in the game is a full moon outside.
 
@@ -232,7 +232,7 @@ Side streets have more bicycles and scooters and no lorries or buses. This part 
 
 **The times are real.** The trains follow the published timetable for 13 December 2026 to 15 May 2027 (table 18, all three operators), with separate days for Monday to Friday, Saturday and Sunday. The position of every train is worked out from the clock alone. So the 12:55 from Portsmouth Harbour calls at Portsmouth & Southsea at 13:00, Fratton at 13:04, Hilsea at 13:08 and Cosham at 13:13, every weekday, for every player. A normal weekday has 470 trains, with the empty ones.
 
-**Around Christmas** the Saturday service runs from 29 to 31 December, as published. That there are no trains on 25 and 26 December, the Saturday service on 28 December and Sunday trains on other bank holidays are assumptions. The extra late trains of New Year's Eve are missing.
+**Around Christmas** the Saturday service runs from 29 to 31 December, as published. That there are no trains on 25 and 26 December, the Saturday service on 28 December and Sunday trains on Good Friday and the other bank holidays are assumptions. On 1 January the first train runs at about 06:20, as published. The extra late trains of New Year's Eve are missing.
 
 **What is estimated.** The number of cars and many platforms come from working notices for autumn 2026. Where these do not fit, the game chooses: on Sundays 32 trains have a different length, and a good half of the weekday platforms at the Harbour are chosen. The seconds and the running speeds are estimates, and some trains wait a little longer at a station so that another can pass. Empty trains that bring stock to the terminal platforms are invented. The trains have general colours and no names. Delays, cancellations and engineering works are not shown, so please do not use the game to catch a train.
 

@@ -67,7 +67,9 @@ export interface State {
   there: number;
 }
 
-export type Service = 'wk' | 'sa' | 'su' | 'none';
+export type Service = 'wk' | 'sa' | 'su' | 'late' | 'none';
+/** The first train of the "late" service, seconds of the day. */
+const FIRST = 6.33 * 3600;
 
 /**
  * Service of a date. Published: Saturday trains from 29 to 31 December, and the usual trains on 1 January from about 06:20.
@@ -77,12 +79,14 @@ export function serviceOf(date: Date): Service {
   const [y, m, d, w] = [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate(), date.getUTCDay()];
   if (m === 12 && (d === 25 || d === 26)) return 'none';
   if (w === 0) return 'su';
+  if (m === 1 && d === 1) return w === 6 ? 'sa' : 'late';
   if (m === 12 && d >= 27) return 'sa';
   if (w === 6) return 'sa';
-  // Easter Monday; first and last Monday in May; last Monday in August.
+  // First and last Monday in May; last Monday in August.
   if (w === 1 && ((m === 5 && (d <= 7 || d >= 25)) || (m === 8 && d >= 25))) return 'su';
+  // Good Friday and Easter Monday.
   const e = easter(y), day = Date.UTC(y, m - 1, d);
-  if (day === e + 864e5) return 'su';
+  if (day === e - 2 * 864e5 || day === e + 864e5) return 'su';
   return 'wk';
 }
 
@@ -159,16 +163,22 @@ function* runsInSteps(): Generator<void> {
 function table(service: Service): readonly Row[] {
   let t = tables.get(service);
   if (!t) {
-    const n = unpack(DAYS[service as 'wk']);
+    const n = unpack(DAYS[service === 'late' ? 'wk' : (service as 'wk')]);
     t = [];
     for (let i = 0, start = 0; i < n.length; i += 3) {
       start += n[i + 1]! * TEN;
-      t.push({ run: n[i]!, start, before: n[i + 2]! * TEN, handed: false });
+      if (service !== 'late' || start >= FIRST) t.push({ run: n[i]!, start, before: n[i + 2]! * TEN, handed: false });
     }
     // The end of one train is the start of the next: the same platform and the same second.
     const all = allRuns(), place = (r: Run, last: boolean) => (last ? r.route.name.slice(1) : r.route.name.slice(0, 2));
+    const end = (q: Row): string => `${place(all[q.run]!, true)} ${q.start + all[q.run]!.arrive[all[q.run]!.arrive.length - 1]!}`;
+    if (service === 'late') {
+      // Some trains come out of one that does not run: they begin on their own.
+      const ends = new Set(t.map(end));
+      for (const q of t) if (!ends.has(`${place(all[q.run]!, false)} ${q.start - q.before}`)) q.before = 0;
+    }
     const from = new Set(t.filter((q) => q.before > 0).map((q) => `${place(all[q.run]!, false)} ${q.start - q.before}`));
-    for (const q of t) q.handed = from.has(`${place(all[q.run]!, true)} ${q.start + all[q.run]!.arrive[all[q.run]!.arrive.length - 1]!}`);
+    for (const q of t) q.handed = from.has(end(q));
     tables.set(service, t);
   }
   return t;

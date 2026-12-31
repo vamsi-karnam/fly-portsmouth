@@ -129,6 +129,8 @@ function warmUp(): Group {
   return group;
 }
 
+/** Milliseconds between two rounds of tries. */
+const LATER = 30_000;
 /** Gives the next picture its turn. */
 const pause = () => new Promise((done) => setTimeout(done, 12));
 
@@ -138,6 +140,8 @@ export class Landmarks implements GameSystem {
   private readonly entries: Entry[] = [];
   private readonly waiting: GroupSource[] = [...GROUPS];
   private loading = false;
+  /** Milliseconds to wait after a round of tries that failed. */
+  private rest = 0;
   private readonly warm = warmUp();
   private frames = 0;
   private readonly glow = [new TowerGlow(this.root), new SquareGlow(this.root)];
@@ -158,7 +162,12 @@ export class Landmarks implements GameSystem {
   private async loadNext(ctx: GameContext): Promise<void> {
     const source = this.waiting.shift();
     if (!source) return;
-    const { models } = await again(() => source.load());
+    const { models } = await again(() => source.load()).catch((error: unknown) => {
+      // The connection was away for longer. The group stays on the list.
+      this.waiting.push(source);
+      this.rest = LATER;
+      throw error;
+    });
     const kits: { kit: Kit; id: number; x: number; z: number }[] = [];
     for (const model of models) {
       const id = this.entries.length;
@@ -206,7 +215,7 @@ export class Landmarks implements GameSystem {
     if (!this.loading && this.waiting.length && !ctx.paused) {
       this.loading = true;
       this.sort(p.x, p.z);
-      void this.loadNext(ctx).catch((error: unknown) => console.warn('Landmark group did not load', error)).finally(() => void setTimeout(() => (this.loading = false), 250));
+      void this.loadNext(ctx).catch((error: unknown) => console.warn('Landmark group did not load', error)).finally(() => void setTimeout(() => ((this.loading = false), (this.rest = 0)), 250 + this.rest));
     }
 
     let built = false;

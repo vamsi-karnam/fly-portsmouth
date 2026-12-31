@@ -7,8 +7,8 @@
  * 3. The quality level, when all this is not enough.
  *
  * When there is time to spare, the pixels come back, and once also a level: one that was taken away, or the next one on a phone
- * that began carefully. A step up that was too much makes the next try wait twice as long, so
- * the picture never swings between two sizes.
+ * that began carefully. After a fall to the lowest level at once the way back goes level by level, until one is too much. A
+ * step up that was too much makes the next try wait twice as long, so the picture never swings between two sizes.
  */
 import { applyLevel, lowerLevel, raiseLevel, type Quality } from './quality';
 
@@ -21,8 +21,13 @@ const SLOW_NORMAL = 21;
 const TOO_SLOW = 30;
 /** The same, when pixels are not the cause. A phone that saves its battery shows 30 pictures per second on purpose. */
 const TOO_SLOW_ANYWAY = 36;
-/** Not a game any more: the smallest picture at once. */
+/** Not a game any more: the smallest picture at once. A computer that is busy for a moment does not count, so it needs some time too. */
 const HOPELESS = 120;
+const HOPELESS_TIME = 1400;
+/** The most that one picture counts, milliseconds. A page that was hidden comes back with one very long picture. */
+const LONGEST = 250;
+/** Smooth flight before a try for more pixels, milliseconds. */
+const PATIENCE = 6000;
 /** Time that is watched before a decision, milliseconds. */
 const WATCH = 700;
 const RATIO_STEP = 0.05;
@@ -40,13 +45,15 @@ export class Pace {
   private trial: { from: number; mean: number; up: boolean; age: number } | null = null;
   /** Milliseconds of smooth flight, and how much of it a try for more pixels needs. */
   private calm = 0;
-  private patience = 6000;
+  private patience = PATIENCE;
   /** Fewer pixels did not help: do not try again for this time, milliseconds. It doubles with each try. */
   private useless = 0;
   private uselessNext = 45_000;
-  /** Levels that this class took away and may give back once. */
+  /** Levels that this class took away, and how many steps up it may still try. */
   private taken = 0;
   private returns = 1;
+  /** A step up was made already. The next fall is the end of the tries. */
+  private returned = false;
 
   /** fixedLevel: the player chose the level in the menu, so only the pixels change. */
   constructor(private readonly quality: Quality, public fixedLevel = false) {}
@@ -62,7 +69,7 @@ export class Pace {
   restart(): void {
     this.trial = null;
     this.calm = this.useless = this.taken = 0;
-    this.patience = 6000;
+    this.patience = PATIENCE;
     this.uselessNext = 45_000;
     this.reset(20);
   }
@@ -75,9 +82,9 @@ export class Pace {
     }
     this.times.push(time);
     this.works.push(work);
-    this.span += time;
+    this.span += Math.min(time, LONGEST);
     const { length } = this.times;
-    if (length === 3 && Math.min(...this.times) > HOPELESS) return this.giveUp();
+    if (length >= 3 && this.times.reduce((a, b) => a + b, 0) > HOPELESS_TIME && Math.min(...this.times) > HOPELESS) return this.giveUp();
     if (this.span < WATCH || length < 10) return null;
 
     const middle = median(this.times);
@@ -105,7 +112,11 @@ export class Pace {
           this.patience = Math.min(240_000, this.patience * 2);
           return this.resize(trial.from);
         }
-        if (trial.age > 3000) this.trial = null;
+        if (trial.age > 3000) {
+          // The scene is easier now, so the next step need not wait long.
+          this.trial = null;
+          this.patience = PATIENCE;
+        }
       } else {
         this.trial = null;
         const pixels = 1 - (q.pixelRatio / trial.from) ** 2;
@@ -123,7 +134,7 @@ export class Pace {
       const small = q.pixelRatio <= q.pixelRatioLow + 0.01;
       if (!small && !this.useless) {
         // Some browsers wait for the graphics chip inside the code of the game, so "busy" asks for patience and no more.
-        if (this.bad < (busy ? 4 : mean < 40 ? 2 : 1)) return null;
+        if (this.bad < (busy ? 4 : 2)) return null;
         this.trial = { from: q.pixelRatio, mean, up: false, age: 0 };
         // The time follows the number of pixels, so the ratio follows its root. A little more, to stay clear of the limit.
         return this.resize(Math.min(q.pixelRatio * 0.93, q.pixelRatio * Math.max(0.6, Math.sqrt((DUE * 0.93) / mean))));
@@ -146,6 +157,7 @@ export class Pace {
     }
     if ((q.mayRise || this.taken > 0) && this.returns > 0 && !this.fixedLevel && this.calm > 25_000) {
       this.returns--;
+      this.returned = true;
       if (!q.mayRise) this.taken--;
       this.calm = 0;
       raiseLevel(q);
@@ -177,18 +189,23 @@ export class Pace {
     if (this.fixedLevel) return null;
     const { pixelRatio } = this.quality;
     if (!lowerLevel(this.quality)) return null;
-    this.taken++;
+    this.fell(1);
     this.quality.pixelRatio = Math.min(this.quality.pixelRatioHigh, Math.max(this.quality.pixelRatioLow, pixelRatio));
     this.reset(12);
     return 'level';
+  }
+
+  private fell(levels: number): void {
+    this.taken += levels;
+    this.returns = this.returned ? 0 : Math.max(this.returns, levels);
   }
 
   private giveUp(): Change {
     const q = this.quality;
     this.reset(1);
     if (!this.fixedLevel && q.level !== 'low') {
+      this.fell(q.level === 'high' ? 2 : 1);
       applyLevel(q, 'low');
-      this.taken = 0;
       q.pixelRatio = q.pixelRatioLow;
       return 'level';
     }

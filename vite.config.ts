@@ -39,7 +39,8 @@ export default defineConfig({
   base: './',
   plugins: [preview(), slimShaders()],
   build: {
-    target: 'es2022',
+    // Safari 16.0 to 16.3 cannot read the static blocks of the 3D library, and the whole page would stop.
+    target: ['es2022', 'safari16'],
     assetsInlineLimit: 0,
     chunkSizeWarningLimit: 900,
     // The minified code has no licence comments, so the full texts go into a file of their own.

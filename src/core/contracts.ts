@@ -92,7 +92,7 @@ export interface ClockApi {
   readonly live: boolean;
   /** True while the world runs fast towards the chosen time. */
   readonly warping: boolean;
-  /** Runs the world forward to the next moment with this local time (0 to 24 h). Takes about 6 seconds. */
+  /** Runs the world forward to this local time (0 to 24 h). Takes about 6 seconds. The date stays today, also for an earlier hour. */
   fastForwardTo(hours: number): void;
   /** Runs the world back to the real time. */
   goLive(): void;

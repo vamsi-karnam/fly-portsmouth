@@ -2,6 +2,8 @@
  * Unpacks the city files in workers, so the game never waits for it. The first files come together at the start and each gets
  * a worker of its own. Workers without work go home after a while, because each one keeps some megabytes.
  */
+import { WAITS } from './again';
+
 const HANDS = Math.min(4, Math.max(1, (globalThis.navigator?.hardwareConcurrency || 4) - 1));
 /** Milliseconds without work. */
 const HOME = 20_000;
@@ -19,6 +21,9 @@ interface Hand {
 }
 
 const jobs: Job[] = [];
+/** The file of the worker can get lost on the way like any other: rounds of new tries, and true while the next one waits. */
+let tries = 0;
+let resting = false;
 const hands: Hand[] = [];
 let next = 1;
 /** A browser that refuses the worker unpacks on the page itself. Slower, but the city comes. */
@@ -38,7 +43,7 @@ async function here(file: ArrayBuffer): Promise<ArrayBuffer> {
 }
 
 function feed(): void {
-  while (jobs.length) {
+  while (jobs.length && !resting) {
     let hand = hands.find((h) => !h.job);
     if (!hand && hands.length < HANDS) hands.push((hand = hire()));
     if (!hand) return;
@@ -65,11 +70,19 @@ function hire(): Hand {
     feed();
   };
   worker.onerror = (event) => {
+    if (hand.job) jobs.unshift(hand.job);
+    leave();
+    // The others of the same round report the same loss.
+    if (resting) return;
+    const wait = alone ? undefined : WAITS[tries++];
+    if (wait !== undefined) {
+      resting = true;
+      setTimeout(() => ((resting = false), feed()), wait);
+      return;
+    }
     console.warn('No worker for the city files:', event.message);
     alone = true;
-    const left = [hand.job, ...jobs.splice(0)];
-    leave();
-    for (const job of left) if (job) here(job.file).then(job.resolve, job.reject);
+    for (const job of jobs.splice(0)) here(job.file).then(job.resolve, job.reject);
   };
   return hand;
 }

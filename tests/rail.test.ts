@@ -62,7 +62,16 @@ describe('timetable', () => {
     expect(on(12, 26)).toBe('none');
     expect(on(12, 29)).toBe('sa');
     expect(on(12, 31)).toBe('sa');
-    expect(on(1, 1, 2027)).toBe('wk');
+    // The usual trains, but the first one runs after 06:20.
+    expect(on(1, 1, 2027)).toBe('late');
+    expect(on(1, 1, 2028)).toBe('sa');
+    expect(on(1, 1, 2034)).toBe('su');
+    const first = trainsOf(clock(2027, 1, 1, 0) / DAY), usual = trainsOf(WEEKDAY / DAY);
+    expect(Math.min(...first.map((t) => t.start - t.before))).toBeGreaterThan(6 * 3600);
+    expect(first.length).toBeGreaterThan(usual.length - 45);
+    expect(first.length).toBeLessThan(usual.length);
+    expect(on(3, 26, 2027)).toBe('su');
+    expect(on(3, 25, 2027)).toBe('wk');
     expect(on(3, 29, 2027)).toBe('su');
     expect(on(5, 3, 2027)).toBe('su');
     expect([...trainsAt(clock(2026, 12, 25, 12))]).toHaveLength(0);

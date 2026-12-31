@@ -138,6 +138,38 @@ describe('the pace of the pictures', () => {
     expect(r.log.filter((x) => x.t > 15).length).toBeGreaterThan(0);
   });
 
+  it('leaves the level alone when the computer is busy for a second, and gets over three seconds', () => {
+    const good = { page: 2.07, screen: 1, fixed: 2.4, pixel: 5.3, code: 6, refresh: 16.7 };
+    for (let from = 5000; from < 6500; from += 100) {
+      expect(run(good, 60, (t) => (t > from && t < from + 900 ? { fixed: 150 } : {})).log).toEqual([]);
+      // Back to the level that this computer had, with one level at a time.
+      const r = run(good, 180, (t) => (t > from && t < from + 3000 ? { fixed: 260 } : {}));
+      expect(r.q).toMatchObject({ level: 'high', pixelRatio: 1 });
+      expect(r.log.length).toBeLessThanOrEqual(8);
+    }
+  });
+
+  it('does not climb again and again on a computer that is too slow for the next level', () => {
+    // Without a graphics chip: smooth on the lowest level only.
+    const r = run({ page: 0.9, screen: 1, fixed: 60, pixel: 90, code: 12, refresh: 16.7, relief: 0.29 }, 900);
+    expect(r.q.level).toBe('low');
+    expect(r.log.filter((x) => x.level !== 'low' && x.t > 10).length).toBeLessThanOrEqual(6);
+  });
+
+  it('is sharp again soon after a long hard scene', () => {
+    const r = run({ page: 2.07, screen: 2, fixed: 2.4, pixel: 5.3, code: 6, refresh: 16.7 }, 700, (t) => (t > 300_000 ? { pixel: 1.2 } : {}));
+    expect(r.log.find((x) => x.ratio === 2 && x.t > 300)!.t).toBeLessThan(300 + 240);
+  });
+
+  it('does not take the time in a hidden tab for smooth flight', () => {
+    vi.stubGlobal('devicePixelRatio', 2.6);
+    const q = { touch: true } as Quality;
+    applyLevel(q, 'low');
+    q.mayRise = true;
+    const pace = new Pace(q);
+    for (let i = 0; i < 120; i++) expect(pace.frame(i === 60 ? 60_000 : 16.7, 5)).toBeNull();
+  });
+
   it('goes one level up on a phone that began carefully, and only once when that is too much', () => {
     const phone = { page: 0.38, screen: 2.6, refresh: 16.7, level: 'low' as const, code: 6 };
     expect(run({ ...phone, fixed: 1, pixel: 6, mayRise: true }, 120).log.map((x) => x.level)).toEqual(['medium']);

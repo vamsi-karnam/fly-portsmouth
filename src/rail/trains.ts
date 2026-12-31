@@ -45,7 +45,7 @@ interface View {
 
 export class Trains {
   readonly group = new Group();
-  readonly glow = new LampGlow(24);
+  readonly glow = new LampGlow(32);
   /** Cars near the camera, for the bird and the sounds. */
   readonly cars: Car[] = [];
   /** Trains near the camera with their state now. */

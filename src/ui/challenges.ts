@@ -4,9 +4,11 @@ import type { GameContext } from '../core/contracts';
 import { beats, CHALLENGES, lapText, LOW, resultText, Run, through, type Challenge, type Flown, type Spot } from './challenge-rules';
 import { button, calm, clamp, h, iconButton, replay, setHidden } from './dom';
 import { FoodFinder } from './food-finder';
-import type { Medal } from './store';
+import type { Medal, Progress } from './store';
 import { heading } from './travel';
 import type { Ui } from './ui';
+
+type Best = Progress['challenges'][string];
 
 const BILL = 0xf2b632;
 /** The start rings can be seen from here, and their names from nearer. */
@@ -189,21 +191,21 @@ export class Challenges {
     this.ui.hud.guide = { label: 'Police station', x, y: foot + 5, z, foot };
   }
 
-  /** The thing is there: the clock stops. The medal comes with award(), after the scene. */
+  /** The thing is there: the clock stops, and the result is safe. The medal comes with award(), after the scene. */
   deliver(): void {
     const { run } = this;
     if (!run) return;
     run.deliver();
     this.clear();
-    this.done = run;
+    this.done = { run, old: this.keep(run) };
   }
 
   award(): void {
     const { done } = this;
     this.done = null;
-    if (done) this.finish(done);
+    if (done) this.finish(done.run, done.old);
   }
-  private done: Run | null = null;
+  private done: { run: Run; old: Best | undefined } | null = null;
 
   private begin(c: Challenge): void {
     this.hideCard();
@@ -244,17 +246,23 @@ export class Challenges {
     for (const hoop of this.hoops) hoop.hide();
   }
 
-  private finish(run: Run): void {
-    const { c, medal, result } = run;
-    const { ctx, store, hud } = this.ui;
-    this.clear();
+  /** Saves a result that is better than the best one, and returns the best one from before. */
+  private keep({ c, medal, result }: Run): Best | undefined {
+    const { store } = this.ui;
     const old = store.progress.challenges[c.id];
-    const counts = Number.isFinite(result) && result > 0;
-    const best = counts && (!old || beats(c, result, old.best));
-    if (best && medal) {
+    if (medal && result > 0 && Number.isFinite(result) && (!old || beats(c, result, old.best))) {
       store.progress.challenges[c.id] = { best: Math.round(result * 10) / 10, medal };
       store.save();
     }
+    return old;
+  }
+
+  private finish(run: Run, old = this.keep(run)): void {
+    const { c, medal, result } = run;
+    const { ctx, hud } = this.ui;
+    this.clear();
+    const counts = Number.isFinite(result) && result > 0;
+    const best = counts && (!old || beats(c, result, old.best));
     if (medal) hud.deed(medal);
     ctx.events.emit('challenge:end', { id: c.id, success: medal !== null, score: medal ? { bronze: 100, silver: 200, gold: 300 }[medal] : 0 });
 

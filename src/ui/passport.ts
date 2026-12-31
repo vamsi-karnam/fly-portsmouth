@@ -16,6 +16,8 @@ import type { Ui } from './ui';
 
 /** Seconds between two looks around. */
 const STEP = 0.1;
+/** The longest jump takes 1.5 s, and a gull that lands first a little more. */
+const JUMP_SECONDS = 3;
 /** The models load at this distance from one of the two places, metres. */
 const LOAD = 650;
 /** Presses in the first moment of the page or the scene still belong to the flight, seconds. */
@@ -46,8 +48,8 @@ export class Passport {
   private free = true;
   /** A dive has taken it. The page opens in the next frame. */
   private caught = false;
-  /** The gull jumps to it now. */
-  private jumping = false;
+  /** The gull jumps to it now: seconds in which it has to arrive. The player can break the jump off at any moment. */
+  private jumping = 0;
   /** The player asked for it while the gull was landing: it goes there as soon as it stands. */
   private asked = false;
   private page: PassportPage | null = null;
@@ -149,7 +151,7 @@ export class Passport {
     const { player } = this.ui.ctx;
     const { x, z } = player.position;
     const k = 0.42 / Math.max(0.42, Math.hypot(x - LIES.x, z - LIES.z));
-    this.jumping = player.hop(LIES.x + (x - LIES.x) * k, LIES.z + (z - LIES.z) * k);
+    this.jumping = player.hop(LIES.x + (x - LIES.x) * k, LIES.z + (z - LIES.z) * k) ? JUMP_SECONDS : 0;
     this.asked = !this.jumping && player.mode === 'flying';
     this.say(null);
   }
@@ -177,7 +179,8 @@ export class Passport {
     if (this.state !== 'lies') player.load = null;
     player.hungry = true;
     this.state = 'lies';
-    this.caught = this.jumping = this.asked = this.free = false;
+    this.caught = this.asked = this.free = false;
+    this.jumping = 0;
     this.look.forget();
     this.say(null);
   }
@@ -185,7 +188,8 @@ export class Passport {
   private pick(): void {
     const { ui } = this;
     const { player, audio } = ui.ctx;
-    this.caught = this.jumping = this.asked = false;
+    this.caught = this.asked = false;
+    this.jumping = 0;
     this.say(null);
     player.lure = null;
     player.load = this.parts?.things.carried ?? null;
@@ -361,6 +365,7 @@ export class Passport {
     if (home > DIVE + 5 || !this.lies || photo.active) {
       if (home > 3) this.free = true;
       this.asked = false;
+      this.jumping = 0;
       if (player.lure) player.lure = null;
       this.look.forget();
       player.hungry = true;
@@ -377,7 +382,7 @@ export class Passport {
     const sits = player.mode === 'perched';
     player.lure = !sits && seen && d <= DIVE ? this.lure : null;
     if (d <= TOUCH && (this.jumping ? sits : this.free && this.look.fresh)) return this.pick();
-    if (sits) this.jumping = false;
+    this.jumping = sits ? 0 : Math.max(0, this.jumping - STEP);
     if (d > NEAR) this.asked = false;
     else if (this.asked && sits) this.reach();
     // The words come after a moment and stay while it is in the picture.

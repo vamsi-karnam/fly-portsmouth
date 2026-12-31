@@ -1,6 +1,9 @@
 import { Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { GameContext } from '../src/core/contracts';
+import type { GameOptions } from '../src/core/options';
 import { averageWeather } from '../src/env/climate';
+import { Environment } from '../src/env/environment';
 import { localTime, moonDirection, parseLocal, sunDirection, tideAt } from '../src/env/sky-maths';
 
 const elevation = (v: Vector3) => (Math.asin(v.y) * 180) / Math.PI;
@@ -38,6 +41,45 @@ describe('Portsmouth clock', () => {
   it('parses local time in both seasons', () => {
     expect(parseLocal('2026-07-01T14:00')).toBe(Date.UTC(2026, 6, 1, 13, 0));
     expect(parseLocal('2026-12-30T14:00')).toBe(Date.UTC(2026, 11, 30, 14, 0));
+  });
+});
+
+describe('the clock of the player', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  /** The local date and time after each choice, and the largest step back of the sun on the way. */
+  function choose(start: string, hours: readonly number[], options: Partial<GameOptions> = {}): string[] {
+    vi.useFakeTimers({ now: parseLocal(start), toFake: ['Date'] });
+    vi.stubGlobal('fetch', () => Promise.reject(new Error('offline')));
+    const env = new Environment({ time: null, tide: null, weather: null, wind: null, ...options } as GameOptions), ctx = {} as GameContext;
+    env.init();
+    return hours.map((h) => {
+      if (h < 0) env.clock.goLive();
+      else env.clock.fastForwardTo(h);
+      let last = env.hours, gone = 0;
+      for (let i = 0; i < 200 && env.clock.warping; i++) {
+        env.update(1 / 20, ctx);
+        // Always forward: the way round the clock is never more than one day in all.
+        gone += (env.hours - last + 24) % 24;
+        last = env.hours;
+      }
+      expect(gone).toBeLessThan(24.1);
+      const ms = env.now.getTime();
+      return new Date(ms + localTime(ms).offset + 500).toISOString().slice(0, 16);
+    });
+  }
+
+  it('keeps the date of today, for an earlier hour too', () => {
+    expect(choose('2026-12-31T14:00', [12, 11, 23.5, 10, 14, 9, -1])).toEqual(
+      ['2026-12-31T12:00', '2026-12-31T11:00', '2026-12-31T23:30', '2026-12-31T10:00', '2026-12-31T14:00', '2026-12-31T09:00', '2026-12-31T14:00'],
+    );
+    expect(choose('2027-01-05T21:00', [8, 20])).toEqual(['2027-01-05T08:00', '2027-01-05T20:00']);
+    expect(choose('2026-07-04T00:30', [23, 0.25])).toEqual(['2026-07-04T23:00', '2026-07-04T00:15']);
+  });
+  it('keeps the day of a test, and comes back to the real time', () => {
+    expect(choose('2026-12-31T14:00', [19, 12, -1], { time: '2026-11-04T20:30' })).toEqual(['2026-11-04T19:00', '2026-11-04T12:00', '2026-12-31T14:00']);
   });
 });
 

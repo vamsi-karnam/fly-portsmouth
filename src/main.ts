@@ -115,7 +115,7 @@ async function main(): Promise<void> {
     const start = performance.now();
     // Change the picture before it is drawn, never after: a new size clears the canvas.
     if (world.ready) ready += real;
-    if (ready < SETTLE || enough !== null || (ctx.paused && screens.started)) pace.reset();
+    if (ready < SETTLE || enough !== null || world.busy || (ctx.paused && screens.started)) pace.reset();
     else if (!options.quality) {
       pace.fixedLevel = screens.levelChosen;
       const change = pace.frame(now - last, work);

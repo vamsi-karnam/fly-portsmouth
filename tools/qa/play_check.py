@@ -23,6 +23,7 @@ p.add_argument("--level", default="low")
 p.add_argument("--size", default="1000x560")
 p.add_argument("--extra", default="")
 p.add_argument("--only", default="", help="names of challenges, landmarks or posters, with commas between them")
+p.add_argument("--turn", type=int, default=0, help="0 to 11: the gull comes to the landmarks from another side")
 a = p.parse_args()
 SMALL = "['nelson-statue','dickens-statue']"
 faults: list[str] = []
@@ -114,8 +115,8 @@ def cards(g) -> None:
           __pilot.all=false;__pilot.times=2;
           __pilot.each=(dt)=>{{t+=dt;const d=Math.hypot(p.position.x-m.x,p.position.z-m.z);__card.closest=Math.min(__card.closest,d);__card.now=d;
             if(id in u.store.progress.postcards&&!__card.at){{__card.at=[p.position.x,p.position.y,p.position.z].map(v=>Math.round(v));__card.from=d;__card.seconds=t;__pilot.goal=null}}}};
-          // Past the place and back again, as somebody does who looks for it.
-          let side=-1;__pilot.goal=()=>{{const x=m.x+Math.sin(way)*(small?80:170)*side,z=m.z-Math.cos(way)*(small?80:170)*side;if(Math.hypot(x-p.position.x,z-p.position.z)<25)side=-side;return {{x,y:high,z}}}};return m.label}}""", [l["id"], n])
+          // Past the place and back again on another line, as somebody does who looks for it: a wall can hide it from one side, or stand in the way.
+          let side=-1,line=way,up=0;__pilot.goal=()=>{{if(p.speed<4)up=30;const x=m.x+Math.sin(line)*(small?80:170)*side,z=m.z-Math.cos(line)*(small?80:170)*side;if(Math.hypot(x-p.position.x,z-p.position.z)<25){{side=-side;up=0;if(!off)line+=small?-0.9:0.9}}return {{x,y:high+up,z}}}};return m.label}}""", [l["id"], n + a.turn])
         if near is None: fault(f"{l['id']}: 'Show the way' sets no arrow"); continue
         try:
             g.wait_for_function("()=>__card.at", timeout=35000)

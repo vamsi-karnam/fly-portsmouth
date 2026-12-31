@@ -29,10 +29,13 @@ interface Slot {
 
 /** Milliseconds of game time between two looks at the calendar. */
 const LOOK = 1000;
+/** The clock runs on while the game is paused. More than this from one picture to the next means that the player moved it. */
+const MOVED = 2000;
 
 export class Festive implements GameSystem {
   readonly name = 'festive';
   private looked = -Infinity;
+  private last = -Infinity;
   private now: Programme = { christmas: false, display: null };
   private readonly slots: Slot[] = [
     { wanted: (p) => p.christmas, load: async () => new (await import('./christmas')).Christmas(), part: null, state: 'none', shown: false },
@@ -41,7 +44,10 @@ export class Festive implements GameSystem {
 
   update(dt: number, ctx: GameContext): void {
     const ms = ctx.env.now.getTime();
-    if (Math.abs(ms - this.looked) >= LOOK) {
+    // A paused display stands still, so that a photograph can wait for the right moment.
+    const still = dt === 0 && Math.abs(ms - this.last) < MOVED;
+    this.last = ms;
+    if (!still && Math.abs(ms - this.looked) >= LOOK) {
       this.looked = ms;
       this.now = programme(ms);
     } else if (this.now.display !== null) this.now.display += dt;
