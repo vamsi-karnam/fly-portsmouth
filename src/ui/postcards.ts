@@ -123,6 +123,8 @@ export class Postcards {
   /** A camera for the picture: a part of what the player sees, or a long lens for a place that is small, hidden or too large. */
   private lens(t: Target, camera: PerspectiveCamera, screen: { width: number; height: number }): PerspectiveCamera {
     const { width, height } = screen;
+    const spot = t.spot(camera);
+    if (spot) return this.longLens(t, camera, t.metres * 0.85, spot);
     const s = t.screen(camera);
     const cx = (s.x * 0.5 + 0.5) * width;
     const cy = (0.5 - s.y * 0.5) * height;
@@ -139,13 +141,16 @@ export class Postcards {
     return part;
   }
 
-  /** Shows the landmark from here, with so many metres from the lower to the upper edge. */
-  private longLens(t: Target, camera: PerspectiveCamera, metres: number): PerspectiveCamera {
+  /** Shows the landmark from the eye of the player or from another spot, with so many metres from the lower to the upper edge. */
+  private longLens(t: Target, camera: PerspectiveCamera, metres: number, spot?: readonly [number, number, number]): PerspectiveCamera {
     const aim = this.at.set(...t.middle);
-    const distance = camera.position.distanceTo(aim);
-    const lens = new PerspectiveCamera((Math.atan(metres / 2 / distance) * 360) / Math.PI, 1.5, Math.max(GULL, distance * 0.03), camera.far);
-    // The near limit of the lens leaves out the gull and the boat that it stands on. From a little higher, a wave is not in the way either.
-    lens.position.copy(camera.position).y += Math.max(t.lift, Math.min(4, distance * 0.004));
+    const eye = spot ? new Vector3(...spot) : camera.position;
+    const distance = eye.distanceTo(aim);
+    const lens = new PerspectiveCamera((Math.atan(metres / 2 / distance) * 360) / Math.PI, 1.5, Math.max(GULL, distance * (spot ? 0.3 : 0.03)), camera.far);
+    // The near limit of the lens leaves out the boat that the gull stands on, and at another spot a mast or a lamp post.
+    // From a little higher, a wave is not in the way either.
+    lens.position.copy(eye);
+    if (!spot) lens.position.y += Math.max(t.lift, Math.min(4, distance * 0.004));
     lens.lookAt(aim);
     lens.updateMatrixWorld();
     return lens;

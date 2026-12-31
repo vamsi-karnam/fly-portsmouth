@@ -236,6 +236,10 @@ export class World extends CityQuery implements GameSystem {
     this.bulbs.delete(chunk);
   }
 
+  treeBetween(a: readonly [number, number, number], b: readonly [number, number, number]): boolean {
+    return this.trees.between(a, b);
+  }
+
   update(_dt: number, ctx: GameContext): void {
     const { env, quality, player, camera } = ctx;
     const now = performance.now();

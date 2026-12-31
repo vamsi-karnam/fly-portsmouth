@@ -13,7 +13,7 @@ import { clockText, distanceText, isPhone, visitDate } from '../src/ui/numbers';
 import { IDEAS, lightNow } from '../src/ui/photo-ideas';
 import { applyLook, cssOf, LENS, lensAt, lensShare, LOOKS, pictureOn, sheetIn } from '../src/ui/photo-look';
 import { clue, districtOf } from '../src/ui/clues';
-import { cropAround, fits, inFrame, lineFree, Look, LOOK_SECONDS, shows, staySeconds, WANTED_SECONDS, type Sight } from '../src/ui/postcard-rule';
+import { betterEye, cropAround, fits, goodEye, inFrame, lineFree, Look, LOOK_SECONDS, shows, staySeconds, WANTED_SECONDS, type Sight } from '../src/ui/postcard-rule';
 import { COMBO_MAX, COMBO_SECONDS, Score, wordsFor } from '../src/ui/score';
 import { isFree, moveOut, type Rect } from '../src/ui/screen-room';
 import { defaultProgress, defaultSettings, readSave, SAVE_VERSION } from '../src/ui/store';
@@ -306,6 +306,28 @@ describe('postcards', () => {
     expect(shows(picture, [0, 7.5, 0], wall(2))).toBe(true);
     expect(shows(picture, [0, 7.5, 0], wall(9))).toBe(false);
     expect(shows(picture, [0, 13.5, 0], wall(9))).toBe(true);
+  });
+  it('steps back, or to the side, when the eye of the gull is a bad place for the picture', () => {
+    const p = { middle: [0, 5, 0] as const, metres: 20, low: 2 };
+    const open = () => 2, none = () => false;
+    const eye = [0, 10, 60] as const;
+    expect(goodEye(p, eye, none)).toBe(true);
+    // Too near, right above, and behind a tree.
+    expect(goodEye(p, [0, 6, 15], none)).toBe(false);
+    expect(goodEye(p, [0, 45, 10], none)).toBe(false);
+    const leaves = (a: readonly number[]) => a[2]! > 25 && Math.abs(a[0]!) < 8;
+    expect(goodEye(p, eye, leaves)).toBe(false);
+    // With free air behind the gull the camera goes straight back.
+    const back = betterEye(p, [0, 6, 15], open, none)!;
+    expect(back[0]).toBeCloseTo(0, 6);
+    expect(Math.hypot(back[0], back[1] - 5, back[2])).toBeCloseTo(34, 6);
+    // With a tree there it goes to the side, as little as possible.
+    const side = betterEye(p, eye, open, leaves)!;
+    expect(leaves(side)).toBe(false);
+    expect(Math.atan2(Math.abs(side[0]), side[2])).toBeLessThan(0.75);
+    // Never inside a house or below its roof.
+    expect(betterEye(p, eye, open, none, () => 60)).toBeNull();
+    expect(betterEye(p, eye, open, () => true)).toBeNull();
   });
   it('stays long enough to read each fact, and at least 8 seconds', () => {
     expect(staySeconds('Short.')).toBe(8);

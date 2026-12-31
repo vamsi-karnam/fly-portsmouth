@@ -120,6 +120,26 @@ export function plots({ data, kind }: TreeList): Plot[] {
   return out;
 }
 
+/** Half width of a crown, and the height where it begins, as shares of the height of the tree. */
+const CROWN = { wide: 0.36, low: 0.18 };
+
+/** True when the crown of a tree stands between two points. Meant for a few questions, not for every frame. */
+export function crownBetween(plots: readonly Plot[], [ax, ay, az]: readonly [number, number, number], [bx, by, bz]: readonly [number, number, number]): boolean {
+  const dx = bx - ax, dz = bz - az, square = dx * dx + dz * dz || 1;
+  const x0 = Math.min(ax, bx) - 9, x1 = Math.max(ax, bx) + 9, z0 = Math.min(az, bz) - 9, z1 = Math.max(az, bz) + 9;
+  for (const p of plots) {
+    if (p.x1 < x0 || p.x0 > x1 || p.z1 < z0 || p.z0 > z1) continue;
+    for (let k = 0; k < p.tree.length; k += TREE_STRIDE) {
+      const x = p.tree[k]!, z = p.tree[k + 2]!, h = p.tree[k + 3]!;
+      const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / square));
+      if (Math.hypot(ax + dx * t - x, az + dz * t - z) > h * CROWN.wide) continue;
+      const above = ay + (by - ay) * t - p.tree[k + 1]!;
+      if (above > h * CROWN.low && above < h) return true;
+    }
+  }
+  return false;
+}
+
 /** Width of one step of the distance below, metres. */
 const RING = 40;
 const bins = new Uint32Array(256);
@@ -194,6 +214,11 @@ export class Trees {
     this.far = this.pictures(this.photograph(renderer), renderer.getContext().getContextAttributes()?.antialias === true);
     this.shade = this.shadows();
     this.group.add(...this.slots.map((s) => s.mesh), this.far, this.shade);
+  }
+
+  /** Is a tree in the way from a to b? */
+  between(a: readonly [number, number, number], b: readonly [number, number, number]): boolean {
+    return crownBetween(this.plots, a, b);
   }
 
   private model(m: number): Slot {

@@ -76,6 +76,7 @@ describe.skipIf(!existsSync(resolve(CITY, 'manifest.json')))('land and water', (
     for (const step of [10, 20]) for (const [k, shore] of shores.entries()) {
       const { area } = lakes[k]!;
       // The highest and the lowest point of the bank in each cell of 2 m.
+      let lowest = Infinity;
       const top = new Map<number, number>(), key = (x: number, z: number) => Math.round(x / 2) * 65536 + Math.round(z / 2);
       const ground = new Map<number, ReturnType<typeof drawnGrid>>();
       for (let cx = Math.floor((area.x0 - 9) / CHUNK_SIZE); cx <= Math.floor((area.x1 + 9) / CHUNK_SIZE); cx++) for (let cz = Math.floor((area.z0 - 9) / CHUNK_SIZE); cz <= Math.floor((area.z1 + 9) / CHUNK_SIZE); cz++) {
@@ -86,10 +87,12 @@ describe.skipIf(!existsSync(resolve(CITY, 'manifest.json')))('land and water', (
         for (let t = 0; t < index.length; t += 3) for (let a = 0; a <= 8; a++) for (let b = 0; a + b <= 8; b++) {
           const c = 8 - a - b, at = (o: number) => (position[index[t]! * 3 + o]! * a + position[index[t + 1]! * 3 + o]! * b + position[index[t + 2]! * 3 + o]! * c) / 8;
           const q = key(at(0), at(2)), y = at(1);
-          expect(y).toBeGreaterThan(shore.level - 0.36);
+          // Millions of points: one check at the end.
+          lowest = Math.min(lowest, y);
           if (y > (top.get(q) ?? -Infinity)) top.set(q, y);
         }
       }
+      expect(lowest).toBeGreaterThan(shore.level - 0.36);
       let open = 0, seen = 0;
       for (const line of shore.lines) for (let i = 0; i + 3 < line.length; i += 2) {
         const x = (line[i]! + line[i + 2]!) / 2, z = (line[i + 1]! + line[i + 3]!) / 2;

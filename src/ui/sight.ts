@@ -2,7 +2,7 @@
 import { Vector3, type PerspectiveCamera } from 'three';
 import type { WorldQuery } from '../core/contracts';
 import type { LandmarkInfo } from '../landmarks/catalogue';
-import { lineFree, shows, type Picture, type Sight } from './postcard-rule';
+import { betterEye, goodEye, lineFree, shows, type Picture, type Sight } from './postcard-rule';
 
 /** Heights above the gull from which the picture can be taken, metres. A wall at the quay is often no longer in the way. */
 const LIFTS = [0, 3, 6];
@@ -72,6 +72,14 @@ export class Target {
   /** Can the player see the landmark at all? */
   private clear({ position: { x, y, z } }: PerspectiveCamera): boolean {
     return lineFree([x, y, z], [this.l.x, this.y0 + (this.y1 - this.y0) * 0.7, this.l.z], this.surface);
+  }
+
+  /** Another place for the camera, when the picture from the eye of the player would be too near, too steep or full of leaves. */
+  spot({ position: { x, y, z } }: PerspectiveCamera): readonly [number, number, number] | null {
+    const p: Picture = { middle: this.middle, metres: this.metres, low: this.y0 };
+    const tree = this.world.treeBetween?.bind(this.world) ?? (() => false);
+    if (goodEye(p, [x, y + this.lift, z], tree)) return null;
+    return betterEye(p, [x, y, z], this.surface, tree, (px, pz) => this.world.surface(px, pz).y);
   }
 
   /** Looks for the lowest camera from which most of the picture is free. */

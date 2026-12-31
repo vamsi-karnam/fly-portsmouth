@@ -132,6 +132,8 @@ export interface WorldQuery {
   groundType(x: number, z: number): number;
   /** Light of the street lamps at a point in the air, 0 to about 1. Multiply it with env.lamps. */
   lampLight?(x: number, y: number, z: number): number;
+  /** True when the crown of a tree stands between two points. */
+  treeBetween?(a: readonly [number, number, number], b: readonly [number, number, number]): boolean;
 }
 
 /** Anything that adds perchable or solid surfaces that move (vehicles, boats, landmarks with moving parts). */

@@ -109,6 +109,38 @@ const UP = [-0.1, 0.15, -0.26, 0.36];
 /** Share of these places that makes a good picture. The two in the middle always count. */
 const FREE = 0.7;
 
+/** The camera of a postcard stands this far away, as a share of the height of the picture. Nearer, a wide lens would bend the place. */
+const NEAREST = 1.2, STEP_BACK = 1.7;
+/** Steeper than this the picture shows roofs and no fronts, degrees. */
+const STEEP = 36;
+/** Where else the photographer looks: round the place, the side of the player first, from low to high, degrees. */
+const ROUND = [0, 20, -20, 40, -40, 60, -60, 85, -85, 110, -110, 140, -140, 180], HEIGHTS = [14, 22, 32];
+
+/** Middle of the picture and a little above and below it. */
+const core = (p: Picture): Point[] => [0, 0.15, -0.1].map((up) => [p.middle[0], Math.max(p.low + 1.5, p.middle[1] + up * p.metres), p.middle[2]]);
+
+/** True when the eye of the player is a good place for the picture: not too near, not too steep, no tree in front. */
+export function goodEye(p: Picture, eye: Point, tree: (a: Point, b: Point) => boolean): boolean {
+  const flat = Math.hypot(eye[0] - p.middle[0], eye[2] - p.middle[2]), up = eye[1] - p.middle[1];
+  return Math.hypot(flat, up) >= p.metres * NEAREST && Math.atan2(up, flat) < (STEEP * Math.PI) / 180 && !core(p).some((q) => tree(eye, q));
+}
+
+/** The nearest good place for the camera when the eye of the player is none, or null when there is no better one. */
+export function betterEye(p: Picture, eye: Point, surface: Surface, tree: (a: Point, b: Point) => boolean, solid = surface): Point | null {
+  const side = Math.atan2(eye[0] - p.middle[0], eye[2] - p.middle[2]);
+  const back = p.metres * STEP_BACK;
+  for (const turn of ROUND) {
+    const a = side + (turn * Math.PI) / 180;
+    for (const height of HEIGHTS) {
+      const e = (height * Math.PI) / 180;
+      const from: Point = [p.middle[0] + Math.sin(a) * Math.cos(e) * back, p.middle[1] + Math.sin(e) * back, p.middle[2] + Math.cos(a) * Math.cos(e) * back];
+      if (solid(from[0], from[2]) > from[1] - 2.5) continue;
+      if (!core(p).some((q) => tree(from, q)) && shows(p, from, surface)) return from;
+    }
+  }
+  return null;
+}
+
 /** True when most of a picture from this place shows the landmark and not a wall in front of it. */
 export function shows(p: Picture, from: Point, surface: Surface): boolean {
   const [x, y, z] = p.middle;

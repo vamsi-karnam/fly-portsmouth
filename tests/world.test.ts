@@ -20,7 +20,7 @@ import { groundAreas, LAMP_STRIDE, lampStations, openCoast, placeLamps, prepare,
 import { fillPolygon, stampSigned, type Grid } from '../src/world/build/raster';
 import { makePart, roofHeight, roofParts, roofPlanes } from '../src/world/build/roofs';
 import { blunt } from '../src/world/render/decks';
-import { plots, reachOf } from '../src/world/render/trees';
+import { crownBetween, plots, reachOf } from '../src/world/render/trees';
 
 const CITY = resolve(import.meta.dirname, '../city');
 const hasCity = existsSync(resolve(CITY, 'manifest.json'));
@@ -534,5 +534,16 @@ describe('trees in squares', () => {
   it('makes squares that are small enough to choose quickly', () => {
     expect(squares.length).toBeLessThanOrEqual(17 * 17);
     for (const p of squares) expect(Math.max(p.x1 - p.x0, p.z1 - p.z0)).toBeLessThanOrEqual(125);
+  });
+
+  it('knows when a crown stands between two points', () => {
+    const one = plots({ data: Float32Array.of(50, 3, 50, 10), kind: Uint8Array.of(0) } as never);
+    // The crown reaches from about 5 m to 13 m, and 3.6 m to each side.
+    expect(crownBetween(one, [0, 8, 50], [100, 8, 50])).toBe(true);
+    expect(crownBetween(one, [0, 8, 52], [100, 8, 52])).toBe(true);
+    expect(crownBetween(one, [0, 8, 55], [100, 8, 55])).toBe(false);
+    expect(crownBetween(one, [0, 14, 50], [100, 14, 50])).toBe(false);
+    expect(crownBetween(one, [0, 4, 50], [100, 4, 50])).toBe(false);
+    expect(crownBetween(one, [0, 8, 50], [40, 8, 50])).toBe(false);
   });
 });
