@@ -25,12 +25,17 @@ const STEP = 1.5, LANE = 0.35;
 const FRESH = 45;
 /** Price of a place where nobody gets through, in metres of a longer way. */
 const CUT = 60;
+const NOBODY: readonly number[] = [];
 
 export class Bends {
   /** Each side of an edge: 0 = not looked at yet, 1 = no wall in the way, 2 = there is one. */
   private readonly plain: Uint8Array;
   /** Offsets from the middle line at even distances, NaN where nobody gets through. */
   private readonly ways = new Map<number, Float32Array>();
+  /** Sides that somebody has asked for since the last look at all, and those that wait for a new look. */
+  private readonly used = new Set<number>();
+  private again: number[] = [];
+  private job: Generator<void> | null = null;
   private seen = -1;
   private age = 0;
 
@@ -38,23 +43,46 @@ export class Bends {
     this.plain = new Uint8Array(on.roads.count * 2);
   }
 
+  /** Call it in each step. The new look takes many steps, and the old answers are good until then. */
   refresh(dt: number): void {
+    if (this.job?.next().done) this.job = null;
+    this.job ??= this.again.length ? this.renew(this.again.pop()!) : null;
     this.age += dt;
     const { built } = this.site.walls;
-    if (this.age < (built === this.seen ? FRESH : 2)) return;
+    if (this.job || this.age < (built === this.seen ? FRESH : 2)) return;
     this.age = 0;
     this.seen = built;
+    this.again = [...this.used];
+    const kept = this.again.map((i) => this.plain[i]!);
     this.plain.fill(0);
-    this.ways.clear();
+    this.again.forEach((i, k) => (this.plain[i] = kept[k]!));
+    for (const key of this.ways.keys()) if (!this.used.has(key >> 2)) this.ways.delete(key);
+    this.used.clear();
+  }
+
+  private *renew(i: number): Generator<void> {
+    const e = i >> 1, side = i & 1 ? 1 : -1;
+    this.plain[i] = this.isPlain(e, side) ? 1 : 2;
+    for (let part = 0; part < 4; part++) {
+      if (!this.ways.has(i * 4 + part)) continue;
+      if (this.plain[i] === 1) this.ways.delete(i * 4 + part);
+      else this.ways.set(i * 4 + part, yield* this.find(e, side, this.on.offset(e, side, (part + 0.5) / 4)));
+    }
   }
 
   /** The offsets for a lane that has walls in its way, or null when nothing is in the way. */
   of(e: number, side: 1 | -1, lane: number): Float32Array | null {
     const i = e * 2 + (side > 0 ? 1 : 0);
+    this.used.add(i);
     if ((this.plain[i] ||= this.isPlain(e, side) ? 1 : 2) === 1) return null;
     const part = clamp(Math.floor(lane * 4), 0, 3), key = i * 4 + part;
     let way = this.ways.get(key);
-    if (!way) this.ways.set(key, (way = this.find(e, side, this.on.offset(e, side, (part + 0.5) / 4))));
+    if (!way) {
+      const work = this.find(e, side, this.on.offset(e, side, (part + 0.5) / 4));
+      let r = work.next();
+      while (!r.done) r = work.next();
+      this.ways.set(key, (way = r.value));
+    }
     return way;
   }
 
@@ -80,7 +108,7 @@ export class Bends {
   }
 
   /** The cheapest line along an edge: near the wanted offset, without sharp bends, and off the road when there is room. */
-  private find(e: number, side: 1 | -1, wish: number): Float32Array {
+  private *find(e: number, side: 1 | -1, wish: number): Generator<void, Float32Array> {
     const { on, site: { walls, height, dry } } = this;
     const { width, flags } = on.roads;
     const length = on.lengthOf(e), n = clamp(Math.ceil(length / STEP), 1, 250), half = width[e]! / 2, foot = on.isFoot(e);
@@ -96,8 +124,10 @@ export class Bends {
     const from = new Int16Array((n + 1) * m).fill(-1), top = new Int16Array(n + 1).fill(-1);
     let cost = new Float64Array(m).fill(Infinity), next = new Float64Array(m), gaps = new Float32Array(m), before = new Float32Array(m), base = 0;
     for (let k = 0; k <= n; k++) {
+      if (k % 12 === 11) yield;
       const p = spots[k]!, q = spots[k - 1];
-      const easy = spots.slice(Math.max(0, k - 3), k + 4).every((s) => s.open);
+      let easy = true;
+      for (let j = Math.max(0, k - 3); j < Math.min(n + 1, k + 4); j++) easy &&= spots[j]!.open;
       next.fill(Infinity);
       for (let i = 0; i < (easy ? 1 : m); i++) {
         const o = lanes[i]!, x = p.x - p.tz * o, z = p.z + p.tx * o, beyond = Math.abs(o) > half;
@@ -105,11 +135,11 @@ export class Bends {
         if (gaps[i]! < ROOM || (foot && beyond && !dry(x, z))) continue;
         const here = Math.abs(o - wish) + (foot === beyond ? (foot ? 0.4 : 1.6) : 0);
         next[i] = base + here + CUT * Math.sign(k);
-        for (const tried = new Set<number>(); q; ) {
+        for (let tried = NOBODY; q; ) {
           let best = -1, least = Infinity;
           for (let j = 0; j < m; j++) {
             const c = cost[j]! + Math.abs(lanes[j]! - o) * 1.4;
-            if (c < least && !tried.has(j)) {
+            if (c < least && !tried.includes(j)) {
               least = c;
               best = j;
             }
@@ -117,7 +147,7 @@ export class Bends {
           if (best < 0) break;
           const b = lanes[best]!;
           if (Math.min(gaps[i]!, before[best]!) < 0.95 && !walls.clear(q.x - q.tz * b, q.z + q.tx * b, x, z, Math.min(p.y, q.y), ROOM * 0.8)) {
-            tried.add(best);
+            tried = [...tried, best];
             continue;
           }
           next[i] = least + here;
