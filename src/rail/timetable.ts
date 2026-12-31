@@ -96,8 +96,22 @@ let runs: Run[] | null = null;
 type Row = { run: number; start: number; before: number; handed: boolean };
 const tables = new Map<Service, Row[]>([['none', []]]);
 
+/** Unpacks the tables in small steps, for the trains of one day and the day before. */
+export function* unpackInSteps(clock: number): Generator<void> {
+  yield* runsInSteps();
+  for (const day of [0, 1]) {
+    yield;
+    table(serviceOf(new Date((Math.floor(clock / DAY) - day) * DAY * 1000)));
+  }
+}
+
 function allRuns(): Run[] {
-  if (runs) return runs;
+  if (!runs) for (const _ of runsInSteps());
+  return runs!;
+}
+
+function* runsInSteps(): Generator<void> {
+  if (runs) return;
   const { routes } = lines();
   const places = new Map<string, number>();
   const place = (route: Route, call: string): number => {
@@ -115,7 +129,9 @@ function allRuns(): Run[] {
     }
     return s;
   };
-  return (runs = RUNS.split('|').map((text) => {
+  const list: Run[] = [];
+  for (const text of RUNS.split('|')) {
+    if (list.length % 4 === 3) yield;
     const [line, stock, times] = text.split(' ') as [string, string, string];
     const name = /^(?:[HL]\d[EW]|[EW][HL]\d|EW|WE)/.exec(line)![0], calls = [...line.slice(name.length)];
     const route = routes.get(name)!, unit = Number(stock[0]) as UnitKind, cars = parseInt(stock[1]!, 36);
@@ -135,8 +151,9 @@ function allRuns(): Run[] {
       else arrive.push(depart[depart.length - 1]! + n * TEN);
     });
     depart.push(arrive[last]!);
-    return { route, unit, cars, length, empty: stock[2] === 'e', calls, front, arrive, depart };
-  }));
+    list.push({ route, unit, cars, length, empty: stock[2] === 'e', calls, front, arrive, depart });
+  }
+  runs = list;
 }
 
 function table(service: Service): readonly Row[] {

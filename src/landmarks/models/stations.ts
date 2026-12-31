@@ -4,7 +4,7 @@
  * Place and length of the platforms: (c) OpenStreetMap contributors, ODbL. They follow the running lines of src/rail, so
  * the edge is always 1.5 m from the middle of the track and 0.915 m above the rail, as in the British standard.
  */
-import { lines, type Spot } from '../../rail/line';
+import { inSteps, lines, linesInSteps, type Spot } from '../../rail/line';
 import { BOARDS, BRICK, GLASS, Kit, METAL, type Model, type P2, type P3 } from '../kit';
 import { COOL, WARM, WHITE } from '../parts';
 
@@ -83,9 +83,9 @@ function platform(b: Kit, name: string, label: string, x0: number, z0: number, q
     route.at(s, a);
     let deep = typeof q.depth === 'number' ? q.depth : 6;
     if (other) {
-      other.at(other.nearest(a.x + nx * 8, a.z + nz * 8), c);
       // The nearest point is only known to 5 m, so take the distance across.
       const o = other.nearest(a.x + nx * 8, a.z + nz * 8), p = { x: 0, y: 0, z: 0 };
+      other.at(o, c);
       other.at(o + 3, p);
       const ex = p.x - c.x, ez = p.z - c.z, d = nx * ez - nz * ex;
       deep = Math.max(2, ((c.x - a.x) * ez - (c.z - a.z) * ex) / (d || 1) - 2 * EDGE);
@@ -162,7 +162,7 @@ function platform(b: Kit, name: string, label: string, x0: number, z0: number, q
           b.cyl(0, 0, z, 0.1, 3.85, hi ? 8 : 4);
           if (hi) b.bar([0, 3.1, z], [0, 3.8, z - 0.8], 0.07).bar([0, 3.1, z], [0, 3.8, z + 0.8], 0.07);
         }
-        if (i % 2 === 0) b.lamp(0, 3.65, 0, 4.5, WARM);
+        if (i % 2 === 0) b.lamp(0, 3.65, 0, 2.6, WARM);
       });
     }
   }
@@ -173,7 +173,7 @@ function platform(b: Kit, name: string, label: string, x0: number, z0: number, q
     if (under(t)) continue;
     place(k, other ? k.deep / 2 : Math.min(k.deep - 0.5, 3.4), () => {
       if (hi) b.paint(POST).cyl(0, 0, 0, 0.07, 5, 6).box(0, 4.95, other ? 0 : -0.45, 0.24, 0.1, other ? 2.2 : 1.2);
-      for (const z of other ? [-0.9, 0.9] : [-0.9]) b.lamp(0, 4.85, z, 5, COOL);
+      for (const z of other ? [-0.9, 0.9] : [-0.9]) b.lamp(0, 4.85, z, 2.6, COOL);
     });
   }
   for (const t of q.shelters ?? []) {
@@ -200,20 +200,6 @@ function platform(b: Kit, name: string, label: string, x0: number, z0: number, q
     });
     b.paint(0x54636b).rail(path, 1.35, 2.4);
   }
-}
-
-/** Steps from the deck of a footbridge down to a platform: flat stone steps between two handrails. */
-export function steps(b: Kit, label: string, x: number, z: number, yaw: number, y0: number, y1: number, w = 2): void {
-  const run = (y1 - y0) * 1.75, n = b.hi ? Math.round((y1 - y0) / 0.17) : 6;
-  b.at(x, 0, z, yaw, () => {
-    b.solid(label).paint(0x9c978d);
-    for (let i = 0; i < n; i++) b.box(0, y0 + ((y1 - y0) * i) / n - 0.25, run - (run * (i + 0.5)) / n, w, (y1 - y0) / n + 0.25, run / n + 0.02);
-    b.solid(null).paint(0x4c5f6b);
-    for (const e of [-w / 2, w / 2]) {
-      b.bar([e, y0 + 1, run], [e, y1 + 1, 0], 0.07);
-      if (b.hi) for (let i = 0; i <= 6; i++) b.bar([e, y0 + ((y1 - y0) * i) / 6 - 0.2, run - (run * i) / 6], [e, y0 + ((y1 - y0) * i) / 6 + 1, run - (run * i) / 6], 0.05);
-    }
-  });
 }
 
 const FTN = { x: 2412, z: -72 }, HLS = { x: 3368, z: -3560 }, CSA = { x: 2822, z: -5107 }, PTC = { x: -1307, z: -5847 }, PMS = { x: 1290, z: -245 }, PMH = { x: 20, z: -85 };
@@ -259,6 +245,9 @@ function harbour(b: Kit): void {
   platform(b, name, label, PMH.x, PMH.z, { route: 'H3E', side: -1, from: [-104, -68], to: [146, -96], depth: 4.6, bare: true });
   platform(b, name, label, PMH.x, PMH.z, { route: 'H4E', side: 1, from: [-101, -56], to: [147, -84], depth: 'H5E', bare: true });
 }
+
+/** The platforms follow the tracks, so the tracks come first, in small steps. */
+export const ready = (): Promise<void> => inSteps(linesInSteps());
 
 export const models: Model[] = [
   { id: 'harbour-platforms', ...PMH, size: 125, build: harbour },

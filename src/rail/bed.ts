@@ -18,7 +18,7 @@ const BALLAST = 0x5e564c, BRICK = 0x7b5a4a, COPING = 0x9b958a, STEEL = 0x8b7f76,
 /** West of this place the tracks lie on the harbour pier, between platforms. */
 const PIER = 175;
 /** Metres: the squares are drawn to FAR, the rails in them to NEAR. */
-const FAR = 2600, NEAR = 420;
+const FAR = { high: 2600, medium: 1700, low: 1100 }, NEAR = 420;
 
 interface Section { x: number; y: number; z: number; nx: number; nz: number; ground: number; deck: boolean; s: number }
 
@@ -85,7 +85,7 @@ export class Bed {
       close();
     }
     yield;
-    const beside = this.neighbours(all);
+    const beside = yield* this.neighbours(all);
     for (const q of map.values()) {
       const out = new SolidBuffer();
       const position: number[] = [], mark: number[] = [], index: number[] = [];
@@ -118,7 +118,7 @@ export class Bed {
   }
 
   /** Is there another track close to a side of this point? Then no wall or parapet stands there. */
-  private neighbours(all: readonly Section[][]): (x: number, z: number) => boolean {
+  private *neighbours(all: readonly Section[][]): Generator<void, (x: number, z: number) => boolean> {
     const cells = new Set<number>();
     const id = (x: number, z: number) => (Math.round(x / 2) + 8192) * 16384 + Math.round(z / 2) + 8192;
     for (const run of all) {
@@ -126,6 +126,7 @@ export class Bed {
         const a = run[i]!, b = run[i + 1]!, n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 1.5);
         for (let k = 0; k < n; k++) cells.add(id(a.x + ((b.x - a.x) * k) / n, a.z + ((b.z - a.z) * k) / n));
       }
+      yield;
     }
     return (x, z) => cells.has(id(x, z));
   }
@@ -213,12 +214,13 @@ export class Bed {
   }
 
   /** Shows the squares near the camera. Makes rails for one square at a time. */
-  update(x: number, z: number, low: boolean): void {
+  update(x: number, z: number, level: keyof typeof FAR): void {
+    const far = FAR[level];
     let busy = false;
     for (const q of this.squares) {
       const d = Math.hypot(Math.max(0, Math.abs(x - q.x) - SQUARE / 2), Math.max(0, Math.abs(z - q.z) - SQUARE / 2));
-      q.group.visible = d < FAR;
-      const wanted = d < NEAR && !low;
+      q.group.visible = d < far;
+      const wanted = d < NEAR && level !== 'low';
       if (wanted && !q.rails && !busy) {
         busy = true;
         q.work ??= this.rails(q);

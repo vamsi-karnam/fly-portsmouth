@@ -87,7 +87,7 @@ export class LevelCrossing {
     let best = Infinity, half = 4, x: number = cx, z: number = cz, ux = -tz, uz = tx;
     for (let e = 0; e < roads.count; e++) {
       const cls = roads.cls[e]!;
-      if (cls < ROAD.primary || cls > ROAD.tertiary) continue;
+      if (cls < ROAD.primary || cls > ROAD.tertiary || Math.hypot(xs[start[e]!]! - cx, zs[start[e]!]! - cz) > 400) continue;
       for (let k = start[e]!; k + 1 < start[e + 1]!; k++) {
         const ex = xs[k + 1]! - xs[k]!, ez = zs[k + 1]! - zs[k]!, l2 = ex * ex + ez * ez || 1;
         const t = Math.min(1, Math.max(0, ((cx - xs[k]!) * ex + (cz - zs[k]!) * ez) / l2));

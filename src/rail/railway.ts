@@ -6,11 +6,9 @@ import type { World } from '../world';
 import { inCrossing } from '../world/build/railway';
 import { Bed } from './bed';
 import { LevelCrossing } from './crossing';
-import { lines } from './line';
+import { inSteps, lines, linesInSteps } from './line';
+import { unpackInSteps } from './timetable';
 import { doorSide, Trains } from './trains';
-
-/** Milliseconds of one step of the work at the start. */
-const SLICE = 3;
 
 export class Railway {
   private bed!: Bed;
@@ -18,6 +16,9 @@ export class Railway {
   crossing!: LevelCrossing;
 
   async init(ctx: GameContext): Promise<void> {
+    const { env } = ctx;
+    await inSteps(linesInSteps());
+    await inSteps(unpackInSteps(wallClock(env.now, env.hours)));
     const net = lines();
     this.bed = new Bed(net, inCrossing);
     await inSteps(this.bed.build(ctx));
@@ -61,22 +62,10 @@ export class Railway {
   update(dt: number, ctx: GameContext): void {
     const { env, camera, quality } = ctx, p = camera.position;
     const clock = wallClock(env.now, env.hours);
-    this.bed.update(p.x, p.z, quality.level === 'low');
+    this.bed.update(p.x, p.z, quality.level);
     this.trains.update(clock, ctx, doorSide);
     this.crossing.update(clock, dt, ctx, this.trains.batch, this.trains.glow);
     this.trains.finish(this.crossing.drawn);
     this.scare(dt, ctx);
-  }
-}
-
-/** Runs a generator between the pictures. */
-export async function inSteps<T>(work: Generator<void, T>): Promise<T> {
-  for (;;) {
-    const until = performance.now() + SLICE;
-    do {
-      const step = work.next();
-      if (step.done) return step.value;
-    } while (performance.now() < until);
-    await new Promise((done) => setTimeout(done, 12));
   }
 }

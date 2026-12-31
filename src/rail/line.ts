@@ -1,4 +1,4 @@
-/** The running lines: smooth curves with heights, made from the knots in data/track.ts. No drawing here. */
+/** The running lines: smooth curves with heights, made from the knots in tables/track.ts. No drawing here. */
 import { PIECES, ROUTES } from './tables/track';
 
 const ABC = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_';
@@ -63,11 +63,17 @@ export class Route {
   nearest(x: number, z: number): number {
     const q = { x: 0, y: 0, z: 0 };
     let best = Infinity, s = 0;
-    for (let a = 0; a <= this.length; a += STEP) {
-      this.at(a, q);
-      const d = (q.x - x) ** 2 + (q.z - z) ** 2;
-      if (d < best) [best, s] = [d, a];
-    }
+    const search = (from: number, to: number, step: number) => {
+      best = Infinity;
+      for (let a = from; a <= to; a += step) {
+        this.at(a, q);
+        const d = (q.x - x) ** 2 + (q.z - z) ** 2;
+        if (d < best) [best, s] = [d, a];
+      }
+    };
+    // First in long steps, then in short ones around the best place.
+    search(0, this.length, STEP * 12);
+    search(Math.max(0, s - STEP * 12), Math.min(this.length, s + STEP * 12), STEP);
     return s;
   }
 }
@@ -79,10 +85,17 @@ export interface Lines {
 
 let made: Lines | null = null;
 
-/** All pieces and routes. The first call makes them (about 3 ms). */
+/** All pieces and routes. The first call makes them, if linesInSteps() did not. */
 export function lines(): Lines {
-  if (made) return made;
-  const knots = PIECES.split('|').map((text) => {
+  if (!made) for (const _ of linesInSteps());
+  return made!;
+}
+
+/** Makes the lines piece by piece, so the game can spread the work over some frames. */
+export function* linesInSteps(): Generator<void> {
+  if (made) return;
+  const knots: number[][][] = [];
+  for (const text of PIECES.split('|')) {
     const [x, z, y] = text.split(' ').map((part, axis) => {
       let last = 0, step = 0;
       return unpack(part).map((n, i) => {
@@ -91,8 +104,9 @@ export function lines(): Lines {
         return last / 20;
       });
     }) as [number[], number[], number[]];
-    return x.map((_, i) => [x[i]!, y[i]!, z[i]!]);
-  });
+    knots.push(x.map((_, i) => [x[i]!, y[i]!, z[i]!]));
+    yield;
+  }
   const plans = ROUTES.split(' ').map((r) => {
     const [name, list] = r.split(':') as [string, string];
     return { name, parts: list.split(',').map(Number).map((n) => (n < 0 ? { id: ~n, back: true } : { id: n, back: false })) };
@@ -111,7 +125,8 @@ export function lines(): Lines {
       if (b) (part.back ? before : after).set(part.id, b);
     });
   }
-  const pieces = knots.map((k, id): Piece => {
+  yield;
+  const smooth = function* (k: number[][], id: number): Generator<void, Piece> {
     const list = [before.get(id) ?? null, ...k, after.get(id) ?? null];
     const gap = (a: number[], b: number[]) => Math.hypot(a[0]! - b[0]!, a[2]! - b[2]!) || 1;
     const slope = k.map((p, i) => {
@@ -124,26 +139,50 @@ export function lines(): Lines {
       return p.map((v, c) => ((v - a[c]!) / da) * (db / (da + db)) + ((b[c]! - v) / db) * (da / (da + db)));
     });
     // Fine points first, then points at equal distances.
-    const fine: number[][] = [], s: number[] = [0];
+    let room = 1;
+    for (let i = 0; i + 1 < k.length; i++) room += Math.ceil(gap(k[i]!, k[i + 1]!) / 2.5) + 1;
+    const fine = new Float64Array(room * 3), s = new Float64Array(room);
+    let many = 0;
     for (let i = 0; i + 1 < k.length; i++) {
-      const a = k[i]!, b = k[i + 1]!, d = gap(a, b), n = Math.max(1, Math.ceil(d / 2.5));
-      for (let j = i ? 1 : 0; j <= n; j++) {
-        const t = j / n, t2 = t * t, t3 = t2 * t;
-        fine.push(a.map((v, c) => v * (2 * t3 - 3 * t2 + 1) + slope[i]![c]! * d * (t3 - 2 * t2 + t) + b[c]! * (3 * t2 - 2 * t3) + slope[i + 1]![c]! * d * (t3 - t2)));
-        const m = fine.length;
-        if (m > 1) s.push(s[m - 2]! + gap(fine[m - 1]!, fine[m - 2]!));
+      if (i % 16 === 0) yield;
+      const a = k[i]!, b = k[i + 1]!, u = slope[i]!, w = slope[i + 1]!, d = gap(a, b), n = Math.max(1, Math.ceil(d / 2.5));
+      for (let j = i ? 1 : 0; j <= n; j++, many++) {
+        const t = j / n, t2 = t * t, t3 = t2 * t, o = many * 3;
+        for (let c = 0; c < 3; c++) fine[o + c] = a[c]! * (2 * t3 - 3 * t2 + 1) + u[c]! * d * (t3 - 2 * t2 + t) + b[c]! * (3 * t2 - 2 * t3) + w[c]! * d * (t3 - t2);
+        if (many) s[many] = s[many - 1]! + (Math.hypot(fine[o]! - fine[o - 3]!, fine[o + 2]! - fine[o - 1]!) || 1);
       }
     }
-    const length = s[s.length - 1]!, count = Math.max(2, Math.round(length / STEP) + 1);
+    const length = s[many - 1]!, count = Math.max(2, Math.round(length / STEP) + 1);
     const p = new Float32Array(count * 3);
+    yield;
     for (let i = 0, j = 0; i < count; i++) {
       const d = (length * i) / (count - 1);
-      while (j < fine.length - 2 && s[j + 1]! < d) j++;
+      while (j < many - 2 && s[j + 1]! < d) j++;
       const t = Math.min(1, Math.max(0, (d - s[j]!) / (s[j + 1]! - s[j]! || 1)));
-      for (let c = 0; c < 3; c++) p[i * 3 + c] = fine[j]![c]! + (fine[j + 1]![c]! - fine[j]![c]!) * t;
+      for (let c = 0; c < 3; c++) p[i * 3 + c] = fine[j * 3 + c]! + (fine[j * 3 + 3 + c]! - fine[j * 3 + c]!) * t;
     }
     return { length, p, count };
-  });
+  };
+  const pieces: Piece[] = [];
+  for (const [id, k] of knots.entries()) {
+    pieces.push(yield* smooth(k, id));
+    yield;
+  }
   const routes = new Map(plans.map(({ name, parts }) => [name, new Route(name, parts.map((q) => ({ ...q, piece: pieces[q.id]! })))]));
-  return (made = { pieces, routes });
+  made = { pieces, routes };
+}
+
+/** Milliseconds of one step of the work at the start. */
+const SLICE = 3;
+
+/** Runs a generator between the pictures. */
+export async function inSteps<T>(work: Generator<void, T>): Promise<T> {
+  for (;;) {
+    const until = performance.now() + SLICE;
+    do {
+      const step = work.next();
+      if (step.done) return step.value;
+    } while (performance.now() < until);
+    await new Promise((done) => setTimeout(done, 12));
+  }
 }
