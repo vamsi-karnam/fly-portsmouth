@@ -252,6 +252,8 @@ export type SoundId =
 
 export interface AudioApi {
   play(id: SoundId, at?: Vector3, gain?: number): void;
+  /** Ends the sounds of the fireworks, also those that are still on their way to the gull. */
+  hushFireworks(): void;
   /**
    * Speaks a random line of the group from a position. The voice can be heard only within a few
    * metres. Returns the text (for the speech bubble), or null when the speaker is out of range.

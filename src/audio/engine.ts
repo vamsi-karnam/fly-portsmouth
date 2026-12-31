@@ -159,6 +159,10 @@ export class Engine {
     else (e.show ? this.fireworks : this.shots).at(buffer, mixer.world, at.x, at.y, at.z, { gain: e.gain * gain, rate, full: e.full, reach: e.reach, late: e.late });
   }
 
+  hushFireworks(): void {
+    this.fireworks.clear();
+  }
+
   /** Two systems can report the same thing, one by a message and one by a call. It must sound once. */
   private repeated(id: SoundId, at?: Position): boolean {
     const t = this.audio!.currentTime;

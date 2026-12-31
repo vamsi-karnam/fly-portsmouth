@@ -105,6 +105,11 @@ export class Shots {
     }
   }
 
+  /** Ends all of them, also those that nobody has heard yet. */
+  clear(): void {
+    while (this.active.length) this.drop(this.active.length - 1);
+  }
+
   private drop(i: number): void {
     const [s] = this.active.splice(i, 1);
     if (!s) return;
