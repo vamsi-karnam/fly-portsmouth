@@ -301,7 +301,8 @@ describe('streets around the landmarks', () => {
     const { start, xs, zs } = roads.lines;
     const foot = new Set<number>([ROAD.pedestrian, ROAD.footway, ROAD.cycleway, ROAD.path, ROAD.steps, ROAD.track, ROAD.rail]);
     // Known since the first models: berths and forecourts with a private drive that ends in them. The superstore stands on legs.
-    const known = new Set(['port-ferry', 'portsmouth-southsea-station', 'civic-offices', 'fratton-park', 'fratton-superstore']);
+    // The road at Portchester station goes below the railway in reality. It is 437 m outside the area of the game.
+    const known = new Set(['port-ferry', 'portsmouth-southsea-station', 'civic-offices', 'fratton-park', 'fratton-superstore', 'portchester-station']);
     const others = built.filter((b) => !known.has(b.model.id));
     const bad = new Set<string>();
     for (let e = 0; e < roads.count; e++) {
