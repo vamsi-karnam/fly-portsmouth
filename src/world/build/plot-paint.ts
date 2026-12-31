@@ -11,7 +11,7 @@ import type { Grid } from './raster';
 type Tone = readonly [number, number, number, number];
 
 const TONES: Record<number, readonly Tone[]> = {
-  [COVER.lawn]: [[98, 130, 60, 1], [108, 136, 66, 1], [90, 118, 54, 1], [120, 132, 74, 1], [102, 124, 66, 0.95]],
+  [COVER.lawn]: [[106, 129, 69, 1], [114, 135, 75, 1], [97, 118, 62, 1], [122, 131, 80, 1], [107, 123, 73, 0.95]],
   [COVER.slabs]: [[158, 151, 139, 0], [146, 143, 138, 0], [168, 156, 138, 0], [134, 130, 124, 0]],
   [COVER.gravel]: [[164, 151, 128, 0.55], [148, 145, 140, 0.55], [176, 158, 126, 0.55]],
   [COVER.soil]: [[104, 88, 66, 0.92], [112, 98, 74, 0.9], [98, 96, 62, 0.95]],
@@ -24,6 +24,18 @@ const BED: Tone = [96, 88, 62, 0.92];
 const tone = (cover: number, r: number): Tone => {
   const list = TONES[cover]!;
   return list[Math.min(list.length - 1, Math.floor(r * list.length))]!;
+};
+
+/** The pixel in work. */
+const now = new Float64Array(4);
+const start = (t: Tone) => {
+  now[0] = t[0]; now[1] = t[1]; now[2] = t[2]; now[3] = t[3];
+};
+/** Lays another ground over it. "q" is the distance to its border in pixels plus one half, positive inside. */
+const lay = (t: Tone, q: number) => {
+  if (q <= 0) return;
+  const m = q > 1 ? 1 : q;
+  now[0]! += (t[0] - now[0]!) * m; now[1]! += (t[1] - now[1]!) * m; now[2]! += (t[2] - now[2]!) * m; now[3]! += (t[3] - now[3]!) * m;
 };
 
 export function paintPlots(g: Grid, pixels: Uint8Array, kinds: Uint8Array, plots: readonly Plot[]): void {
@@ -74,35 +86,29 @@ export function paintPlots(g: Grid, pixels: Uint8Array, kinds: Uint8Array, plots
         if (kind !== GROUND.garden && kind !== GROUND.urban && kind !== GROUND.grass) continue;
         const dx = g.x0 + (x + 0.5) * mpp - p.x;
         const u = dx * p.tx + cu, v = dx * p.nx + cv;
+        // Under the house nobody sees the ground.
+        if (v < -mpp && v > p.rear + mpp && u > p.w0 + mpp && u < p.w1 - mpp) continue;
         const share = (u - p.u0) / wide;
-        const end = p.back0 + (p.back1 - p.back0) * share, start = p.front0 + (p.front1 - p.front0) * share;
-        const inside = Math.min(u - p.u0, p.u1 - u, v - end, start - v);
-        const k = Math.min(1, inside * soft + 0.5);
+        const end = p.back0 + (p.back1 - p.back0) * share;
+        const k = Math.min(1, Math.min(u - p.u0, p.u1 - u, v - end, p.front0 + (p.front1 - p.front0) * share - v) * soft + 0.5);
         if (k <= 0) continue;
-        let r: number, gr: number, b: number, n: number;
-        [r, gr, b, n] = v > 0 ? front : back;
-        // Lays another ground over it: "d" is the distance to its border, positive inside.
-        const lay = (t: Tone, d: number) => {
-          const q = d * soft + 0.5;
-          if (q <= 0) return;
-          const m = q > 1 ? 1 : q;
-          r += (t[0] - r) * m; gr += (t[1] - gr) * m; b += (t[2] - b) * m; n += (t[3] - n) * m;
-        };
         if (v > 0) {
-          if (lawn) lay(walk, Math.min(u - door, door + 1 - u));
+          start(front);
+          if (lawn) lay(walk, Math.min(u - door, door + 1 - u) * soft + 0.5);
         } else if (v > p.rear - 0.1 && u > p.w0 && u < p.w1) {
-          [r, gr, b, n] = patio;
+          start(patio);
         } else {
-          if (beds) lay(BED, beds - Math.min(u - p.u0, p.u1 - u, v - end));
-          if (p.path) lay(walk, Math.min(u - pathAt, pathAt + 0.8 - u, v - end - 1));
-          lay(patio, Math.max(v - patioEnd, Math.min(v - sideEnd, Math.max(p.w0 - 0.3 - u, 0) + 0.5)));
+          start(back);
+          if (beds) lay(BED, (beds - Math.min(u - p.u0, p.u1 - u, v - end)) * soft + 0.5);
+          if (p.path) lay(walk, Math.min(u - pathAt, pathAt + 0.8 - u, v - end - 1) * soft + 0.5);
+          lay(patio, Math.max(v - patioEnd, Math.min(v - sideEnd, Math.max(p.w0 - 0.3 - u, 0) + 0.5)) * soft + 0.5);
         }
-        if (p.drive0 < p.drive1 && v > p.rear - 1) lay(drive, Math.min(u - p.drive0, p.drive1 - u));
+        if (p.drive0 < p.drive1 && v > p.rear - 1) lay(drive, Math.min(u - p.drive0, p.drive1 - u) * soft + 0.5);
         const q = i * 4;
-        pixels[q]! += (r - pixels[q]!) * k;
-        pixels[q + 1]! += (gr - pixels[q + 1]!) * k;
-        pixels[q + 2]! += (b - pixels[q + 2]!) * k;
-        pixels[q + 3]! += (128 + 127 * n - pixels[q + 3]!) * k;
+        pixels[q]! += (now[0]! - pixels[q]!) * k;
+        pixels[q + 1]! += (now[1]! - pixels[q + 1]!) * k;
+        pixels[q + 2]! += (now[2]! - pixels[q + 2]!) * k;
+        pixels[q + 3]! += (128 + 127 * now[3]! - pixels[q + 3]!) * k;
       }
     }
   }
@@ -125,6 +131,7 @@ export function paintEdges(g: Grid, pixels: Uint8Array, shade: Float32Array, plo
     const cr = (e.rgb >> 16) * 0.8, cg = ((e.rgb >> 8) & 255) * 0.8, cb = (e.rgb & 255) * 0.8;
     // A wall that is thinner than a pixel gives the pixel only its share of colour, so it stays calm in small pictures.
     const most = Math.min(1, (half * 2) / mpp);
+    const most2 = reach * reach;
     for (let y = ya; y <= yb; y++) {
       const pz = g.z0 + (y + 0.5) * mpp - e.az;
       for (let x = xa; x <= xb; x++) {
@@ -132,9 +139,10 @@ export function paintEdges(g: Grid, pixels: Uint8Array, shade: Float32Array, plo
         let t = (px * ex + pz * ez) * inv;
         t = t < 0 ? 0 : t > 1 ? 1 : t;
         const dx = px - ex * t, dz = pz - ez * t, d2 = dx * dx + dz * dz;
-        if (d2 > reach * reach) continue;
+        if (d2 > most2) continue;
         const d = Math.sqrt(d2), i = y * w + x;
         if (d + foot < shade[i]!) shade[i] = d + foot;
+        if (d > half + mpp) continue;
         const k = Math.min(1, (half + mpp * 0.5 - d) / mpp) * most;
         if (k <= 0) continue;
         const q = i * 4;
@@ -146,11 +154,12 @@ export function paintEdges(g: Grid, pixels: Uint8Array, shade: Float32Array, plo
   };
   for (const p of plots) {
     for (const e of p.edges) stamp(e, ...LOOK[e.kind]!);
-    // Sheds, bushes and containers from above. Their shapes come only when the gull is near.
+    // Sheds, bushes and containers from above. Their shapes come only when the gull is near. A bush has
+    // only its shade, because in the densest squares there is no room for its shape.
     for (const t of p.things) {
       if (t.kind > THING.bush && t.kind < THING.container) continue;
       const lx = -Math.sin(t.yaw) * (t.a - t.b), lz = Math.cos(t.yaw) * (t.a - t.b);
-      stamp({ ax: t.x - lx, az: t.z - lz, bx: t.x + lx, bz: t.z + lz, rgb: t.kind === THING.shed ? 0x55585a : t.rgb }, t.b, 0.9);
+      stamp({ ax: t.x - lx, az: t.z - lz, bx: t.x + lx, bz: t.z + lz, rgb: t.kind === THING.shed ? 0x55585a : t.rgb }, t.kind === THING.bush ? 0.05 : t.b, 0.9);
     }
   }
 }

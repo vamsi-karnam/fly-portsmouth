@@ -108,6 +108,8 @@ class Cells {
   private readonly head: Int32Array;
   private readonly next: number[] = [];
   private readonly item: number[] = [];
+  /** Four numbers for each item: its box. */
+  private readonly box: number[] = [];
   private readonly n: number;
   static readonly SIZE = 8;
 
@@ -118,6 +120,7 @@ class Cells {
 
   add(id: number, xa: number, za: number, xb: number, zb: number): void {
     const S = Cells.SIZE, m = this.n - 1;
+    this.box.push(xa, za, xb, zb);
     const i0 = Math.max(0, Math.floor((xa - this.x0) / S)), i1 = Math.min(m, Math.floor((xb - this.x0) / S));
     const j0 = Math.max(0, Math.floor((za - this.z0) / S)), j1 = Math.min(m, Math.floor((zb - this.z0) / S));
     for (let j = j0; j <= j1; j++) {
@@ -129,10 +132,12 @@ class Cells {
     }
   }
 
-  /** Items near a segment. "mark" remembers what this question has seen. */
+  /** Items whose box touches the box of a segment. "mark" remembers what this question has seen. */
   along(ax: number, az: number, bx: number, bz: number, mark: Int32Array, stamp: number, out: number[]): number {
     const S = Cells.SIZE, m = this.n - 1;
     const steps = Math.max(1, Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(bz - az)) / S));
+    const { head, next, item, box, n } = this;
+    const xa = Math.min(ax, bx), xb = Math.max(ax, bx), za = Math.min(az, bz), zb = Math.max(az, bz);
     let count = 0;
     let pi = -9, pj = -9;
     for (let k = 0; k <= steps; k++) {
@@ -142,11 +147,11 @@ class Cells {
       for (let c = i !== pi && j !== pj && pi > -9 ? 0 : 2; c < 3; c++) {
         const ci = c === 0 ? pi : i, cj = c === 1 ? pj : j;
         if (ci < 0 || cj < 0 || ci > m || cj > m) continue;
-        for (let q = this.head[cj * this.n + ci]!; q >= 0; q = this.next[q]!) {
-          const id = this.item[q]!;
+        for (let q = head[cj * n + ci]!; q >= 0; q = next[q]!) {
+          const id = item[q]!;
           if (mark[id] === stamp) continue;
           mark[id] = stamp;
-          out[count++] = id;
+          if (box[id * 4]! < xb && box[id * 4 + 2]! > xa && box[id * 4 + 1]! < zb && box[id * 4 + 3]! > za) out[count++] = id;
         }
       }
       pi = i;
@@ -253,6 +258,8 @@ export function makePlots(cx: number, cz: number, { roads, areas, streets, edges
   const walls = new Cells(x0, z0, side);
   for (const b of buildings) {
     const p = b.ring;
+    // No building is longer than this. Most of the squares around are out of reach.
+    if (p[0]! < x0 - 250 || p[0]! > x1 + 250 || p[1]! < z0 - 250 || p[1]! > z1 + 250) continue;
     let xa = Infinity, xb = -Infinity, za = Infinity, zb = -Infinity;
     for (let i = 0; i < p.length; i += 2) {
       xa = Math.min(xa, p[i]!); xb = Math.max(xb, p[i]!);
@@ -623,7 +630,7 @@ export function makePlots(cx: number, cz: number, { roads, areas, streets, edges
       const r = h(50) < 0.6 ? hash2(street, 13) : h(51);
       const wide = p.u1 - p.u0;
       let [kind, height, rgb]: [number, number, number] = r < 0.56 ? [EDGE.low, 0.55 + h(52) * 0.35, h(53) < 0.8 ? brick : 0xd8d2c4]
-        : r < 0.74 ? [EDGE.hedge, 0.9 + h(52) * 0.4, HEDGES[Math.floor(h(54) * HEDGES.length)]!] : r < 0.84 ? [EDGE.rail, 0.95, 0x25292c]
+        : r < 0.74 ? [EDGE.hedge, 0.9 + h(52) * 0.4, HEDGES[Math.floor(h(54) * HEDGES.length)]!] : r < 0.84 ? [EDGE.rail, 0.95, brick]
           : r < 0.92 ? [EDGE.fence, 0.9, FENCES[Math.floor(h(54) * FENCES.length)]!] : [-1, 0, 0];
       if (sides.free && h(55) < 0.45) kind = -1;
       if (kind >= 0) {
@@ -656,9 +663,9 @@ export function makePlots(cx: number, cz: number, { roads, areas, streets, edges
       const b2 = 0.75 + h(62) * 0.45, a = 0.95 + h(63) * 0.6;
       thing(p, side < 0 ? p.u0 + 0.35 + b2 : p.u1 - 0.35 - b2, inner + 0.4 + a, THING.shed, a, b2, 1.95 + h(64) * 0.3, SHEDS[Math.floor(h(65) * SHEDS.length)]!);
     }
-    if (depth > 7 && h(66) < 0.05 && p.u1 - p.u0 > 4) thing(p, (p.u0 + p.u1) / 2 - side * 0.5, p.rear - depth * 0.55, THING.trampoline, 1.3, 1.3, 0.75, 0x2456a0);
+    if (depth > 7 && h(66) < 0.03 && p.u1 - p.u0 > 4) thing(p, (p.u0 + p.u1) / 2 - side * 0.5, p.rear - depth * 0.55, THING.trampoline, 1.3, 1.3, 0.75, 0x2456a0);
     for (let k = 0; k < 2; k++) {
-      if (h(70 + k) > (p.back === COVER.lawn || p.back === COVER.soil ? 0.5 : 0.25)) continue;
+      if (h(70 + k) > (p.back === COVER.lawn || p.back === COVER.soil ? 0.36 : 0.12)) continue;
       const size = 0.4 + h(72 + k) * 0.55;
       const far = p.rear - 2 - (depth - 3) * h(74 + k);
       thing(p, side > 0 ? p.u0 + 0.3 + size : p.u1 - 0.3 - size, far, THING.bush, size, size, size * (1.5 + h(76 + k)), HEDGES[Math.floor(h(78 + k) * HEDGES.length)]!);

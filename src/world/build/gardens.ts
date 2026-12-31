@@ -21,11 +21,11 @@ export function gardenThings(out: SolidBuffer, cx: number, cz: number, plots: re
   // In a mixed order, so when the room is gone the rest is left out evenly over the chunk.
   const own = plots.filter((p) => p.edges.length > 0 || p.things.length > 0).sort((p, q) => (p.seed % 1009) - (q.seed % 1009));
   const end = first + MOST;
-  // First what shows the most: sheds and short walls, then the tops of the walls, then bushes.
+  // First what shows the most: sheds and short walls, then the tops of the walls, then bushes, bins and gate posts.
   for (const step of [0, 1, 2]) {
     for (const p of own) {
       if (out.triangles > end - 100) return;
-      if (step !== 1) for (const t of p.things) if ((t.kind === THING.bush) === (step === 2) && inside(t.x, t.z, cx, cz, 1)) thing(out, t, height);
+      if (step !== 1) for (const t of p.things) if ((t.kind === THING.bush || t.kind === THING.post || t.kind === THING.bins) === (step === 2) && inside(t.x, t.z, cx, cz, 1)) thing(out, t, height);
       if (step === 2) continue;
       out.at(0, 0, 0);
       for (const e of p.edges) {
@@ -142,7 +142,7 @@ function trim(out: SolidBuffer, whole: Edge, height: Height): void {
   if (kind !== EDGE.rail && kind !== EDGE.mesh) return;
   out.paint(kind === EDGE.rail ? RAILING : whole.rgb);
   const half = wire ? 0.035 : 0.02;
-  for (let k = 0, n = wire ? Math.ceil(l / 3) : Math.min(kind === EDGE.rail ? 14 : 80, Math.round(l / (kind === EDGE.rail ? 0.4 : 0.3))); k <= n; k++) {
+  for (let k = 0, n = wire ? Math.ceil(l / 3) : Math.min(kind === EDGE.rail ? 10 : 80, Math.round(l / (kind === EDGE.rail ? 0.4 : 0.3))); k <= n; k++) {
     const s = (k / n) * l, x = whole.ax + nz * s, z = whole.az - nx * s, y = height(x, z);
     sheet(out, { ...whole, ax: x - nz * half, az: z + nx * half, bx: x + nz * half, bz: z - nx * half }, nx, nz, 0, 0, y, y, kind === EDGE.rail ? 0.3 : 0, whole.height);
     if (wire) sheet(out, { ...whole, ax: x - nx * half, az: z - nz * half, bx: x + nx * half, bz: z + nz * half }, nz, -nx, 0, 0, y, y, 0, whole.height);
@@ -196,6 +196,7 @@ function thing(out: SolidBuffer, t: Thing, height: Height): void {
     out.paint(t.rgb, 0, 0.92).pattern(PATTERN.brick).box(0, h / 2 - 0.1, 0, a * 2, h + 0.2, a * 2);
   } else {
     // A wheelie bin.
-    out.paint(t.rgb).box(0, h * 0.46, 0, 0.48, h * 0.92, 0.56).box(0, h * 0.96, 0.02, 0.54, 0.07, 0.64);
+    out.paint(t.rgb).box(0, h * 0.46, 0, 0.48, h * 0.92, 0.56);
+    out.quad([-0.28, h * 0.9, 0.35], [0.28, h * 0.9, 0.35], [0.28, h, -0.3], [-0.28, h, -0.3]);
   }
 }
