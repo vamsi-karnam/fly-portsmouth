@@ -29,6 +29,7 @@ export function soundsBetween(list: readonly Fire[], from: number, to: number): 
  */
 export class Rhythm {
   private next = -Infinity;
+  private nextLift = -Infinity;
   /** When each voice is free again. */
   private busy: number[] = [];
 
@@ -39,15 +40,18 @@ export class Rhythm {
     this.busy = this.busy.filter((end) => end > t);
     return cues.filter(({ id }) => {
       const small = id === 'firework-lift';
-      if (this.busy.length >= voices || (small && distance > 1500) || (id !== 'firework-boom' && t < this.next)) return false;
+      if (this.busy.length >= voices || (id !== 'firework-boom' && t < this.next)) return false;
+      // The thumps of the mortars never take the place of a burst.
+      if (small && (distance > 1500 || t < this.nextLift || this.busy.length > voices * 0.6)) return false;
       this.busy.push(t + long);
-      this.next = t + (small ? 0.5 : 1) * gap;
+      if (small) this.nextLift = t + 1.5 * gap;
+      else this.next = t + gap;
       return true;
     });
   }
 
   clear(): void {
-    this.next = -Infinity;
+    this.next = this.nextLift = -Infinity;
     this.busy = [];
   }
 }

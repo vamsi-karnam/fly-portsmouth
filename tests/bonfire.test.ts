@@ -148,6 +148,7 @@ describe('Bonfire Night: what is heard', () => {
       const most = Math.max(...list.map((a) => list.filter((b) => b.t <= a.t && a.t < b.t + distance / 343 + 2.6).length));
       expect(most, `${distance} m, ${voices} voices`).toBeLessThanOrEqual(voices);
       expect(list.length).toBeGreaterThan(20);
+      expect(list.filter((c) => c.id === 'firework-lift').length).toBeLessThan(0.55 * list.length);
     }
   });
 });
