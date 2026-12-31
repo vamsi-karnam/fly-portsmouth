@@ -50,6 +50,8 @@ export interface Train {
   /** Seconds of the clock of its day. */
   start: number;
   before: number;
+  /** False when no other train goes on from its last place: then it fades out there. */
+  handed: boolean;
 }
 
 /** What a train does at a moment. */
@@ -61,6 +63,8 @@ export interface State {
   call: number;
   /** 0 closed to 1 open. */
   doors: number;
+  /** 0 to 1: a train without a train before or after it at a terminal platform comes and goes softly. */
+  there: number;
 }
 
 export type Service = 'wk' | 'sa' | 'su' | 'none';
@@ -89,7 +93,8 @@ function easter(y: number): number {
 }
 
 let runs: Run[] | null = null;
-const tables = new Map<Service, { run: number; start: number; before: number }[]>([['none', []]]);
+type Row = { run: number; start: number; before: number; handed: boolean };
+const tables = new Map<Service, Row[]>([['none', []]]);
 
 function allRuns(): Run[] {
   if (runs) return runs;
@@ -134,15 +139,19 @@ function allRuns(): Run[] {
   }));
 }
 
-function table(service: Service): readonly { run: number; start: number; before: number }[] {
+function table(service: Service): readonly Row[] {
   let t = tables.get(service);
   if (!t) {
     const n = unpack(DAYS[service as 'wk']);
     t = [];
     for (let i = 0, start = 0; i < n.length; i += 3) {
       start += n[i + 1]! * TEN;
-      t.push({ run: n[i]!, start, before: n[i + 2]! * TEN });
+      t.push({ run: n[i]!, start, before: n[i + 2]! * TEN, handed: false });
     }
+    // The end of one train is the start of the next: the same platform and the same second.
+    const all = allRuns(), place = (r: Run, last: boolean) => (last ? r.route.name.slice(1) : r.route.name.slice(0, 2));
+    const from = new Set(t.filter((q) => q.before > 0).map((q) => `${place(all[q.run]!, false)} ${q.start - q.before}`));
+    for (const q of t) q.handed = from.has(`${place(all[q.run]!, true)} ${q.start + all[q.run]!.arrive[all[q.run]!.arrive.length - 1]!}`);
     tables.set(service, t);
   }
   return t;
@@ -151,7 +160,7 @@ function table(service: Service): readonly { run: number; start: number; before:
 /** All trains of one day, days since 1970 on the local clock. */
 export function trainsOf(day: number): Train[] {
   const all = allRuns();
-  return table(serviceOf(new Date(day * DAY * 1000))).map((t, i) => ({ id: day * 1000 + i, run: all[t.run]!, start: t.start, before: t.before }));
+  return table(serviceOf(new Date(day * DAY * 1000))).map((t, i) => ({ id: day * 1000 + i, run: all[t.run]!, start: t.start, before: t.before, handed: t.handed }));
 }
 
 /** Trains that exist at a moment of the local clock (seconds since 1970, see wallClock). Trains after midnight belong to the day before. */
@@ -162,14 +171,14 @@ export function* trainsAt(clock: number): Generator<Train> {
     if (t > 27 * 3600) continue;
     const list = table(serviceOf(new Date(day * DAY * 1000)));
     for (let i = 0; i < list.length; i++) {
-      const { run, start, before } = list[i]!;
+      const { run, start, before, handed } = list[i]!;
       if (t < start - before) {
         // The list follows the departures. No train stands longer than two hours.
         if (start - t > 7200) break;
         continue;
       }
       const r = all[run]!;
-      if (t < start + r.arrive[r.arrive.length - 1]!) yield { id: day * 1000 + i, run: r, start, before };
+      if (t < start + r.arrive[r.arrive.length - 1]!) yield { id: day * 1000 + i, run: r, start, before, handed };
     }
   }
 }
@@ -185,6 +194,8 @@ export function stateOf(train: Train, clock: number, out: State): State {
   out.v = out.a = 0;
   out.doors = 0;
   out.call = -1;
+  const end = arrive[last]!, edge = (call: string) => call === 'E' || call === 'W';
+  out.there = Math.max(0, Math.min(1, train.before || edge(run.calls[0]!) ? 1 : t / 3, train.handed || edge(run.calls[last]!) ? 1 : (end - t) / 3));
   const stand = (call: number, from: number, to: number): State => {
     out.front = front[call]!;
     out.call = call;

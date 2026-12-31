@@ -264,7 +264,7 @@ class Track:
         end = t.arrive[-1]
         for now in range((t.depart[0] - t.before) // 10 * 10, end, 10):
             f = t.where(now)
-            for k in range(0, t.long + 41, 8):
+            for k in range(0, t.long + 41, 4):
                 p = route.at(f + 20 - k)
                 if p:
                     yield now, p
@@ -329,7 +329,7 @@ def place(track, t):
     # Then the train in the way waits, or this one uses the other low-level platform.
     for other in {track.last}:
         blocker = track.trains[other]
-        for hold in list(holds(blocker))[1:60]:
+        for hold in list(holds(blocker))[1:100]:
             track.remove(blocker)
             old = blocker.hold
             if fits(track, blocker, [hold]):

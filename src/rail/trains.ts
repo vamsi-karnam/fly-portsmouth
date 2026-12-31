@@ -1,6 +1,6 @@
 /** Draws the trains near the camera, and makes them solid for the bird. */
 import { Group, type Vector3 } from 'three';
-import type { Carrier, GameContext, SurfaceHit } from '../core/contracts';
+import type { Carrier, GameContext, SoundSource, SurfaceHit } from '../core/contracts';
 import { Batch } from '../life/draw/batch';
 import { LampGlow } from '../life/draw/glow';
 import { LAMP } from '../life/draw/material';
@@ -25,7 +25,7 @@ const FINE = 170, SEEN = 1150, FADE = 170;
 const MOST = 190;
 /** Outside these places the ground of the game is too rough for the tracks, and far from every station. */
 const WEST = -5000, EAST = 6300;
-const state: State = { front: 0, v: 0, a: 0, call: -1, doors: 0 };
+const blank: State = { front: 0, v: 0, a: 0, call: -1, doors: 0, there: 1 };
 
 export interface Car {
   train: Train;
@@ -40,6 +40,7 @@ interface View {
   slots: number[];
   doors: number[];
   touched: number;
+  sound: SoundSource & { pose: { x: number; y: number; z: number }; v: number; a: number };
 }
 
 export class Trains {
@@ -49,6 +50,8 @@ export class Trains {
   readonly cars: Car[] = [];
   /** Trains near the camera with their state now. */
   readonly near: { train: Train; state: State; distance: number; x: number; y: number; z: number }[] = [];
+  /** For the ears of the player: each train at its nearest point. */
+  readonly sounds: SoundSource[] = [];
   private readonly views = new Map<number, View>();
   private count = 0;
   private frame = 0;
@@ -83,7 +86,7 @@ export class Trains {
     const { a } = this;
     for (const train of trainsAt(clock)) {
       const { run } = train;
-      run.route.at(stateOf(train, clock, state).front - run.length / 2, a);
+      run.route.at(stateOf(train, clock, blank).front - run.length / 2, a);
       if (Math.hypot(a.x - x, a.z - z) < seen + run.length / 2 + 200) this.around.push(train);
     }
   }
@@ -95,17 +98,18 @@ export class Trains {
     this.frame++;
     this.count = 0;
     this.near.length = 0;
+    this.sounds.length = 0;
     this.glow.begin();
     if (!(Math.abs(clock - this.looked) < 1)) this.look(clock, eye.x, eye.z, seen);
     for (const train of this.around) {
       const { run } = train, { route, unit, cars } = run;
-      const state = stateOf(train, clock, { front: 0, v: 0, a: 0, call: -1, doors: 0 });
+      const state = stateOf(train, clock, { ...blank });
       // A quick look first: most trains are far away.
       route.at(state.front - run.length / 2, a);
       if (Math.hypot(a.x - eye.x, a.z - eye.z) > seen + run.length / 2 + 30) continue;
       const step = CAR_LENGTH[unit], look = LOOK[unit], group = UNIT_CARS[unit];
       let view = this.views.get(train.id);
-      if (!view) this.views.set(train.id, (view = { slots: new Array<number>(cars).fill(-1), doors: new Array<number>(cars).fill(-1), touched: 0 }));
+      if (!view) this.views.set(train.id, (view = { slots: new Array<number>(cars).fill(-1), doors: new Array<number>(cars).fill(-1), touched: 0, sound: { id: train.id, kind: unit === 3 ? 'dieseltrain' : 'train', pose: { x: 0, y: 0, z: 0 }, v: 0, a: 0 } }));
       view.touched = this.frame;
       const entry = { train, state, distance: Infinity, x: 0, y: 0, z: 0 };
       const door = state.doors > 0 && state.call >= 0 ? side(route.name, run.calls[state.call]!) : 0;
@@ -116,7 +120,7 @@ export class Trains {
         route.at(middle - step * 0.35, b);
         const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, z = (a.z + b.z) / 2;
         const d = Math.hypot(x - eye.x, y - eye.y, z - eye.z);
-        const shown = on ? Math.min(1, (seen - d) / FADE, (x - WEST) / 80, (EAST - x) / 80) : 0;
+        const shown = on ? Math.min(1, (seen - d) / FADE, (x - WEST) / 80, (EAST - x) / 80, state.there) : 0;
         if (shown <= 0) {
           this.drop(view.slots, k);
           this.drop(view.doors, k);
@@ -158,7 +162,13 @@ export class Trains {
         if (d < 260) this.keep(train, k, x, y, z, yaw, pitch, step / 2, state.v);
         if (end === 1 || end === 2) this.lamps(ctx, x, y, z, yaw, step, end === 1, shown);
       }
-      if (entry.distance < Infinity) this.near.push(entry);
+      if (entry.distance === Infinity) continue;
+      this.near.push(entry);
+      const { sound } = view;
+      Object.assign(sound.pose, { x: entry.x, y: entry.y, z: entry.z });
+      sound.v = state.v;
+      sound.a = state.a;
+      this.sounds.push(sound);
     }
     for (const [id, view] of this.views) {
       if (view.touched === this.frame) continue;

@@ -23,14 +23,27 @@ export class Railway {
     await inSteps(this.bed.build(ctx));
     this.trains = await inSteps(Trains.make());
     this.crossing = new LevelCrossing(net, ctx);
-    const life = ctx.life as GameContext['life'] & { closeWays?(outlines: readonly (readonly number[])[], owner: string): void; nature?: { wild: { scare(x: number, z: number, radius: number): void } } | null };
+    const life = ctx.life as GameContext['life'] & { closeWays?(outlines: readonly (readonly number[])[], owner: string): void };
     // People use the footbridge beside the crossing.
     life.closeWays?.([this.crossing.outline], 'railway');
     this.makeSolid(life);
+    life.trains = this.trains.sounds;
     const world = ctx.world as World;
     await world.prepareToDraw(ctx, this.trains.group);
     await world.prepareToDraw(ctx, this.bed.group);
     ctx.scene.add(this.bed.group, this.trains.group);
+  }
+
+  /** Seconds to the next look at the birds. */
+  private birds = 0;
+
+  /** Birds on the ground fly up before a train that moves. */
+  private scare(dt: number, ctx: GameContext): void {
+    this.birds -= dt;
+    if (this.birds > 0) return;
+    this.birds = 0.4;
+    const { nature } = ctx.life as { nature?: { wild: { scare(x: number, z: number, radius: number): void } } | null };
+    if (nature) for (const c of this.trains.cars) if (c.v > 1.5) nature.wild.scare(c.x, c.z, 7);
   }
 
   /** The bird meets a train in the same way as a bus. */
@@ -52,6 +65,7 @@ export class Railway {
     this.trains.update(clock, ctx, doorSide);
     this.crossing.update(clock, dt, ctx, this.trains.batch, this.trains.glow);
     this.trains.finish(this.crossing.drawn);
+    this.scare(dt, ctx);
   }
 }
 

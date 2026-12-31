@@ -19,7 +19,6 @@ const AMBER = 3, WAIT = 7, DOWN = 7, UP = 6;
 /** Where vehicles stop, and where the arms stand: metres from the nearest rail line. */
 const LINE = 6.6, ARMS = 4.6;
 const SEEN = 700;
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 /** Flashes of the red lamps in a second. The real ones flash about 80 times a minute. */
 const RATE = 1.3;
@@ -28,7 +27,7 @@ interface Post { x: number; y: number; z: number; yaw: number; reach: number }
 
 /** True when a train is on the crossing now or comes within the lead time. */
 export function closedAt(clock: number, on: ReadonlyMap<string, number>): boolean {
-  const s: State = { front: 0, v: 0, a: 0, call: -1, doors: 0 };
+  const s: State = { front: 0, v: 0, a: 0, call: -1, doors: 0, there: 1 };
   for (const train of trainsAt(clock)) {
     const x = on.get(train.run.route.name);
     if (x === undefined) continue;
@@ -50,6 +49,7 @@ export function meeting(lines: Lines): Map<string, number> {
 }
 
 export class LevelCrossing {
+  private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
   get drawn(): boolean {
     return this.slots.length > 0;
   }
@@ -66,6 +66,8 @@ export class LevelCrossing {
   private readonly signal: Signal;
   private readonly held = new WeakSet<Link>();
   private net: Network | null = null;
+  /** The road that goes over the tracks. */
+  private edge = -1;
   /** True while the red lamps are on. */
   get red(): boolean {
     return this.closed && this.closing > AMBER;
@@ -92,6 +94,7 @@ export class LevelCrossing {
         const px = xs[k]! + ex * t, pz = zs[k]! + ez * t, d = Math.hypot(px - cx, pz - cz);
         if (d >= best) continue;
         best = d;
+        this.edge = e;
         [x, z, ux, uz] = [px, pz, ex / Math.sqrt(l2), ez / Math.sqrt(l2)];
         half = roads.width[e]! / 2;
       }
@@ -133,10 +136,8 @@ export class LevelCrossing {
     const { lo, hi, nx, nz } = this.zone, [cx, cz] = CROSSING;
     const p = { x: 0, y: 0, z: 0, tx: 0, tz: 0 };
     for (const link of net.links) {
-      const track = link.tracks.find((t) => t);
-      if (!track || this.held.has(link)) continue;
-      const { path } = track, q = Math.floor(path.count / 2);
-      if (Math.hypot(path.xs[q]! - cx, path.zs[q]! - cz) > path.length / 2 + 40) continue;
+      if (this.held.has(link) || !link.chain.pieces.some((q) => q.edge === this.edge)) continue;
+      const { path } = net.lane(link, 0);
       let s = -1;
       for (let d = 0; d <= path.length; d += 0.5) {
         path.at(d, p);
@@ -161,8 +162,9 @@ export class LevelCrossing {
     const jump = !(Math.abs(clock - this.last) < 20);
     const passed = jump ? 0 : Math.max(0, clock - this.last);
     this.last = clock;
-    const net = (ctx.life as { net?: Network | null }).net ?? null;
-    if (net && net !== this.net && net.links.length) this.join(net);
+    // The lanes are complete when the traffic starts.
+    const { net, traffic } = ctx.life as { net?: Network | null; traffic?: object | null };
+    if (net && traffic && net !== this.net) this.join(net);
     this.look -= passed;
     if (this.look <= 0 || jump) {
       this.look = 0.5;
@@ -184,7 +186,7 @@ export class LevelCrossing {
     }
     if (!this.slots.length) for (const _ of this.posts) this.slots.push(batch.add(POST), batch.add(ARM));
     this.flash = (this.flash + dt * RATE) % 1;
-    const still = calm.matches;
+    const still = this.calm.matches;
     const ease = this.arm * this.arm * (3 - 2 * this.arm);
     this.posts.forEach((q, i) => {
       const [post, arm] = [this.slots[i * 2]!, this.slots[i * 2 + 1]!];
