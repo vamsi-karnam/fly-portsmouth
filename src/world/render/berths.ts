@@ -249,6 +249,8 @@ export function* layBerths(ground: GroundData, sea: SeaGrid, seed = 1906): Gener
       const out = insideRing(ring, mx - uz * 0.3, mz + ux * 0.3) ? -1 : 1;
       const nx = -uz * out, nz = ux * out;
       if (taken(mx, mz)) continue;
+      // One walkway of a large marina alone is more than a picture can wait for.
+      yield;
       const depth: number[] = [];
       for (let s = Math.min(5, length / 2); s < length; s += 10) depth.push(field.reach(ax + ux * s, az + uz * s, nx, nz, 130));
       depth.sort((a, b) => a - b);

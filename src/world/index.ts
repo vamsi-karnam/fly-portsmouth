@@ -240,6 +240,8 @@ export class World extends CityQuery implements GameSystem {
   /** All of it is made ready out of sight. Then the island takes its place in the world in one frame. */
   private async addHayling(ctx: GameContext, city: CityStore): Promise<void> {
     while (!this.ready || !this.home) await new Promise((resolve) => setTimeout(resolve, 200));
+    // The map, the sound and others have just read the new data in this same moment.
+    await new Promise((resolve) => setTimeout(resolve, 16));
     const annex = (this.guest = new Annex(ctx, city, this.pool, { ...this.home, places: ctx.city.places, streamer: this.streamer }, this.tide));
     const { streamer } = annex;
     const first = (this.islandSignals = this.signals.extend(city.roads.controls.edge.length));
@@ -274,7 +276,6 @@ export class World extends CityQuery implements GameSystem {
       this.streamer.cede(chunkInHayling);
       this.trees.drop(inHayling);
       for (const add of trees) add();
-      this.loseLamps(inHayling);
       dropPoints(this.glow!, inHayling);
       this.buoys.drop(inHayling);
       this.platforms?.cede();
@@ -299,6 +300,8 @@ export class World extends CityQuery implements GameSystem {
       streamer.open();
       ctx.areas.opened();
     });
+    // The island has the same lamps, so it does no harm to have them twice for a moment. To take them out is long work, and it gets a picture of its own.
+    await this.inFrame(() => this.loseLamps(inHayling));
     await this.berths.fill(city.ground, annex.sea, this, inHayling);
   }
 

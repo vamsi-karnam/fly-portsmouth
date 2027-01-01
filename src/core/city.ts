@@ -445,12 +445,21 @@ export class CityStore {
   async loadBase(onProgress?: (done: number, total: number) => void): Promise<void> {
     let done = 0;
     const step = <T>(value: T): T => (onProgress?.(++done, 4), value);
+    // Behind the title nobody sees the work. Hayling Island comes while the gull flies, so there each file waits for the next picture.
+    let turn = Promise.resolve();
+    const inTurn = <T>(value: T): T | Promise<T> => {
+      if (!this.folder) return value;
+      const mine = turn;
+      turn = mine.then(() => new Promise((resolve) => setTimeout(resolve, 16)));
+      return mine.then(() => value);
+    };
     [this.terrain, this.roads, this.ground, this.places] = await Promise.all([
-      loadContainer<{ fine: number[]; far: number[] }>(this.url('terrain')).then(decodeTerrain).then(step),
-      loadContainer<Record<string, unknown>>(this.url('roads')).then(decodeRoads).then(step),
-      loadContainer<Record<string, unknown>>(this.url('ground')).then(decodeGround).then(step),
-      loadContainer<{ names: string[] }>(this.url('places')).then(decodePlaces).then(step),
+      loadContainer<{ fine: number[]; far: number[] }>(this.url('terrain')).then(inTurn).then(decodeTerrain).then(step),
+      loadContainer<Record<string, unknown>>(this.url('roads')).then(inTurn).then(decodeRoads).then(step),
+      loadContainer<Record<string, unknown>>(this.url('ground')).then(inTurn).then(decodeGround).then(step),
+      loadContainer<{ names: string[] }>(this.url('places')).then(inTurn).then(decodePlaces).then(step),
     ]);
+    await inTurn(null);
   }
 
   hasRegion(i: number, j: number): boolean {
