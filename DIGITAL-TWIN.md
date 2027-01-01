@@ -475,7 +475,7 @@ In short, these things are invented or missing:
 - **Traffic signal timings, opening hours and bell times** are plausible but made up.
 - **House fronts** are guesses. Your own front door probably has the wrong colour.
 - **Inside** of buildings there is nothing.
-- **Outside the city boundary** there is only scenery for now. A strong wind turns the gull back.
+- **Outside the city boundary** there is only scenery for now, and a strong wind turns the gull back. The one exception is the Solent: the gull can fly out to the three sea forts.
 - **The gull** flies too fast, never gets tired and has a very good digestion. Its name and its posters are made up.
 
 ## How fresh the data is, and how to update it

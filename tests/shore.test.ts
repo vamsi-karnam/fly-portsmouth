@@ -114,23 +114,58 @@ describe.skipIf(!existsSync(resolve(CITY, 'manifest.json')))('land and water', (
     expect(near(3573, -1288).stone).toBe(false);
   });
 
-  it('lets the gull fly from the city to the sea front and over the piers, without a word from the wind', () => {
-    for (const x of [600, 900, 1200, 1420, 1700, 2000, 2250, 2700]) {
+  it('lets the gull fly from the city over the sea front and the piers, without a word from the wind', () => {
+    for (const x of [600, 900, 1200, 1420, 1700, 2000, 2250, 2700, 3400, 4200]) {
       const { sim, log } = gull();
-      sim.teleport(x, 25, 1500, Math.PI);
-      let nearest = Infinity;
-      for (let t = 0; t < 60 && !log.length; t += 1 / 30) {
-        sim.update(1 / 30, { ...makeControls(), forward: 1 });
-        nearest = Math.min(nearest, world.boundaryDistance(sim.position.x, sim.position.z));
-      }
-      // Well out over the water, and then the wind does turn it back.
-      expect(nearest, `from ${x}`).toBeLessThan(-80);
-      expect(log.length, `from ${x}`).toBe(1);
+      sim.teleport(x, 25, x > 3000 ? 1000 : 1500, Math.PI);
+      for (let t = 0; t < 60; t += 1 / 30) sim.update(1 / 30, { ...makeControls(), forward: 1 });
+      expect(sim.position.z, `from ${x}`).toBeGreaterThan(2200);
+      expect(log, `from ${x}`).toEqual([]);
     }
   });
 
-  it('has no wind at any landmark of the sea front', () => {
-    const front = CATALOGUE.filter((l) => l.z > 900 && Math.abs(world.boundaryDistance(l.x, l.z)) < 120);
+  const FORTS = CATALOGUE.filter((l) => ['spitbank-fort', 'horse-sand-fort', 'no-mans-fort'].includes(l.id));
+  const course = (sim: BirdSim, x: number, z: number) => Math.atan2(x - sim.position.x, sim.position.z - z);
+
+  it.each(FORTS.map((l) => [l.id, l] as const))('lets the gull fly to %s from every part of the sea front, and round it', (_, l) => {
+    // Old Portsmouth, Clarence Pier, South Parade Pier, Eastney.
+    for (const [x, z] of [[-60, 700], [560, 1200], [2250, 1850], [4500, 1100]] as const) {
+      const { sim, log } = gull();
+      sim.teleport(x, 40, z, Math.atan2(l.x - x, z - l.z));
+      const steer = (tx: number, tz: number) => {
+        const off = Math.atan2(Math.sin(course(sim, tx, tz) - sim.yaw), Math.cos(course(sim, tx, tz) - sim.yaw));
+        sim.update(1 / 30, { ...makeControls(), forward: 1, turn: Math.max(-1, Math.min(1, off * 2)) });
+      };
+      let t = 0;
+      for (; t < 400 && Math.hypot(sim.position.x - l.x, sim.position.z - l.z) > 150; t += 1 / 30) steer(l.x, l.z);
+      expect(t, `from ${x},${z}`).toBeLessThan(400);
+      for (let k = 1; k <= 12; k++) {
+        const a = Math.atan2(x - l.x, l.z - z) + (k * Math.PI) / 6, px = l.x + Math.sin(a) * 200, pz = l.z - Math.cos(a) * 200;
+        for (let s = 0; s < 30 && Math.hypot(sim.position.x - px, sim.position.z - pz) > 50; s += 1 / 30) steer(px, pz);
+      }
+      expect(log, `from ${x},${z}`).toEqual([]);
+    }
+  });
+
+  it('turns the gull back behind the forts, long before the Isle of Wight and Hayling Island', () => {
+    for (const l of FORTS) for (const degrees of [90, 135, 180, 225, 270]) {
+      const { sim, log } = gull();
+      sim.teleport(l.x, 60, l.z, (degrees * Math.PI) / 180);
+      let most = 0;
+      for (let t = 0; t < 400 && !log.length; t += 1 / 30) sim.update(1 / 30, { ...makeControls(), forward: 1 });
+      expect(log, `${l.id}, ${degrees}`).toEqual(['wind']);
+      for (let t = 0; t < 40; t += 1 / 30) {
+        sim.update(1 / 30, { ...makeControls(), forward: 1, burst: true });
+        const { x, z } = sim.position;
+        most = Math.max(most, -world.boundaryDistance(x, z));
+        for (let a = 0; a < 8; a++) expect(world.isWater(x + Math.sin(a * 0.785) * 400, z + Math.cos(a * 0.785) * 400) || z < 2600, `${l.id}, ${degrees}: land near ${Math.round(x)},${Math.round(z)}`).toBe(true);
+      }
+      expect(most, `${l.id}, ${degrees}`).toBeLessThan(330);
+    }
+  });
+
+  it('has no wind at any landmark of the sea front, and none at the forts', () => {
+    const front = CATALOGUE.filter((l) => l.z > 900);
     expect(front.length).toBeGreaterThan(5);
     for (const l of front) {
       const { sim, log } = gull();

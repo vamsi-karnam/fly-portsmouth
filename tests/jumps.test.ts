@@ -136,15 +136,13 @@ describe.skipIf(!existsSync(resolve(CITY, 'manifest.json')))('fly there', async 
       const target = new Target(l, world), { x, z } = l;
       target.look(l, new PerspectiveCamera(), TIDE);
       const outside = Math.max(0, -world.boundaryDistance(x, z));
-      // From a fort at sea the gull goes back to the edge of the city, still over water: there is more room for it.
-      const aways = outside > 500 ? Array.from({ length: 24 }, (_, k) => Math.round(outside) - 180 + k * 25)
-        : [24, 30, 37, 45, 60, 80, 105, 135, 170, 210, 260, 320, 400].filter((a) => a < target.radius && a > outside * 0.7 && a < Math.max(200, target.y1 * 2.4) + outside * 1.3);
+      const aways = [24, 30, 37, 45, 60, 80, 105, 135, 170, 210, 260, 320, 400].filter((a) => a < target.radius && a > outside * 0.7 && a < Math.max(200, target.y1 * 2.4) + outside * 1.3);
       let best = { score: -Infinity, away: 0, y: 0, free: 0 };
       for (const away of aways) for (const y of new Set([6, 14, 24, 36, 50, 66].flatMap((up) => [target.y0 + up, target.y1 + up, target.y1 * 0.6 + up].map(Math.round)))) {
         if (y > 175 || y - target.y0 > away * 0.9 + 10) continue;
         let free = 0, count = 0, sum = 0;
         for (let d = 0; d < 16; d++) {
-          const jump = placeAt(l, away, y, d), r = fly(world, l, jump, SCREENS[0], outside > 500);
+          const jump = placeAt(l, away, y, d), r = fly(world, l, jump, SCREENS[0], false);
           if (!good(r)) continue;
           free |= 1 << d;
           count++;

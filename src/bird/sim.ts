@@ -26,8 +26,8 @@ const SNATCH_RANGE = 45;
 /** The wind that turns the bird back starts at this distance from the city boundary. */
 const EDGE = 120;
 /**
- * More room where the city ends at the sea, metres. The council boundary follows the low-water line at Southsea, and a gull
- * must be able to reach the promenade, fly around the piers and look back at the beach.
+ * More room where the area of the game ends at the sea, metres. In the harbours it ends at the council boundary, close to the
+ * quays and the low-water line, and a gull must be able to fly out a little and look back.
  */
 const SEA_ROOM = 320;
 /** Distances behind the boundary where water means that the city ends at the sea here, metres. A beach can be dry for the first ones. */

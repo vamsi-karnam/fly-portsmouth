@@ -137,7 +137,7 @@ export interface WorldQuery {
    * surface normal into outNormal. Returns true when there was contact.
    */
   collide(pos: Vector3, radius: number, outNormal: Vector3): boolean;
-  /** Signed distance to the council boundary: positive inside, negative outside, metres. */
+  /** Signed distance to the edge of the game, metres: positive inside, negative outside. It is the council boundary, and the Solent out to the three forts. */
   boundaryDistance(x: number, z: number): number;
   /** Ground class at a position, see GROUND in city.ts. */
   groundType(x: number, z: number): number;

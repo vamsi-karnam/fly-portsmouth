@@ -14,6 +14,15 @@ import { deckHalf } from './build/structures';
 
 const CELL = 25;
 
+/**
+ * The part of the Solent that belongs to the game, metres: from the sea front between Old Portsmouth and Eastney out to the
+ * three forts, with room to fly round them. It begins well inside the city, so there is no line between the two.
+ */
+const SOLENT = {
+  xs: [-300, -900, 170, 1800, 3100, 4700, 4700],
+  zs: [600, 1500, 6650, 6650, 5500, 1300, 600],
+} as const;
+
 interface Footprint {
   region: RegionData;
   index: number;
@@ -570,16 +579,21 @@ export class CityQuery implements WorldQuery {
 
   boundaryDistance(x: number, z: number): number {
     const { xs, zs } = this.city.ground.boundary;
-    let best = Infinity;
-    for (let i = 0, j = xs.length - 1; i < xs.length; j = i++) {
-      const ax = xs[j]!, az = zs[j]!;
-      const ex = xs[i]! - ax, ez = zs[i]! - az;
-      const t = Math.min(1, Math.max(0, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
-      best = Math.min(best, (x - ax - ex * t) ** 2 + (z - az - ez * t) ** 2);
-    }
-    const distance = Math.sqrt(best);
-    return insideRing(xs, zs, 0, xs.length, x, z) ? distance : -distance;
+    return Math.max(ringDistance(xs, zs, x, z), ringDistance(SOLENT.xs, SOLENT.zs, x, z));
   }
+}
+
+/** Distance to a closed ring: positive inside, negative outside. */
+function ringDistance(xs: ArrayLike<number>, zs: ArrayLike<number>, x: number, z: number): number {
+  let best = Infinity;
+  for (let i = 0, j = xs.length - 1; i < xs.length; j = i++) {
+    const ax = xs[j]!, az = zs[j]!;
+    const ex = xs[i]! - ax, ez = zs[i]! - az;
+    const t = Math.min(1, Math.max(0, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
+    best = Math.min(best, (x - ax - ex * t) ** 2 + (z - az - ez * t) ** 2);
+  }
+  const distance = Math.sqrt(best);
+  return insideRing(xs, zs, 0, xs.length, x, z) ? distance : -distance;
 }
 
 function bilinear(h: Float32Array, nx: number, fx: number, fz: number): number {

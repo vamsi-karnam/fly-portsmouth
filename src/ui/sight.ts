@@ -10,8 +10,8 @@ const LIFTS = [0, 3, 6];
 const SEA_ROOM = 50;
 
 /**
- * Distance from which a landmark counts as seen. The sea forts stand outside the area of the game, so there the distance
- * reaches back to the place where the gull has to turn round.
+ * Distance from which a landmark counts as seen. A few stand outside the area of the game, for example Portchester Castle, so
+ * there the distance reaches back to the place where the gull has to turn round.
  */
 export const sightRadius = (l: LandmarkInfo, boundaryDistance: number): number => l.radius + Math.max(0, -boundaryDistance - SEA_ROOM);
 
