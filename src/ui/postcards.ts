@@ -53,7 +53,7 @@ export class Postcards {
   }
 
   update(dt: number): void {
-    const { ctx, photo, challenges, posters, clock } = this.ui;
+    const { ctx, photo, challenges, posters, outings, clock } = this.ui;
     // The clock lies where the card would be, and its reader is busy. The card waits, and so does its time.
     if (dt <= 0 || clock.open) return;
     if (this.showing && !this.root.matches(':hover, :focus-within')) {
@@ -69,7 +69,7 @@ export class Postcards {
     this.flown ||= ctx.player.mode !== 'perched';
     this.rest -= dt;
     this.wait -= dt;
-    if (this.wait > 0 || this.rest > REST - REST_SOUGHT || !this.flown || photo.active || challenges.showing || posters.showing) return;
+    if (this.wait > 0 || this.rest > REST - REST_SOUGHT || !this.flown || photo.active || challenges.showing || posters.showing || outings.showing) return;
     this.wait = STEP;
     const sights = this.sights();
     // Who follows the arrow to a place wants this card, and not the one of the next building.

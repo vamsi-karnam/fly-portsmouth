@@ -197,6 +197,7 @@ export class Passport {
     ui.store.save();
     ui.postcards.hide();
     ui.posters.hide();
+    ui.outings.clear();
     ui.challenges.hideCard();
     audio.play('postcard');
     this.state = 'page';

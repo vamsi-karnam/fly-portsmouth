@@ -12,6 +12,7 @@ import { Boxes, MapNames, type Label } from './map-names';
 import { bestFirst, matchRank } from './map-search';
 import type { Panel } from './panels';
 import { clue, kindWords, nearWords } from './clues';
+import { TRAIL_PLACES } from './outing-rules';
 import { flyTo, wayText, wish } from './travel';
 import type { Ui } from './ui';
 
@@ -32,6 +33,8 @@ const MARGIN = 0.12;
 
 /** Over the sea the gull can leave the boundary of the city by about this distance, metres. */
 const SEA_REACH = 170;
+/** The stops of the trails on Hayling Island show from this scale on, and their names from the second one, pixels per metre. */
+const STOPS_FROM = 0.06, STOP_NAMES_FROM = 0.16;
 /** The longest list of results. */
 const MOST = 30;
 
@@ -143,10 +146,28 @@ export function mapPanel(ui: Ui): Panel {
         if (label) labels.push(label);
       }
     }
+    const stops = view.k > STOPS_FROM ? TRAIL_PLACES : [];
+    if (view.k > STOP_NAMES_FROM) {
+      for (const s of stops) {
+        const label = names.landmark(o, view, boxes, s.name, s.x, s.z, 14);
+        if (label) labels.push(label);
+      }
+    }
     labels.push(...names.choose(o, view, boxes));
 
     o.setTransform(ratio * unit, 0, 0, ratio * unit, 0, 0);
     o.clearRect(0, 0, view.w, view.h);
+    for (const s of stops) {
+      const [x, y] = toScreen(view, s.x, s.z);
+      const done = ui.store.progress.outings[s.outing]?.includes(s.id);
+      o.beginPath();
+      o.arc(x, y, 4.5, 0, Math.PI * 2);
+      o.fillStyle = done ? '#f2b632' : '#ffffff';
+      o.strokeStyle = '#22343f';
+      o.lineWidth = 2;
+      o.fill();
+      o.stroke();
+    }
     const target = ui.hud.marker;
     if (target) {
       const [px, py] = toScreen(view, player.position.x, player.position.z);
@@ -299,7 +320,9 @@ export function mapPanel(ui: Ui): Panel {
     else if (!(e.target as HTMLElement).closest('.pin')) {
       // Fingers often miss the small icons.
       const near = CATALOGUE.map((l) => ({ l, d: Math.hypot(toScreen(view, l.x, l.z)[0] - p.x, toScreen(view, l.x, l.z)[1] - p.y) })).sort((a, b) => a.d - b.d)[0]!;
-      if (near.d < 24) pinOf.get(near.l.id)!.click();
+      const stop = view.k > STOPS_FROM ? TRAIL_PLACES.find((s) => Math.hypot(toScreen(view, s.x, s.z)[0] - p.x, toScreen(view, s.x, s.z)[1] - p.y) < Math.min(18, near.d)) : undefined;
+      if (stop) choose(stop);
+      else if (near.d < 24) pinOf.get(near.l.id)!.click();
       else choose(freePlace(...toWorld(view, p.x, p.y)));
       body.classList.remove('listing');
     }
@@ -420,6 +443,7 @@ export function mapPanel(ui: Ui): Panel {
         ...CATALOGUE.map((l) => ({ name: l.name, x: l.x, z: l.z, landmark: l })),
         // A district with the name of a landmark in it would hide the landmark, for example "Naval Base".
         ...AREAS.filter((a) => !CATALOGUE.some((l) => l.name === a.name)).map((a) => ({ name: a.name, x: a.at[0]![0], z: a.at[0]![1] })),
+        ...TRAIL_PLACES,
         ...names.findStreets((name) => matchRank(query, name) !== null),
       ];
       const best = bestFirst(query, all, x, z).slice(0, MOST);

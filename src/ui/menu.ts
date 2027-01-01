@@ -6,6 +6,7 @@ import { CHALLENGES } from './challenge-rules';
 import { known } from './passport-rule';
 import { h, icon } from './dom';
 import type { IconName } from './icons';
+import { OUTINGS } from './outing-rules';
 import type { Panel, PanelName } from './panels';
 import { HUNT } from './poster-rule';
 import type { Settings } from './store';
@@ -122,7 +123,7 @@ export function menuPanel(ui: Ui): Panel {
     reset.classList.remove('danger');
     settings.distance = preferences.distance;
     note.postcards.textContent = `${Object.keys(store.progress.postcards).filter((id) => CATALOGUE.some((l) => l.id === id)).length} of ${CATALOGUE.length}`;
-    const all = [HUNT, ...CHALLENGES, ...known(store.progress)];
+    const all = [HUNT, ...CHALLENGES, ...OUTINGS.filter((o) => o.need), ...known(store.progress)];
     note.challenges.textContent = `${all.filter((c) => store.progress.challenges[c.id]?.medal).length} of ${all.length} medals`;
     stop.hidden = !ui.challenges.active;
     const { ends } = ui.events;

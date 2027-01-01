@@ -18,6 +18,7 @@ import { FullScreen } from './full-screen';
 import { did, Hints } from './hints';
 import { Hud } from './hud';
 import { NewYearWords } from './new-year';
+import { Outings } from './outings';
 import { Panels, type PanelName } from './panels';
 import { Passport } from './passport';
 import { Photo } from './photo';
@@ -98,6 +99,7 @@ export class Screens implements GameSystem {
     ui.postcards = new Postcards(ui);
     ui.challenges = new Challenges(ui);
     ui.posters = new Posters(ui);
+    ui.outings = new Outings(ui);
     ui.passport = new Passport(ui);
     ui.photo = new Photo(ui);
     ui.events = new EventShows(ui);
@@ -105,7 +107,7 @@ export class Screens implements GameSystem {
     this.hints = new Hints(ui);
     this.newYear = new NewYearWords(ui);
     root.classList.toggle('touch', ctx.quality.touch);
-    root.append(this.bubbles.root, ui.hud.root, ui.clock.root, ui.postcards.root, ui.challenges.root, ui.posters.root, ui.photo.root);
+    root.append(this.bubbles.root, ui.hud.root, ui.clock.root, ui.postcards.root, ui.challenges.root, ui.posters.root, ui.outings.root, ui.photo.root);
     document.getElementById('ui')!.append(root);
 
     this.applySettings();
@@ -340,6 +342,7 @@ export class Screens implements GameSystem {
     ui.challenges.update(dt);
     ui.passport.update(dt, real);
     ui.posters.update(dt);
+    ui.outings.update(dt);
     if (!ui.events.seated) ui.postcards.update(dt);
     this.bubbles.update(dt, ctx.camera, ui.store.settings.bubbles && !ui.photo.active, ui.passport.busy ? 8 : undefined);
     this.hints.update(ctx.paused ? 0 : dt);
@@ -365,6 +368,6 @@ export class Screens implements GameSystem {
     if (this.areaTime < 2) return;
     this.area = name;
     this.areaTime = 0;
-    if (!this.ui.challenges.active && !this.ui.postcards.showing && !this.ui.posters.showing) this.ui.hud.showPlace(name);
+    if (!this.ui.challenges.active && !this.ui.postcards.showing && !this.ui.posters.showing && !this.ui.outings.showing) this.ui.hud.showPlace(name);
   }
 }

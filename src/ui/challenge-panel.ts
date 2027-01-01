@@ -4,6 +4,7 @@ import { CHALLENGES, longWins, resultText, type Challenge } from './challenge-ru
 import { medalIcon } from './challenges';
 import { button, h, icon } from './dom';
 import type { Panel } from './panels';
+import { doneParts, medalFor, OUTINGS, type Outing } from './outing-rules';
 import { known } from './passport-rule';
 import { HUNT, nextMedal, POSTERS } from './poster-rule';
 import { IDEAS } from './photo-ideas';
@@ -12,6 +13,7 @@ import type { Ui } from './ui';
 
 export function challengePanel(ui: Ui): Panel {
   const list = h('ul', { class: 'challenge-list' });
+  const island = h('ul', { class: 'challenge-list' });
   const ideas = h('ul', { class: 'challenge-list' });
 
   const row = (c: Challenge) => {
@@ -40,6 +42,28 @@ export function challengePanel(ui: Ui): Panel {
       }, { class: 'button', 'aria-label': `Show the way to the next poster of ${HUNT.name}`, disabled: !ui.started || !nextMedal(count) }));
   };
 
+  /** The outings on Hayling Island have no clock. What a board or a stop told can be read here again. */
+  const outing = (o: Outing) => {
+    const { outings, challenges } = ui.store.progress;
+    const had = doneParts(o, outings), all = o.parts.length, best = challenges[o.id]?.best ?? 0;
+    const { action, note } = ui.outings.state(o);
+    const told = o.id === 'hayling-billy' || o.id === 'ww2-trail' ? had : [];
+    const word = o.id === 'windsurf' ? ' s' : '';
+    const medal = medalFor(o, o.id === 'windsurf' ? best : had.length);
+    const done = all > 0 && had.length === all;
+    return h('li', { class: done ? 'done' : '' },
+      o.need ? medalIcon(medal) : h('span', { class: 'idea-icon', role: 'img', 'aria-label': done ? 'Done' : 'Not done yet' }, icon(done ? 'tick' : o.id === 'ww2-trail' ? 'sources' : 'flag')),
+      h('div', null, h('h3', null, o.name), h('p', null, o.text),
+        h('p', { class: 'goals' }, ...(o.need ?? []).map((n, i) => h('span', { class: MEDALS[i] }, `${MEDALS[i]![0]!.toUpperCase()}${MEDALS[i]!.slice(1)} ${n}${word}`)),
+          all > 1 ? h('b', null, `${o.id === 'ww2-trail' ? 'Read' : 'Found'} ${had.length} of ${all}`) : best ? h('b', null, `Longest ${best} s`) : null),
+        note ? h('p', { class: 'outing-note' }, note) : null,
+        told.length ? h('details', { class: 'told' }, h('summary', null, 'Read again'), ...told.map((p) => h('p', null, h('b', null, `${p.name}. `), p.text))) : null),
+      button(action ?? 'All done', () => {
+        ui.panels.close(true);
+        ui.outings.start(o);
+      }, { class: 'button', 'aria-label': `${action ?? 'All done'}: ${o.name}`, disabled: !ui.started || action === null }));
+  };
+
   const idea = (i: (typeof IDEAS)[number]) => {
     const l = CATALOGUE.find((x) => x.id === i.place);
     if (!l) return null;
@@ -54,9 +78,10 @@ export function challengePanel(ui: Ui): Panel {
 
   return {
     title: 'Challenges', className: 'panel-challenges',
-    body: h('div', null, list, h('h3', { class: 'ideas-title' }, 'Photo ideas'), ideas),
+    body: h('div', null, list, h('h3', { class: 'ideas-title' }, 'On Hayling Island'), island, h('h3', { class: 'ideas-title' }, 'Photo ideas'), ideas),
     open: () => {
       list.replaceChildren(hunt(), ...[...CHALLENGES, ...known(ui.store.progress)].map(row));
+      island.replaceChildren(...OUTINGS.map(outing));
       ideas.replaceChildren(...IDEAS.map(idea).filter((n) => n !== null));
     },
   };

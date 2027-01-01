@@ -8,12 +8,12 @@ vi.mock('../src/ui/controls', () => ({ gesture: () => ({}), keyCaps: () => ({}),
 
 function screen() {
   const none = { showing: false };
-  const player = { mode: 'flying', wingbeat: 1, roll: 0, speed: 16, clearance: 50, target: null as { kind: string; label: string } | null };
+  const player = { position: { x: 0, z: 0 }, mode: 'flying', wingbeat: 1, roll: 0, speed: 16, clearance: 50, target: null as { kind: string; label: string } | null };
   const hint = vi.fn();
-  const progress = { hints: ['takeoff', 'fly', 'height', 'land', 'mischief', 'ride', 'map', 'posters', 'clock', 'walk'] as string[], posters: [] };
+  const progress = { outings: {} as Record<string, string[]>, hints: ['takeoff', 'fly', 'height', 'land', 'mischief', 'ride', 'map', 'posters', 'clock', 'walk'] as string[], posters: [] };
   const ui = {
     ctx: { player, quality: { touch: false }, life: { stats: { people: 0 } } }, store: { settings: { invert: true }, progress, save: () => {} },
-    challenges: none, postcards: none, posters: none, passport: none, hud: { telling: false, hint },
+    challenges: none, postcards: none, posters: none, outings: none, passport: none, hud: { telling: false, hint },
   };
   const hints = new Hints(ui as unknown as Ui);
   const run = (seconds: number) => { for (let t = 0; t < seconds - 1e-6; t += 0.1) hints.update(0.1); };
@@ -104,5 +104,21 @@ describe('the hints about flying', () => {
     player.mode = 'flying';
     run(1);
     expect(words()).toBe('Down Up');
+  });
+});
+
+describe('the hint about Hayling Island', () => {
+  it('comes in the air over the island and not over Portsmouth, and not for a gull that has begun an outing', () => {
+    const { player, run, words } = screen();
+    run(20);
+    expect(words()).toBeNull();
+    player.position = { x: 8500, z: 0 };
+    run(1);
+    expect(words()).toMatch(/Two trails, seals and a small ferry/);
+    const other = screen();
+    other.player.position = { x: 8500, z: 0 };
+    other.progress.outings = { 'ww2-trail': ['sinah'] };
+    other.run(5);
+    expect(other.words()).toBeNull();
   });
 });

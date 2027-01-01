@@ -215,6 +215,7 @@ export class Posters {
     // A race has the screen for itself.
     if (challenges.showing) return hud.toast(`${p.place}. Poster ${count} of ${POSTERS.length}.`, 5, won ? `${HUNT.name}: ${won} medal` : 'You have found yourself');
     postcards.hide();
+    this.ui.outings.hide();
     const next = nextMedal(count);
     this.root.replaceChildren(
       won ? medalIcon(won) : posterPicture(this.art, 180),
