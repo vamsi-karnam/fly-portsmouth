@@ -34,6 +34,13 @@ export const GROUPS: GroupSource[] = [
   { x: 3435, z: 1015, load: () => import('./models/police') },
 ];
 
+/** The models of Hayling Island. They wait until the world shows the island, so a player in Portsmouth never downloads them. */
+export const HAYLING: GroupSource[] = [
+  { x: 6300, z: 100, load: () => import('./models/hayling-harbour') },
+  { x: 9000, z: -4000, load: () => import('./models/hayling-north') },
+  { x: 9300, z: 600, load: () => import('./models/hayling-south') },
+];
+
 interface Entry {
   model: Model;
   id: number;
@@ -151,6 +158,8 @@ export class Landmarks implements GameSystem {
     this.sort(at ? at[0] : ctx.player.position.x, at ? at[2] : ctx.player.position.z);
     // The bird starts on a landmark, so the nearest group must be there before the first frame.
     await this.loadNext(ctx);
+    // Only then the ground and the solids of the island have their place. update() loads the rest, nearest first.
+    void ctx.areas.shown.then(() => this.waiting.push(...HAYLING));
   }
 
   private sort(x: number, z: number): void {

@@ -54,5 +54,9 @@
   "hilsea-lido": [135, 39, 65535],
   "mountbatten-centre": [170, 54, 65535],
   "great-salterns": [105, 31, 65535],
-  "portchester-castle": [320, 99, 1022]
+  "portchester-castle": [320, 99, 1022],
+  "sinah-battery": [105, 30, 65535],
+  "mulberry-caisson": [170, 51, 65535],
+  "chichester-harbour": [135, 39, 65535],
+  "langstone-bridge": [170, 51, 65535]
 }
