@@ -82,7 +82,7 @@ export class Nature {
   private readonly push = new Vector3();
   private readonly off: () => void;
 
-  constructor(private readonly ctx: GameContext, world: World, people: People, private readonly crowd: Crowd, private readonly boats: Boats, free: (x: number, z: number) => boolean) {
+  constructor(private readonly ctx: GameContext, world: World, company: People['around'], private readonly crowd: Crowd, private readonly boats: Boats, free: (x: number, z: number) => boolean) {
     const seat = new Vector3();
     this.shoals = new Shoals({
       depth: (x, z) => (world.isWater(x, z) && world.groundType(x, z) !== GROUND.lake ? world.waterLevel(x, z) - world.groundHeight(x, z) : 0),
@@ -104,7 +104,7 @@ export class Nature {
         return true;
       },
     }, ctx.options.seed, POSTS.map(([x, z, y]) => ({ x, y, z })));
-    this.wild.company = (x, z, radius, visit) => people.around(x, z, radius, visit);
+    this.wild.company = company;
     this.wild.onStrike = (x, y, z) => {
       ctx.player.impulse(this.push.set(x, y * 0.4 - 0.25, z).multiplyScalar(8.5));
       ctx.audio.play('gull-alarm', new Vector3(ctx.player.position.x, ctx.player.position.y, ctx.player.position.z));

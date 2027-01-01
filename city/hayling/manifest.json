@@ -5,7 +5,7 @@
   "openstreetmap": 5601,
   "lidar": 6092,
   "wings": 1351,
-  "parts": 64,
+  "parts": 62,
   "outside": 3425
  },
  "regions": [
@@ -55,7 +55,7 @@
    "i": 4,
    "j": -3,
    "buildings": 1015,
-   "bytes": 20680
+   "bytes": 20683
   },
   {
    "i": 4,
@@ -66,8 +66,8 @@
   {
    "i": 4,
    "j": -1,
-   "buildings": 1735,
-   "bytes": 32137
+   "buildings": 1734,
+   "bytes": 32131
   },
   {
    "i": 4,
@@ -90,8 +90,8 @@
   {
    "i": 5,
    "j": -2,
-   "buildings": 452,
-   "bytes": 12406
+   "buildings": 451,
+   "bytes": 12356
   },
   {
    "i": 5,

@@ -85,7 +85,7 @@ export class Walkways {
   private bends: Bends | null = null;
   private used = 0;
 
-  constructor(private readonly net: Network, private readonly places: PlaceData) {
+  constructor(private readonly net: Network, private readonly places: PlaceData, private readonly seaside?: (x: number, z: number) => boolean) {
     const r = (this.roads = net.roads);
     this.length = net.topology.length;
     this.pull = new Float32Array(r.count * C);
@@ -279,6 +279,7 @@ export class Walkways {
         this.sampleZ[i] = p.z;
         if (base) for (let c = 0; c < C; c++) this.samplePull[i * C + c] = base[c]!;
         if (sea) this.samplePull[i * C + 2]! += this.isFoot(e) ? 4.4 : 1.5;
+        else if (this.seaside?.(p.x, p.z)) this.samplePull[i * C + 2]! += this.isFoot(e) ? 3 : roads.cls[e]! <= ROAD.tertiary ? 1 : 0;
         const key = cellOf(p.x, p.z);
         const list = this.cells.get(key);
         if (list) list.push(i);
@@ -288,9 +289,10 @@ export class Walkways {
     }
     for (let p = 0; p < this.places.count; p++) {
       const type = this.places.type[p]!;
-      const pull = PULL[type];
-      if (!pull) continue;
       const x = this.places.x[p]!, z = this.places.z[p]!;
+      // The stations of the little train at the beach are for a day out and not for the way to work.
+      const pull = PULL[type === PLACE.station && this.seaside?.(x, z) ? PLACE.attraction : type];
+      if (!pull) continue;
       const food = type === PLACE.fastFood || type === PLACE.iceCream ? 0.6 : type === PLACE.cafe ? 0.25 : type === PLACE.attraction ? 0.2 : 0;
       this.around(x, z, pull.reach, (i, d) => {
         const e = this.sampleEdge[i]!;

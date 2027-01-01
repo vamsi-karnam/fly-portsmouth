@@ -92,6 +92,8 @@ def load_ways(margin: float) -> list[tuple[dict, str, list[int], np.ndarray]]:
     wide, near = city.buffer(margin), city.buffer(60)
     if AREA.reach:
         wide, near = wide & box(*AREA.reach), near & box(*AREA.reach)
+    if AREA.joint:
+        wide = wide | box(*AREA.joint)
     out = []
     for w in [*osm("highways"), *osm("rail")]:
         t = w.get("tags", {})

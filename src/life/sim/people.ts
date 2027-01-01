@@ -8,6 +8,8 @@
 import { Rng } from '../../core/rng';
 import { TOUCH } from './bends';
 import { footLevel, jogLevel, ramp, type Conditions } from './demand';
+import { mealAt, type Meal } from './kitchens';
+import { ALONE, type Part } from './part';
 import { clamp, wrapAngle } from './path';
 import { dress, isChild, Person, sportswear, taste, type Arms, type Food, type Look, type Taste } from './person';
 import type { Slot, Spot, Spots, Thing } from './spots';
@@ -48,6 +50,8 @@ export interface Scrap {
   eaten: boolean;
 }
 
+/** What the guests of a pub have in front of them. Chips go with every meal. */
+const PLATES: Record<Meal, readonly Food[]> = { breakfast: ['chips', 'chips', 'sandwich', 'chips'], lunch: ['chips', 'fish and chips', 'burger', 'chips'], dinner: ['fish and chips', 'chips', 'burger', 'chips'] };
 /** People for each sample of the ways at the busiest time. */
 const DENSITY = 0.24;
 /** The same for people who run, and the largest share of all people that they can be. */
@@ -77,8 +81,8 @@ export class People {
   onSay: ((p: Person, group: 'shoo' | 'snatched' | 'startled' | 'splat' | 'chat' | 'tourist' | 'fisher' | 'wanted') => void) | null = null;
   readonly levels = new Float32Array(CATEGORIES.length);
   private readonly rng: Rng;
-  private ids = 1;
-  private foods = 1;
+  private ids: number;
+  private foods: number;
   private readonly near: number[] = [];
   private readonly sums: number[] = [];
   /** The same for people who run: they like the sea front, the parks and quiet streets, and not the shops. */
@@ -96,7 +100,8 @@ export class People {
   private c: Conditions | null = null;
   readonly gull: Gull = { x: 0, y: 1e4, z: 0, sits: false };
 
-  constructor(private readonly ways: Walkways, readonly spots: Spots, private readonly traffic: Traffic | null, private readonly footing: Footing, seed: number) {
+  constructor(private readonly ways: Walkways, readonly spots: Spots, private readonly traffic: Traffic | null, private readonly footing: Footing, seed: number, private readonly part: Part = ALONE) {
+    this.ids = this.foods = part.first + 1;
     this.rng = new Rng(seed * 6151 + 5);
     spots.onClose = (s) => {
       for (const slot of s.slots) if (slot.person) slot.person.leaving = true;
@@ -114,9 +119,13 @@ export class People {
     const total = this.sums[this.sums.length - 1] ?? 0;
     const joggers = Math.min(limit * RUNNING, (this.tracks[this.tracks.length - 1] ?? 0) * JOGGERS);
     const walkers = Math.min(limit * 0.68 - joggers, total * DENSITY + (total > 0.5 ? 1 : 0));
-    let stay = 0;
-    for (const s of this.spots.open.values()) stay += s.want;
-    const staying = Math.min(limit * 0.45, 4 + walkers * 0.75, stay);
+    let stay = 0, sunny = 0;
+    for (const s of this.spots.open.values()) {
+      stay += s.want;
+      // Nobody walks to a wide beach along a path: people come by car and lie down. And the guests of a country pub sit at its tables.
+      if (this.part.seaside && (s.kind === 'beach' || s.kind === 'grass' || s.kitchen)) sunny += s.want;
+    }
+    const staying = Math.min(limit * 0.45, 4 + walkers * 0.75 + sunny, stay);
     this.wantedCount = Math.round(walkers + joggers + staying);
 
     let moving = 0, still = 0, running = 0;
@@ -174,7 +183,7 @@ export class People {
     let sum = 0, track = 0;
     const { ways } = this, front = jogLevel('shore', c), streets = jogLevel('streets', c);
     ways.around(x, z, radius, (i) => {
-      if (!this.footing.firm(ways.sampleEdge[i]!)) return;
+      if (!this.part.owns(ways.sampleX[i]!, ways.sampleZ[i]!) || !this.footing.firm(ways.sampleEdge[i]!)) return;
       let w = 0;
       for (let k = 0; k < this.levels.length; k++) w += ways.samplePull[i * this.levels.length + k]! * this.levels[k]!;
       if (w < 0.004) return;
@@ -184,7 +193,7 @@ export class People {
       const green = ways.isFoot(ways.sampleEdge[i]!) ? 0.35 : 0;
       this.tracks.push((track += (Math.min(1, pull(SHORE)) * front + (green + Math.min(0.5, pull(HOMES)) * 0.5) * streets) / (1 + pull(SHOPS) * 2)));
     });
-    this.spots.gather(x, z, radius, c);
+    this.spots.gather(x, z, radius, c, this.part);
   }
 
   /** Food that fits the place and the time. */
@@ -454,6 +463,8 @@ export class People {
     p.v = 0;
     if (slot.held === null && rng.chance(slot.food)) this.giveFood(p, rng.pick(slot.foods));
     else if (slot.held === 'cup' && rng.chance(slot.food)) this.giveFood(p, rng.pick(slot.foods));
+    const meal = slot.kitchen && this.c && mealAt(slot.kitchen, this.c.hours, this.c.weekday);
+    if (meal && rng.chance(0.85)) this.giveFood(p, rng.pick(PLATES[meal]));
     this.holdFor(p);
     if (this.c && this.c.rain > 0.25 && slot.stance === 'stand' && !p.food && slot.held !== 'rod' && !slot.roam && rng.chance(0.65)) {
       p.umbrella = true;
@@ -1448,7 +1459,7 @@ export class People {
 
   /** Tables, chairs and towels of the open spots. */
   things(visit: (t: Thing, key: number) => void): void {
-    for (const s of this.spots.open.values()) if (s.things.length && (s.want > 0 || s.have > 0)) for (let k = 0; k < s.things.length; k++) visit(s.things[k]!, s.key * 8 + k);
+    for (const s of this.spots.open.values()) if (s.things.length && (s.want > 0 || s.have > 0)) for (let k = 0; k < s.things.length; k++) visit(s.things[k]!, this.part.first * 8 + s.key * 8 + k);
   }
 
   get rain(): number {

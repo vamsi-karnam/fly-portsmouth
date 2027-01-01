@@ -271,6 +271,10 @@ export interface LifeApi {
   readonly vehicles?: readonly SoundSource[];
   /** Trains near the player, each at its nearest point. src/rail fills it. */
   trains?: readonly SoundSource[];
+  /** Seals, dolphins, shore birds and windsurfers of Hayling Island that the player can see now, the nearest of each kind. Renewed twice a second. */
+  readonly sights?: readonly { readonly kind: string; readonly x: number; readonly z: number; readonly distance: number }[] | undefined;
+  /** The ride on a windsurf board that goes on now. */
+  readonly boardRide?: { readonly seconds: number } | null | undefined;
   /** Moving boats near the player: kind "ferry", "bigferry", "hovercraft", "fishing", "patrol", "yacht" or "ship". */
   readonly boats?: readonly SoundSource[];
 }

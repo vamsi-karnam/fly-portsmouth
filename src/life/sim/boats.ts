@@ -8,6 +8,7 @@
  * ten knots in the harbour, ships keep to the right in the main channel, and boats under 20 metres enter and leave
  * through the small boat channel on the west side. The names of the companies are not used.
  */
+import { isBankHoliday } from '../../core/holidays';
 import { Rng } from '../../core/rng';
 import { aside, headingAtEnd, Line, STEP, type Leg, type Place } from './lines';
 import { boatIn, CAR_FERRY, CATAMARAN, DAWN, DAY, HARBOUR_FERRY, HAYLING, HOVERCRAFT, rotating, season, SHIPS, WEEK, week, type Rota, type Table } from './timetable';
@@ -333,6 +334,8 @@ function dateOf(day: number): number {
   const date = new Date(day * DAY * 1000);
   return (date.getUTCMonth() + 1) * 100 + date.getUTCDate();
 }
+/** Which week of its table a service uses on a day. */
+const weekOf = (table: Table, day: number, evenClosed = false): number => season(table, dateOf(day), evenClosed, table.holiday !== undefined && isBankHoliday(new Date(day * DAY * 1000)));
 const p: Place = { x: 0, z: 0, yaw: 0 }, q: Place = { x: 0, z: 0, yaw: 0 };
 
 /** True when two hulls touch, or come closer than "gap". */
@@ -557,9 +560,9 @@ export class Boats {
       const trips: Trip[] = [];
       const add = (boat: Boat, side: 0 | 1, due: number, line: Line) => void trips.push({ boat, line, side, day, due, start: due, end: due + line.duration });
       if (c.table) {
-        const which = season(c.table, dateOf(day));
+        const which = weekOf(c.table, day);
         // open() needs these at once.
-        yield* this.rotates(c, season(c.table, dateOf(day), true));
+        yield* this.rotates(c, weekOf(c.table, day, true));
         for (const i of boats.keys()) {
           this.home(c, i, day);
           yield;
@@ -623,7 +626,7 @@ export class Boats {
     }
     // With another timetable the boats begin the day at other berths. In the evening before nobody knows about that.
     for (const [c, boats] of this.fleets) if (c.table) for (const d of [day - 1, day, day + 1]) {
-      if (d >= day && season(c.table, dateOf(d)) === season(c.table, dateOf(d - 1))) continue;
+      if (d >= day && weekOf(c.table, d) === weekOf(c.table, d - 1)) continue;
       boats.forEach((boat, i) => {
         const line = this.home(c, i, d), start = d * DAY + DAWN;
         const lies: Trip = { boat, line, side: 0, day: d, due: start, start, end: start, gone: line.duration };
@@ -637,7 +640,7 @@ export class Boats {
 
   /** The last trip of a boat before the start of this day. */
   private home(c: Craft, boat: number, day: number): Line {
-    const monday = (day + 3) % 7, now = Math.floor((day + 3) / 7), rota = this.rota(c, season(c.table!, dateOf(day), true));
+    const monday = (day + 3) % 7, now = Math.floor((day + 3) / 7), rota = this.rota(c, weekOf(c.table!, day, true));
     let k = boat;
     for (let back = 0; back < 6; back++) {
       k = rota.swap.findIndex((_, i) => boatIn(rota, i, now - back) === boat);

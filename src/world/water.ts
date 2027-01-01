@@ -126,9 +126,14 @@ void main() {
     float depth = inside ? uTide - mask.y : 9.0;
     if ( coast > 4.0 ) discard;
     // Land above the tide hides the sea. Where the sea shows all the same, the ground is cut away in front of a quay,
-    // so the water there is deep.
+    // so the water there is deep. A wall has a deep bed in front of it. On a steep bank without a wall the triangles of
+    // the ground can lie a little lower than this smooth picture: the water over them is shallow.
     float quay = smoothstep( - 0.05, - 0.3, depth );
-    depth = mix( depth, 3.0, quay );
+    if ( quay > 0.0 ) {
+      float low = min( min( seaMask( p + vec2( 14.0, 0.0 ) ).y, seaMask( p - vec2( 14.0, 0.0 ) ).y ), min( seaMask( p + vec2( 0.0, 14.0 ) ).y, seaMask( p - vec2( 0.0, 14.0 ) ).y ) );
+      quay *= smoothstep( - 1.8, - 2.6, low );
+      depth = mix( max( depth, 0.06 ), 3.0, quay );
+    }
     float calm = clamp( depth / 3.0, 0.12, 1.0 );
   #endif
 
@@ -246,6 +251,17 @@ void main() {
 
 const mix3 = (out: Vector3, a: Vector3, b: Vector3, t: number) => out.lerpVectors(a, b, t);
 
+/** The triangles whose middle lies where "own" says yes. */
+export function ownTriangles({ position: p, index }: Pick<LakeMesh, 'position' | 'index'>, own?: (x: number, z: number) => boolean): ArrayLike<number> & Iterable<number> {
+  if (!own) return index;
+  const out: number[] = [];
+  for (let i = 0; i < index.length; i += 3) {
+    const [a, b, c] = [index[i]! * 3, index[i + 1]! * 3, index[i + 2]! * 3];
+    if (own((p[a]! + p[b]! + p[c]!) / 3, (p[a + 2]! + p[b + 2]! + p[c + 2]!) / 3)) out.push(index[i]!, index[i + 1]!, index[i + 2]!);
+  }
+  return out;
+}
+
 export class Water {
   readonly group = new Group();
   readonly sea: Mesh<BufferGeometry, ShaderMaterial>;
@@ -286,15 +302,14 @@ export class Water {
     this.uniforms.uPicture.value.set(x0, z0, 1 / width, 1 / height2);
   }
 
-  /** The lakes of an area come to the others. */
-  addLakes(lakes: LakeMesh): void {
+  /** The lakes of an area come to the others. With "theirs", each triangle of both stays only on the ground of its own area: a lake near the border is in both files. */
+  addLakes(lakes: Pick<LakeMesh, 'position' | 'index'>, theirs?: (x: number, z: number) => boolean): void {
     if (!lakes.index.length) return;
     const old = this.ponds, first = old.position.length / 3;
-    const position = new Float32Array(old.position.length + lakes.position.length), index = new Uint32Array(old.index.length + lakes.index.length);
+    const position = new Float32Array(old.position.length + lakes.position.length);
     position.set(old.position);
     position.set(lakes.position, old.position.length);
-    index.set(old.index);
-    for (let i = 0; i < lakes.index.length; i++) index[old.index.length + i] = lakes.index[i]! + first;
+    const index = Uint32Array.from([...ownTriangles(old, theirs && ((x, z) => !theirs(x, z))), ...Array.from(ownTriangles(lakes, theirs), (i) => i + first)]);
     this.ponds = { position, index };
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(position, 3));

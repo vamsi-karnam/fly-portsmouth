@@ -71,6 +71,8 @@ export class World extends CityQuery implements GameSystem {
   private readonly canvas = new Vector2();
   /** Hayling Island, from the moment when it has its place in the world. */
   annex: Annex | null = null;
+  /** The number of the island's first traffic control among the signals. */
+  islandSignals = 0;
   private guest: Annex | null = null;
   private home: { sea: SeaPart; lamps: LampList; grid: Grid } | null = null;
   private glow: Points | null = null;
@@ -240,7 +242,7 @@ export class World extends CityQuery implements GameSystem {
     while (!this.ready || !this.home) await new Promise((resolve) => setTimeout(resolve, 200));
     const annex = (this.guest = new Annex(ctx, city, this.pool, { ...this.home, places: ctx.city.places, streamer: this.streamer }, this.tide));
     const { streamer } = annex;
-    const first = this.signals.extend(city.roads.controls.edge.length);
+    const first = (this.islandSignals = this.signals.extend(city.roads.controls.edge.length));
     streamer.onDetail = (chunk, shown) => {
       if (shown && chunk.detail) for (let i = 0, { control } = chunk.detail.heads; i < control.length; i++) control[i]! += first;
       this.detail(chunk, shown);
@@ -287,7 +289,7 @@ export class World extends CityQuery implements GameSystem {
       this.mask.uMaskFrame.value.set(...mask.frame);
       const { grid } = light, width = grid.w * grid.mpp, height = grid.h * grid.mpp;
       this.water.setPicture(light.texture, grid.x0, grid.z0, width, height);
-      this.water.addLakes(annex.ponds);
+      this.water.addLakes(annex.ponds, inHayling);
       shared.tLamps.value = light.texture;
       shared.uLampFrame.value.set(grid.x0, grid.z0, 1 / width, 1 / height);
       shared.uLampPick.value.set(1, 0, 0, 0);

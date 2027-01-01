@@ -10,8 +10,9 @@ import { Rng } from '../../core/rng';
 import { cycleLevel, trafficLevel, type Conditions } from './demand';
 import { fullLength, KINDS, MAIN_MIX, PAINTS, SIDE_MIX, type KindInfo, type VehicleKind } from './kinds';
 import { Junction, Network, Track, type Link, type Stop } from './network';
+import { ALONE, type Part } from './part';
 import { clamp, wrapAngle, type PathPoint } from './path';
-import { busRate, findRoutes, isBusDay, ROUTES, type Route } from './routes';
+import { busRate, findRoutes, isBusDay, type Route } from './routes';
 import { SignalSystem } from './signals';
 
 export interface Pose {
@@ -132,7 +133,7 @@ export class Traffic {
   onBus: ((v: Vehicle, place: number, open: boolean) => void) | null = null;
   private readonly rng: Rng;
   private turn = 0;
-  private ids = 1;
+  private ids: number;
   private readonly cells = new Map<number, number[]>();
   private sampleLink = new Uint16Array(0);
   private sampleAt = new Float32Array(0);
@@ -158,14 +159,15 @@ export class Traffic {
   private builtZ = Infinity;
   ready = false;
 
-  constructor(readonly net: Network, seed: number) {
+  constructor(readonly net: Network, seed: number, private readonly part: Part = ALONE) {
+    this.ids = part.first + 1;
     this.rng = new Rng(seed * 7919 + 17);
     this.signals = new SignalSystem(net);
   }
 
   /** Places where vehicles can appear, on a grid. Runs in small steps. */
   *prepare(): Generator<void> {
-    yield* findRoutes(this.net);
+    yield* findRoutes(this.net, this.part.routes);
     const link: number[] = [], at: number[] = [], xs: number[] = [], zs: number[] = [];
     const { lines } = this.net.roads;
     for (const l of this.net.links) {
@@ -850,7 +852,8 @@ export class Traffic {
     for (const v of this.vehicles) {
       const d = Math.hypot(v.pose.x - viewer.x, v.pose.z - viewer.z);
       const lost = v.still > 60 && v.why !== 'signal' && v.why !== 'stop';
-      if (!v.held && !v.leaving && (d > radius * 1.18 + 15 || ((v.track.link?.dead || lost) && !viewer.sees(v.pose.x, v.pose.z)) || v.still > 85)) v.leaving = true;
+      const over = v.track.link?.dead || (v.track.link?.gate && v.track.length - v.s < 60) || !this.part.owns(v.pose.x, v.pose.z);
+      if (!v.held && !v.leaving && (d > radius * 1.18 + 15 || ((over || lost) && !viewer.sees(v.pose.x, v.pose.z)) || v.still > 85)) v.leaving = true;
       if (v.info.carrier === 'bus' && !v.held && !v.leaving && !viewer.sees(v.pose.x, v.pose.z)) {
         // A bus that has passed makes room for the next one.
         if (v.astray || (d > this.busReach && !this.comes(v, viewer, this.busReach + 15))) v.leaving = true;
@@ -865,7 +868,7 @@ export class Traffic {
       if (!v.held && !viewer.sees(v.pose.x, v.pose.z)) v.leaving = true;
     }
     this.spawnIn -= dt;
-    this.busesWanted = this.timetable(c.hours);
+    this.busesWanted = this.timetable(c.hours, c.weekday);
     if (buses < this.busesWanted && (fresh || (this.busIn -= dt) <= 0)) {
       this.busIn = 0.5;
       if (this.spawnBus(viewer, radius, c, fresh > 0)) count++;
@@ -893,7 +896,7 @@ export class Traffic {
     for (let cx = Math.floor((x - radius) / 100); cx <= Math.floor((x + radius) / 100); cx++) {
       for (let cz = Math.floor((z - radius) / 100); cz <= Math.floor((z + radius) / 100); cz++) {
         for (const i of this.cells.get(cellOf(cx * 100, cz * 100)) ?? []) {
-          if ((this.sampleX[i]! - x) ** 2 + (this.sampleZ[i]! - z) ** 2 > r2) continue;
+          if ((this.sampleX[i]! - x) ** 2 + (this.sampleZ[i]! - z) ** 2 > r2 || !this.part.owns(this.sampleX[i]!, this.sampleZ[i]!)) continue;
           const link = this.net.links[this.sampleLink[i]!]!;
           this.near.push(i);
           sum += (link.flow * (link.length / Math.max(1, Math.round(link.length / SAMPLE)))) / (link.speed * 0.7);
@@ -903,7 +906,7 @@ export class Traffic {
     }
     this.served.length = 0;
     const links = new Set(this.near.map((i) => this.sampleLink[i]!));
-    for (const route of ROUTES) route.round.forEach((id, at) => void (links.has(id) && this.served.push({ route, at, length: this.net.links[id]!.length })));
+    for (const route of this.part.routes) route.round.forEach((id, at) => void (links.has(id) && this.served.push({ route, at, length: this.net.links[id]!.length })));
     const close = Math.max(radius * 0.6, Math.min(170, radius));
     this.busReach = this.served.some(({ route, at }) => Math.hypot(route.xs[at]! - x, route.zs[at]! - z) < close) ? close : radius;
   }
@@ -912,10 +915,10 @@ export class Traffic {
    * How many buses drive here at this hour. The timetable gives the number that is on the way between two moments; the
    * game has twice as many, because a player stays for minutes and not for hours. By day one is always near a bus road.
    */
-  private timetable(hours: number): number {
+  private timetable(hours: number, weekday: number): number {
     let sum = 0;
     // 5 m/s with all stops.
-    for (const s of this.served) sum += (busRate(s.route, hours) * s.length) / (5 * 60);
+    for (const s of this.served) sum += (busRate(s.route, hours, weekday) * s.length) / (5 * 60);
     const day = isBusDay(hours);
     return Math.min(day ? 4 : 2, Math.max(this.served.length > 3 && hours > 6 && hours < 22 ? 1 : 0, Math.round(sum * (day ? 2 : 1.2))));
   }
@@ -935,7 +938,7 @@ export class Traffic {
     const tries: { route: Route; at: number; way: number }[] = [];
     for (let k = 0; k < 24; k++) {
       const { route, at } = rng.pick(served), { xs, zs, round } = route, x = xs[at]!, z = zs[at]!;
-      if (rng.next() > busRate(route, c.hours) * 10 || (!anywhere && (viewer.sees(x, z) || Math.hypot(x - viewer.x, z - viewer.z) < radius * 0.3))) continue;
+      if (rng.next() > busRate(route, c.hours, c.weekday) * 10 || (!anywhere && (viewer.sees(x, z) || Math.hypot(x - viewer.x, z - viewer.z) < radius * 0.3))) continue;
       let way = 0, near = Infinity, best = 0;
       for (let i = 0; i < 14; i++) {
         const q = (at + i) % round.length, d = Math.hypot(xs[q]! - viewer.x, zs[q]! - viewer.z);
@@ -1050,6 +1053,54 @@ export class Traffic {
     this.place(v);
     Object.assign(v.last, v.pose);
     Object.assign(v.tailLast, v.tail);
+    this.vehicles.push(v);
+    return v;
+  }
+
+  /**
+   * Takes over a vehicle that comes from the streets of another area, at the place where it is: some roads are in both.
+   * Returns the same vehicle with a new number, or null while it is not on such a road or has no room there.
+   */
+  adopt(u: Vehicle): Vehicle | null {
+    if (!this.ready || u.line || u.leaving || !u.track.link) return null;
+    const { net } = this, front = u.track.path.at(u.s, point), { x, z, tx, tz } = front;
+    let track: Track | null = null, s = 0, least = 1;
+    const seen = new Set<number>();
+    for (const [dx, dz] of [[0, 0], [50, 0], [-50, 0], [0, 50], [0, -50]] as const) for (const i of this.cells.get(cellOf(x + dx, z + dz)) ?? []) {
+      const link = net.links[this.sampleLink[i]!]!;
+      if (seen.has(link.id) || Math.hypot(this.sampleX[i]! - x, this.sampleZ[i]! - z) > SAMPLE * 1.5) continue;
+      seen.add(link.id);
+      for (let k = 0; k < link.lanes; k++) {
+        const lane = net.lane(link, k), { xs, zs, step, count } = lane.path;
+        for (let n = 0; n + 1 < count; n++) {
+          const ex = xs[n + 1]! - xs[n]!, ez = zs[n + 1]! - zs[n]!, l = Math.hypot(ex, ez) || 1, t = clamp(((x - xs[n]!) * ex + (z - zs[n]!) * ez) / (l * l), 0, 1);
+          const off = Math.hypot(xs[n]! + ex * t - x, zs[n]! + ez * t - z);
+          if (off >= least || (ex * tx + ez * tz) / l < 0.94) continue;
+          least = off;
+          track = lane;
+          s = (n + t) * step;
+        }
+      }
+    }
+    if (!track || s < u.length + 1 || track.length - s < 14) return null;
+    for (const r of track.users as { v: Vehicle; base: number }[]) {
+      const f = r.v.s + r.base;
+      if (f - r.v.length < s + 1.5 + Math.max(0, u.v - r.v.v) && f > s - u.length - 1.5 - Math.max(0, r.v.v - u.v)) return null;
+    }
+    const v = new Vehicle(this.ids++, u.kind, u.paint, u.driver, u.eager, u.gapTime);
+    v.track = track;
+    v.s = s;
+    this.put(v, track, 0);
+    for (const k of ['v', 'a', 'side', 'sideWish', 'shown', 'rolled', 'still', 'steer', 'force', 'swerve', 'held', 'braking'] as const) (v as Record<typeof k, unknown>)[k] = u[k];
+    this.place(v);
+    // The lanes of the two areas must be the same ones here. At another street beside it the vehicle would jump.
+    if (Math.hypot(v.pose.x - u.pose.x, v.pose.z - u.pose.z) > 0.4 || Math.abs(wrapAngle(v.pose.yaw - u.pose.yaw)) > 0.06) {
+      track.users.splice(track.users.indexOf(v.on[0]!.record), 1);
+      return null;
+    }
+    this.plan(v);
+    Object.assign(v.last, u.last);
+    Object.assign(v.tailLast, u.tailLast);
     this.vehicles.push(v);
     return v;
   }

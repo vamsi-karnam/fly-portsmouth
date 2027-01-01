@@ -11,6 +11,7 @@ import type { BoatView } from './draw/boats';
 import type { Crowd, FoodTarget } from './draw/crowd';
 import type { Decals } from './draw/decals';
 import type { Fleet, View } from './draw/fleet';
+import { onShore } from './sim/part';
 import type { People } from './sim/people';
 import { isChild, VOICE, type Person } from './sim/person';
 import type { Vehicle } from './sim/traffic';
@@ -71,10 +72,10 @@ export class Street {
   private alone = 0;
   private readonly spot = new Vector3();
 
-  constructor(private readonly ctx: GameContext, private readonly people: People, private readonly crowd: Crowd, private readonly fleet: Fleet, private readonly decals: Decals) {
+  constructor(private readonly ctx: GameContext, private people: People, private readonly crowd: Crowd, private readonly fleet: Fleet, private readonly decals: Decals) {
     const { events } = ctx;
     crowd.onTake = (t) => this.take(t);
-    people.onSay = (p, group) => void this.speak(group, p);
+    this.listen(people);
     this.off.push(
       events.on('player:squawk', ({ at }) => this.squawk(at)),
       events.on('player:dropping', ({ from, velocity }) => {
@@ -86,6 +87,26 @@ export class Street {
 
   dispose(): void {
     for (const f of this.off) f();
+  }
+
+  private listen(people: People): void {
+    people.onSay = (p, group) => void this.speak(group, p);
+  }
+
+  /** The gull has come to another area: from now on its people matter, and the others forget the gull. */
+  enter(people: People): void {
+    const before = this.people;
+    if (people === before) return;
+    for (const p of [this.warden, this.shooer]) if (p) {
+      p.goal = null;
+      before.calm(p);
+    }
+    this.warden = this.shooer = null;
+    before.alarm = 0;
+    before.gull.y = 1e4;
+    before.gull.sits = false;
+    this.people = people;
+    this.listen(people);
   }
 
   /** True when the player has this person in the picture: then a shout has a face. */
@@ -579,7 +600,7 @@ export class Street {
     if (!best) return;
     const p: Person = best;
     p.react({ arms: 'empty', for: 1.3 });
-    const shore = p.z > 1450, foods = env.daylight < 0.25 ? (['kebab', 'chips'] as const) : shore ? (['ice cream', 'chips', 'doughnut'] as const) : (['pasty', 'sandwich', 'doughnut', 'chips'] as const);
+    const shore = onShore(p.x, p.z), foods = env.daylight < 0.25 ? (['kebab', 'chips'] as const) : shore ? (['ice cream', 'chips', 'doughnut'] as const) : (['pasty', 'sandwich', 'doughnut', 'chips'] as const);
     this.people.giveFood(p, foods[Math.floor(this.people.random() * foods.length)]!);
   }
 

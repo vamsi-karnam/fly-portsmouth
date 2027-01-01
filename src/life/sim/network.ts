@@ -92,6 +92,8 @@ export class Link {
   exits: Link[] = [];
   /** No way on from here. */
   dead = false;
+  /** A main road that ends here only because the data ends: it goes on in the streets of the next area. */
+  gate = false;
   /** Buses and lorries stay on links with this mark: main roads that lead to more main roads. */
   major = false;
   /** Start and end of the lanes, as distance along the chain in the direction of travel. */
@@ -203,7 +205,8 @@ export class Network {
   private trackCount = 0;
   ready = false;
 
-  constructor(readonly roads: RoadData, readonly topology: Topology, private readonly places: PlaceData, private readonly ground: Ground) {
+  /** "beyond" tells which places belong to the next area. */
+  constructor(readonly roads: RoadData, readonly topology: Topology, private readonly places: PlaceData, private readonly ground: Ground, private readonly beyond: (x: number, z: number) => boolean = () => false) {
     this.chainOf = new Int32Array(roads.count).fill(-1);
     this.crossingOf = new Int32Array(roads.controls.edge.length).fill(-1);
   }
@@ -567,7 +570,11 @@ export class Network {
     for (const link of this.links) {
       if (link.junctionOut < 0) continue;
       link.exits = this.waysOut(link).map((w) => w.link);
-      if (!link.exits.length) link.dead = true;
+      if (!link.exits.length) {
+        const line = this.centre(link.chain, link.along);
+        link.gate = link.cls <= ROAD.tertiary && this.beyond(line[line.length - 2]!, line[line.length - 1]!);
+        link.dead = !link.gate;
+      }
       if ((link.id & 127) === 0) yield;
     }
     // A street that leads only to dead ends is a dead end too.
@@ -575,7 +582,7 @@ export class Network {
       yield;
       changed = false;
       for (const link of this.links) {
-        if (link.dead || link.junctionOut < 0) continue;
+        if (link.dead || link.gate || link.junctionOut < 0) continue;
         if (link.exits.every((x) => x.dead || x.busOnly)) link.dead = changed = true;
       }
     }
@@ -584,7 +591,7 @@ export class Network {
       yield;
       changed = false;
       for (const link of this.links) {
-        if (!link.major || link.exits.some((x) => x.major)) continue;
+        if (!link.major || link.gate || link.exits.some((x) => x.major)) continue;
         link.major = false;
         changed = true;
       }

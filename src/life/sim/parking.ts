@@ -7,6 +7,7 @@ import { hash2 } from '../../core/rng';
 import { tightBox } from '../../world/build/markings';
 import { KINDS, PAINTS, type VehicleKind } from './kinds';
 import { PARK, type Chain, type Ground, type Network } from './network';
+import { ALONE, type Part } from './part';
 
 export interface Parked {
   readonly id: number;
@@ -21,6 +22,8 @@ export interface Parked {
 }
 
 const CELL = 120;
+/** Half a car on each side. */
+const LINE = [[-2.6, 0], [2.6, 0], [0, -2.6], [0, 2.6]] as const;
 const cellOf = (x: number, z: number): number => (Math.floor(x / CELL) + 512) * 1024 + Math.floor(z / CELL) + 512;
 
 /** Buses that wait at The Hard Interchange, in some of its ten bays (OpenStreetMap), with the front to the hall. */
@@ -30,6 +33,8 @@ const BAY_YAW = Math.atan2(-33.8, 8);
 
 /** A row of cars that appears and disappears together. */
 export interface Row {
+  /** The streets that it belongs to. */
+  readonly of: Parking;
   readonly id: number;
   readonly x: number;
   readonly z: number;
@@ -59,7 +64,8 @@ export class Parking {
   private ids = 1_000_000;
   ready = false;
 
-  constructor(private readonly net: Network, private readonly ground: Ground) {
+  constructor(private readonly net: Network, private readonly ground: Ground, private readonly part: Part = ALONE) {
+    this.ids += part.first;
     this.joints = new Uint8Array(net.roads.nodeX.length);
   }
 
@@ -91,7 +97,7 @@ export class Parking {
       if (chain.inner || (!chain.parkLeft && !chain.parkRight)) continue;
       const a = chain.pieces[0]!, b = chain.pieces[chain.pieces.length - 1]!;
       const p = this.net.edgePoint(a.edge, a.reversed ? a.length : 0), q = this.net.edgePoint(b.edge, b.reversed ? 0 : b.length);
-      this.put({ id: chain.id, x: (p.x + q.x) / 2, z: (p.z + q.z) / 2, radius: chain.length / 2, cars: null, chain, ring: null, holes: [] });
+      this.put({ of: this, id: chain.id, x: (p.x + q.x) / 2, z: (p.z + q.z) / 2, radius: chain.length / 2, cars: null, chain, ring: null, holes: [] });
     }
     yield;
     // Asphalt areas, each with its holes: those rings follow the outer one.
@@ -111,10 +117,10 @@ export class Parking {
       if (size < 260 || size > 30000) continue;
       const box = tightBox(ring), holes: Float32Array[] = [];
       for (let h = r + 1; h < type.length && hole[h]; h++) holes.push(flat(h));
-      this.put({ id: -1 - this.cells.size * 7 - n++, x: box.x, z: box.z, radius: Math.hypot(box.hl, box.hw), cars: null, chain: null, ring, holes });
+      this.put({ of: this, id: -1 - this.cells.size * 7 - n++, x: box.x, z: box.z, radius: Math.hypot(box.hl, box.hw), cars: null, chain: null, ring, holes });
       if ((++seen & 31) === 0) yield;
     }
-    this.put({ ...HARD, id: -1, cars: null, chain: null, ring: null, holes: [] });
+    this.put({ ...HARD, of: this, id: -1, cars: null, chain: null, ring: null, holes: [] });
     this.ready = true;
   }
 
@@ -125,15 +131,15 @@ export class Parking {
     else this.cells.set(key, [row]);
   }
 
-  /** Rows with some part inside the circle. */
+  /** Adds the rows with some part inside the circle. */
   near(x: number, z: number, radius: number, out: Row[]): Row[] {
-    out.length = 0;
     const r = radius + 260;
     for (let cx = Math.floor((x - r) / CELL); cx <= Math.floor((x + r) / CELL); cx++) {
       for (let cz = Math.floor((z - r) / CELL); cz <= Math.floor((z + r) / CELL); cz++) {
         for (const row of this.cells.get((cx + 512) * 1024 + cz + 512) ?? []) if (Math.hypot(row.x - x, row.z - z) < radius + row.radius) out.push(row);
       }
     }
+    // The gardens with drives come and go with the squares of the area.
     for (const { detail } of this.yards) {
       if (!detail) continue;
       let rows = this.yardRows.get(detail.drives);
@@ -162,7 +168,7 @@ export class Parking {
       else cells.set(key, [drives[i]!, drives[i + 1]!, drives[i + 2]!]);
     }
     return Array.from(cells, ([key, list]) => ({
-      id: -key, x: ((key >> 10) - 511.5) * CELL, z: ((key & 1023) - 511.5) * CELL, radius: CELL * 0.7, cars: null, chain: null, ring: null, holes: [], drives: list,
+      of: this, id: -key, x: ((key >> 10) - 511.5) * CELL, z: ((key & 1023) - 511.5) * CELL, radius: CELL * 0.7, cars: null, chain: null, ring: null, holes: [], drives: list,
     }));
   }
 
@@ -175,7 +181,19 @@ export class Parking {
     else if (row.ring) this.park(row, parks, cars);
     // More of them by day than at night.
     else for (const [k, [x, z]] of BAYS.entries()) if (parks > 0.3 || k % 3 === 0) this.car(cars, k % 2 ? 'bus' : 'doubledecker', x, z, BAY_YAW, k);
-    return cars;
+    // The drives come with the squares of an area, which are never there twice.
+    if (!row.drives) row.cars = cars.filter((c) => this.owns(c));
+    return row.cars;
+  }
+
+  /** A street can cross the line between two areas. Each has its own cars there, with room for one between them. */
+  private owns({ x, z }: Parked): boolean {
+    return LINE.every(([dx, dz]) => this.part.owns(x + dx, z + dz));
+  }
+
+  /** Another area looks after a part of the streets from now on. New rows, because the old ones may stand in the picture. */
+  share(): void {
+    for (const rows of this.cells.values()) for (const [i, row] of rows.entries()) if (row.cars?.some((c) => !this.owns(c))) rows[i] = { ...row, cars: row.cars.filter((c) => this.owns(c)) };
   }
 
   private street(chain: Chain, full: number, out: Parked[]): void {

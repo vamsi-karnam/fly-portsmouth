@@ -34,6 +34,8 @@ class Area:
     edge: tuple[tuple[float, float], ...] | None = None
     # Roads and ground areas stop here: x, z, x, z. None: no limit. The area beside it has the rest.
     reach: tuple[int, int, int, int] | None = None
+    # Streets of the neighbour that go on behind the line between the areas: x, z, x, z.
+    joint: tuple[int, int, int, int] | None = None
     # Buoys belong to the area with their square.
     water: tuple[int, int, int, int] = (-5200, -7200, 6300, 4200)
     # Paths near the shore can be a promenade here: x from, x to, z from.
@@ -88,6 +90,8 @@ AREAS = {
               (11900, -4450), (12330, -3600), (12420, -1800), (12330, -400), (12480, 600), (12480, 1900), (11800, 2750), (9000, 2800),
               (6400, 2900), (5000, 2600), (4200, 2300), (4200, 700), (5000, 500), (5300, -400), (5300, -2400)),
         reach=(5300, -6400, 13900, 3900),
+        # Farlington and Bedhampton, as far as the files of Portsmouth show them.
+        joint=(5900, -6900, 6620, -5200),
         water=(5500, -7000, 12900, 4200),
         promenade=(6000, 12500, 700),
         trees=18000,

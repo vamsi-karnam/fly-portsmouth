@@ -245,6 +245,8 @@ def build(land: Terrain, dtm: Lidar) -> dict[str, np.ndarray]:
     city = boundary()
     items = []
     reach = box(*AREA.reach) if AREA.reach else None
+    if AREA.joint:
+        reach = reach | box(*AREA.joint)
     for zone, coarse in ((city.buffer(250), False), (city.buffer(1600).difference(city.buffer(250)), True)):
         zone = zone & reach if reach else zone
         for kind, p in polygons_by_kind(zone):
@@ -255,6 +257,11 @@ def build(land: Terrain, dtm: Lidar) -> dict[str, np.ndarray]:
                 q = p.simplify(4.0)
                 p = max(polygons(q), key=lambda s: s.area) if polygons(q) else p
             items.append((RANK[kind], -p.area, kind, p))
+    if AREA.joint:
+        # The land behind the last mapped field, as far as the heights go: a strip of grass and not of paving.
+        left, _, right, _ = AREA.reach
+        strip = box(left, AREA.joint[1] - 300, right, AREA.reach[1] + 1).difference(box(*AREA.joint))
+        items += [(RANK["open"], -p.area, "open", p) for p in polygons(strip)]
     items.sort(key=lambda i: i[:2])
     rings, types, holes = [], [], []
     for _, _, kind, p in items:

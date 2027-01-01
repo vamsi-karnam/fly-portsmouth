@@ -7,6 +7,8 @@ import { GROUND, PLACE, ROAD, type GroundData, type PlaceData } from '../../core
 import { LOWEST_STREET } from '../../core/geo';
 import { hash2 } from '../../core/rng';
 import { footLevel, ramp, type Conditions, type Place } from './demand';
+import { kitchenAt, mealAt, SHUT, type Kitchen } from './kitchens';
+import { ALONE, onCommon, onShore, type Part } from './part';
 import type { Arms, Food, Held, Person, Stance } from './person';
 import type { Walkways } from './walkways';
 
@@ -27,6 +29,8 @@ export interface Slot {
   held: Held;
   /** This person moves around in a circle with this radius. */
   roam: number;
+  /** A guest of this pub: there is a plate on the table while it serves. */
+  kitchen?: Kitchen;
   person: Person | null;
 }
 export type Furniture = 'table' | 'chair' | 'towel' | 'deckchair' | 'suitcase' | 'net';
@@ -50,6 +54,7 @@ export interface Spot {
   /** People that should be here now. */
   want: number;
   have: number;
+  readonly kitchen?: Kitchen | null;
 }
 
 export interface GroundInfo {
@@ -65,6 +70,10 @@ const NIGHT_FOOD: readonly Food[] = ['kebab', 'chips', 'burger'];
 const SHOP_FOOD: readonly Food[] = ['chips', 'pasty', 'burger', 'sandwich', 'fish and chips'];
 const SHORE_FOOD: readonly Food[] = ['chips', 'ice cream', 'fish and chips', 'ice cream', 'doughnut', 'chips'];
 const CLOTH = [0xc8553d, 0x2f6f8f, 0xe2b64a, 0x5f8f6a, 0xd98aa6, 0x3d4f86, 0xe9e2c9] as const;
+/** Outside a pub that serves: a place for tables, and nobody sits in a car park or on a flower bed. */
+const TERRACE: readonly number[] = [GROUND.urban, GROUND.paved, GROUND.grass, GROUND.garden, GROUND.promenade, GROUND.shingle, GROUND.sand];
+/** Points that must be free for it: right and back of the middle. */
+const AROUND = [[0, 0], [-3.4, 0.4], [-1.7, 0.4], [1.7, 0.4], [3.4, 0.4], [-2.4, -1.5], [0, -1.5], [2.4, -1.5]] as const;
 const CELL = 120;
 /** Side of the squares on the beach and the grass: one group at most in each. */
 const PATCH = 19;
@@ -126,10 +135,10 @@ export class Spots {
   }
 
   /** Opens the spots around a point and closes the others. */
-  gather(x: number, z: number, radius: number, c: Conditions): void {
+  gather(x: number, z: number, radius: number, c: Conditions, part: Part = ALONE): void {
     const hour = Math.floor(c.hours * 2);
     const visit = (key: number, sx: number, sz: number, make: () => Spot | null) => {
-      if (Math.hypot(sx - x, sz - z) > radius) return;
+      if (Math.hypot(sx - x, sz - z) > radius || !part.owns(sx, sz)) return;
       let s = this.open.get(key);
       if (!s) {
         // Nobody stands inside a house. Closed places are remembered, so they are not tried again and again.
@@ -167,7 +176,7 @@ export class Spots {
       }
     }
     for (const [key, s] of this.open) {
-      if (Math.hypot(s.x - x, s.z - z) < radius * 1.12 + 6) continue;
+      if (Math.hypot(s.x - x, s.z - z) < radius * 1.12 + 6 && part.owns(s.x, s.z)) continue;
       this.open.delete(key);
       this.onClose?.(s);
     }
@@ -182,7 +191,11 @@ export class Spots {
       case 'bench': share = (0.1 + 0.8 * level) * (c.rain > 0.2 ? 0 : 0.35 + 0.65 * warm) * (c.daylight > 0.2 ? 1 : 0.25); break;
       case 'queue': share = Math.max(level * 0.75, footLevel('evening', c) * 0.65); break;
       case 'cafe': share = level * (0.12 + 0.88 * warm); break;
-      case 'pub': share = level * (0.25 + 0.75 * warm) * (c.hours > 11 && c.hours < 23.4 ? 1 : 0); break;
+      case 'pub':
+        share = level * (0.25 + 0.75 * warm) * (c.hours > 11 && c.hours < 23.4 ? 1 : 0);
+        // Somebody eats outside at every meal, also in January, but not in the rain.
+        if (s.kitchen && mealAt(s.kitchen, c.hours, c.weekday)) share = Math.max(share, c.rain > 0.2 ? 0 : 0.3 + 0.4 * warm);
+        break;
       case 'sight': share = level * 0.8; break;
       case 'play': share = c.daylight > 0.3 ? footLevel('homes', c) * (0.4 + 0.6 * warm) : 0; break;
       case 'hut': share = warm * level * (c.daylight > 0.3 ? 1 : 0); break;
@@ -193,7 +206,8 @@ export class Spots {
     }
     // Some places are full and some are empty: the random value moves the share.
     const n = s.slots.length * share * (0.45 + 1.1 * r);
-    return Math.min(s.slots.length, Math.floor(n + r));
+    const all = Math.min(s.slots.length, Math.floor(n + r));
+    return s.kitchen && c.rain <= 0.2 && mealAt(s.kitchen, c.hours, c.weekday) ? Math.max(3, all) : all;
   }
 
   private make(key: number, kind: SpotKind, place: number, x: number, z: number): Spot {
@@ -215,10 +229,11 @@ export class Spots {
   private atPlace(i: number): Spot | null {
     const { places, ways } = this;
     const type = places.type[i]!;
-    const kind = INTEREST[type]!;
     let x = places.x[i]!, z = places.z[i]!, yaw = places.yaw[i]!;
+    // At the stations of the little train on the beach people look at the train, and nobody has a suitcase.
+    const kind = type === PLACE.station && onShore(x, z) ? 'sight' : INTEREST[type]!;
     const r = hash2(i, 17), q = hash2(i, 23);
-    const shore = z > 1450;
+    const shore = onShore(x, z);
     const foods = shore ? SHORE_FOOD : SHOP_FOOD;
     if (['bus', 'bench', 'hut', 'play', 'sight'].includes(kind) && this.ground.height(x, z) < LOWEST_STREET) return null;
     if (kind === 'bus') {
@@ -264,6 +279,11 @@ export class Spots {
         this.slot(s, x, z, yaw, Math.sin(a) * far * 1.5 + (k - 1.5) * 0.4, -Math.cos(a) * far, type === PLACE.statue ? Math.PI + a * 0.8 : a, { role: 'tourist', arms: k & 1 ? ['photo', 'free', 'point'] : ['talk', 'free', 'photo'], food: 0.3, foods });
       }
       return s;
+    }
+    if (kind === 'pub') {
+      const kitchen = kitchenAt(x, z, 40);
+      if (kitchen) return this.terrace(i, x, z, kitchen);
+      if (SHUT.some(([a, b]) => Math.hypot(a - x, b - z) < 40)) return null;
     }
     // The others stand at the front of a building: find the pavement there.
     const at = ways.nearest(x, z, kind === 'travel' ? 45 : 26);
@@ -322,6 +342,37 @@ export class Spots {
     return s;
   }
 
+  /** Tables outside a pub with a kitchen, on the nearest free and level ground that is no street. */
+  private terrace(i: number, x: number, z: number, kitchen: Kitchen): Spot | null {
+    const { ground, ways } = this;
+    for (let far = 6; far <= 46; far += 2) {
+      for (let k = 0; k < 24; k++) {
+        const a = (k * Math.PI) / 12, px = x + Math.sin(a) * far, pz = z - Math.cos(a) * far;
+        // The long side looks at the pub.
+        const yaw = a + Math.PI, y = ground.height(px, pz), cos = Math.cos(yaw), sin = Math.sin(yaw);
+        if (!AROUND.every(([right, back]) => {
+          const qx = px + cos * right - sin * back, qz = pz + sin * right + cos * back;
+          if (!TERRACE.includes(ground.type(qx, qz)) || !ground.free(qx, qz, 0.9) || Math.abs(ground.height(qx, qz) - y) > 0.3) return false;
+          // Not on a road or its pavement, and no footpath leads through the chairs.
+          const way = ways.nearest(qx, qz, 9);
+          return !way || way.distance > ways.roads.width[way.edge]! / 2 + (ways.isFoot(way.edge) ? 1 : 2.6);
+        })) continue;
+        const s: Spot = { ...this.make(i, 'pub', i, px, pz), kitchen };
+        for (let t = -1; t <= 1; t++) {
+          const c = t * 2.6;
+          this.thing(s, 'table', px, pz, yaw, c, 0, 0);
+          for (const side of [-1, 1]) {
+            this.thing(s, 'chair', px, pz, yaw, c + side * 0.68, 0, -side * Math.PI / 2);
+            this.slot(s, px, pz, yaw, c + side * 0.66, 0, -side * Math.PI / 2, { stance: 'sit', seat: 0.46, arms: ['talk', 'drink', 'laugh'], held: 'pint', kitchen });
+          }
+        }
+        for (let t = 0; t < 2; t++) this.slot(s, px, pz, yaw, -1.3 + t * 2.6 + (t - 0.5) * 0.5, -1.5, Math.PI + (t - 0.5), { arms: ['talk', 'laugh', 'drink'], held: 'pint', kitchen });
+        return s;
+      }
+    }
+    return null;
+  }
+
   private along(e: number, at: number): { tx: number; tz: number } {
     const line: number[] = [];
     const l = this.ways.lengthOf(e);
@@ -347,7 +398,7 @@ export class Spots {
     const beach = type === GROUND.shingle || type === GROUND.sand;
     if (!beach && type !== GROUND.grass) return null;
     const y = ground.height(x, z);
-    if (beach ? y < ground.tide() + 0.7 : z < 1150 || y < 1) return null;
+    if (beach ? y < ground.tide() + 0.7 : !onCommon(x, z) || y < 1) return null;
     // Not on a slope.
     if (Math.abs(ground.height(x + 2, z) - y) > 0.35 || Math.abs(ground.height(x, z + 2) - y) > 0.35) return null;
     if (ground.type(x + 2.5, z) !== type || ground.type(x - 2.5, z) !== type || ground.type(x, z + 2.5) !== type) return null;
