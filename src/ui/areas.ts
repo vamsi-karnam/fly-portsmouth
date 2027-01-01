@@ -47,18 +47,50 @@ export const AREAS: readonly Area[] = [
   { name: 'Portsdown Hill', rank: 1, at: [[2700, -6550], [3700, -6500], [1500, -6600]] },
   { name: 'Gosport', rank: 1, at: [[-1300, 150], [-1100, 900], [-2200, 0]] },
   { name: 'Portchester', rank: 1, at: [[-1300, -5300]] },
+
+  // Hayling Island and the villages round the two harbours.
+  { name: 'Hayling Island', rank: 1, at: [[9250, -700]] },
+  { name: 'Ferry Point', rank: 2, at: [[5900, 20]] },
+  { name: 'Sinah Common', rank: 2, at: [[6700, 640], [7350, 800]] },
+  { name: 'West Town', rank: 2, at: [[8150, 620], [7650, 350], [7954, 232]] },
+  { name: 'Beachlands', rank: 2, at: [[8560, 1130]] },
+  { name: 'Gable Head', rank: 2, at: [[9300, 180]] },
+  { name: 'Mengham', rank: 2, at: [[9750, 740]] },
+  { name: 'Selsmore', rank: 2, at: [[10450, 860]] },
+  { name: 'Eastoke', rank: 2, at: [[10750, 1480]] },
+  { name: 'Sandy Point', rank: 2, at: [[12000, 1400]] },
+  { name: 'Black Point', rank: 2, at: [[11990, 600]] },
+  { name: 'Fleet', rank: 2, at: [[9420, -1480]] },
+  { name: 'Stoke', rank: 2, at: [[9340, -2150], [8750, -2300]] },
+  { name: 'North Hayling', rank: 2, at: [[10080, -2850]] },
+  { name: 'Northney', rank: 2, at: [[10150, -3560], [9600, -3900]] },
+  { name: 'Langstone', rank: 2, at: [[8900, -4960]] },
+  { name: 'Havant', rank: 1, at: [[8750, -6250], [7600, -5900], [8900, -5650]] },
+  { name: 'Warblington', rank: 2, at: [[10250, -5450]] },
+  { name: 'Emsworth', rank: 1, at: [[11950, -5750]] },
+  { name: 'Thorney Island', rank: 1, at: [[12950, -2700]] },
 ];
 
 /** Names on the water. */
 export const WATERS: readonly { name: string; at: readonly [number, number] }[] = [
   { name: 'Portsmouth Harbour', at: [-1500, -2900] },
   { name: 'The Solent', at: [1500, 3500] },
-  { name: 'Langstone Harbour', at: [4900, -1500] },
+  { name: 'Langstone Harbour', at: [5600, -2200] },
+  { name: 'Chichester Harbour', at: [11600, -2050] },
+  { name: 'Hayling Bay', at: [8400, 2500] },
 ];
+
+/** South of the island the sea is Hayling Bay. Its shore runs from the harbour mouth to Sandy Point, a little further south for each metre. */
+const southOfHayling = (x: number, z: number): boolean => z > 620 + Math.max(0, x - 7000) * 0.27;
+/** The road bridge at Langstone divides the two harbours. */
+const LANGSTONE_BRIDGE = 9030;
 
 /** District or water below the bird. `water` is true when the bird is well away from the shore. */
 export function areaAt(x: number, z: number, water: boolean): string {
-  if (water) return z > 620 && x < 5200 ? 'The Solent' : x > 3900 ? 'Langstone Harbour' : 'Portsmouth Harbour';
+  if (water) {
+    if (x < 5200) return z > 620 ? 'The Solent' : x > 3900 ? 'Langstone Harbour' : 'Portsmouth Harbour';
+    return southOfHayling(x, z) ? 'Hayling Bay' : x > LANGSTONE_BRIDGE ? 'Chichester Harbour' : 'Langstone Harbour';
+  }
   let best = '';
   let least = Infinity;
   for (const area of AREAS) {

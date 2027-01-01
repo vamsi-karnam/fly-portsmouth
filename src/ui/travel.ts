@@ -1,8 +1,10 @@
 /** Jumps of the gull for the map and the challenges, and texts for the way to a place. */
+import { inHayling } from '../core/areas';
 import type { GameContext } from '../core/contracts';
 import type { LandmarkInfo } from '../landmarks/catalogue';
 import JUMPS from './jumps.json';
 import { clamp, distanceText } from './numbers';
+import type { Ui } from './ui';
 
 export const WAYS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'] as const;
 
@@ -56,8 +58,30 @@ export function knownJump(l: { id?: string; x: number; z: number }, from: { x: n
   return best < 0 ? null : placeAt(l, away, y, best);
 }
 
+/** The longest wait for Hayling Island before a jump, seconds. */
+const PATIENCE = 30;
+/** Counts the jumps, so that a late answer does not move a gull that has gone elsewhere. */
+let jumps = 0;
+
+/** Does "go" when the place is in the world: at once in Portsmouth, and after a moment when Hayling Island must load first. */
+export function reach({ ctx, hud }: Pick<Ui, 'ctx' | 'hud'>, x: number, z: number, go: () => void): void {
+  const mine = ++jumps;
+  if (ctx.areas.open || !inHayling(x, z)) return go();
+  hud.toast('Hayling Island is loading. This takes a few seconds.', PATIENCE + 1, 'One moment');
+  const late = new Promise<never>((_, fail) => setTimeout(() => fail(new Error('too late')), PATIENCE * 1000));
+  Promise.race([ctx.areas.wake(), late]).then(() => {
+    if (mine !== jumps) return;
+    hud.hush();
+    go();
+  }, () => mine === jumps && hud.toast('Hayling Island did not load. Check your connection and try again.', 6));
+}
+
 /** Puts the gull in the air a little away from a place, with the place in front of it. */
-export function flyTo(ctx: GameContext, l: { id?: string; x: number; z: number; radius: number }): void {
+export function flyTo(ui: Pick<Ui, 'ctx' | 'hud'>, l: { id?: string; x: number; z: number; radius: number }): void {
+  reach(ui, l.x, l.z, () => jumpTo(ui.ctx, l));
+}
+
+function jumpTo(ctx: GameContext, l: { id?: string; x: number; z: number; radius: number }): void {
   const { world, player } = ctx;
   const known = knownJump(l, player.position);
   if (known) return player.teleport(known.x, known.y, known.z, known.yaw);

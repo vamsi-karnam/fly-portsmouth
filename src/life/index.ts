@@ -14,9 +14,13 @@
  *   life.bustle     0 to 1, from the people and the vehicles near the gull.
  */
 import { Frustum, Group, Matrix4, Vector3, type Light, type Object3D } from 'three';
+import { again } from '../core/again';
+import { livesInHayling } from '../core/areas';
+import type { CityStore, RoadData } from '../core/city';
 import type { EnvironmentState, GameContext, GameSystem, LifeApi, SnatchTarget, SoundId, SoundSource, SurfaceHit } from '../core/contracts';
 import type { World } from '../world';
 import { roadTopology, type RoadTopology } from '../world/build/markings';
+import type { Shore } from './shore';
 import { Flotilla, type BoatView } from './draw/boats';
 import { Crowd } from './draw/crowd';
 import { splatDecals } from './draw/decals';
@@ -26,22 +30,27 @@ import { Nature } from './draw/nature';
 import { warmLife } from './draw/warm';
 import { Boats, wallClock } from './sim/boats';
 import type { Conditions } from './sim/demand';
-import { CityFooting } from './sim/footing';
-import { Network, type Crossing } from './sim/network';
-import { Parking } from './sim/parking';
-import { People } from './sim/people';
-import { Spots } from './sim/spots';
-import { Traffic, type Viewer } from './sim/traffic';
-import { Walkways } from './sim/walkways';
+import type { Floor } from './sim/footing';
+import type { Crossing, Network } from './sim/network';
+import type { Parking } from './sim/parking';
+import { onShore, type Part } from './sim/part';
+import type { People } from './sim/people';
+import { HAYLING_ROUTES, ROUTES } from './sim/routes';
+import type { Traffic, Vehicle, Viewer } from './sim/traffic';
 import { Street } from './street';
+import { Town } from './town';
 
 /** Seconds of one step of the simulation. */
 const STEP = 1 / 30;
 /** Milliseconds of each frame for work at the start. A slow computer has longer frames, so it gets longer slices. */
 const SLICE = 5, LONGEST_SLICE = 10;
+/** The same for Hayling Island, while the gull is flying there. */
+const ASIDE = 2.5;
+/** The numbers of everybody on Hayling Island start here: far above all numbers that a long game gives in Portsmouth. */
+const ISLAND_NUMBERS = 50_000_000;
 /** Vehicles, and then people, that appear in one frame when the streets are filled. */
 const FILL = 6;
-const NO_SOURCES: readonly SoundSource[] = [];
+const NO_SOURCES: readonly SoundSource[] = [], NOBODY: readonly Vehicle[] = [];
 
 export class Life implements GameSystem, LifeApi {
   readonly name = 'life';
@@ -60,17 +69,30 @@ export class Life implements GameSystem, LifeApi {
     return this.street?.level ?? 0;
   }
 
-  net: Network | null = null;
-  traffic: Traffic | null = null;
-  parking: Parking | null = null;
+  /** Portsmouth, and Hayling Island when the gull has been near it. */
+  readonly towns: Town[] = [];
+  /** The streets of Portsmouth, with the level crossing. */
+  get net(): Network | null {
+    return this.towns[0]?.net ?? null;
+  }
+  get traffic(): Traffic | null {
+    return this.towns[0]?.traffic ?? null;
+  }
   fleet: Fleet | null = null;
-  people: People | null = null;
   crowd: Crowd | null = null;
   street: Street | null = null;
   boatsNow: Boats | null = null;
   flotilla: Flotilla | null = null;
   nature: Nature | null = null;
-  private footing: CityFooting | null = null;
+  /** Seals, dolphins, shore birds and windsurfers of Hayling Island. They come with the island. */
+  shore: Shore | null = null;
+  private island: Town | null = null;
+  /** The work that makes the island. */
+  private aside: Generator<void> | null = null;
+  private peopleOf: readonly People[] = [];
+  private parkings: readonly Parking[] = [];
+  /** The vehicles of both towns. */
+  private readonly moving: Vehicle[] = [];
   private closed: readonly (readonly number[])[] = [];
   private readonly closures = new Map<string, readonly (readonly number[])[]>();
   private work: Generator<void> | null = null;
@@ -80,11 +102,12 @@ export class Life implements GameSystem, LifeApi {
   private drawable = false;
   /** Things that are not drawn yet: one more in each frame, because each sends its models to the graphics card. */
   private readonly unseen: Object3D[] = [];
-  private filled = false;
   private cold = true;
   /** Models of the boats, and the answer of the worker. Both are made while the city loads. */
   private hulls: Batch | null = null;
   private topology: RoadTopology | null = null;
+  /** The same answer for Hayling Island. */
+  private junctions: RoadTopology | null = null;
   private game: GameContext | null = null;
   private beep: Crossing | null = null;
   private rest = 0;
@@ -122,20 +145,29 @@ export class Life implements GameSystem, LifeApi {
     this.game = ctx;
     if (ctx.options.empty) return;
     this.ground = (x, z) => ctx.world.groundHeight(x, z);
-    this.survey(ctx);
+    this.survey(ctx.city.roads, (topology) => (this.topology = topology));
     void this.model(ctx);
     this.work = this.prepare(ctx);
+    void ctx.areas.shown.then(() => {
+      const city = ctx.areas.hayling!;
+      this.survey(city.roads, (topology) => (this.junctions = topology));
+      this.aside = this.addHayling(ctx, city);
+      void again(() => import('./shore')).then(({ Shore }) => {
+        this.shore = new Shore(ctx);
+        this.group.add(this.shore.group);
+      }, (error: unknown) => console.warn('The wildlife of Hayling Island did not arrive', error));
+    });
   }
 
   /** The junctions of all roads, in a worker. */
-  private survey({ city: { roads } }: GameContext): void {
+  private survey(roads: RoadData, ready: (topology: RoadTopology) => void): void {
     const worker = new Worker(new URL('./topology.worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = ({ data }: MessageEvent<RoadTopology>) => {
-      this.topology = data;
+      ready(data);
       worker.terminate();
     };
     worker.onerror = () => {
-      this.topology ??= roadTopology(roads);
+      ready(roadTopology(roads));
       worker.terminate();
     };
     worker.postMessage(roads);
@@ -171,33 +203,52 @@ export class Life implements GameSystem, LifeApi {
 
   private *prepare(ctx: GameContext): Generator<void> {
     const world = ctx.world as World;
-    const { roads, places, ground } = ctx.city;
-    const topology = this.topology!;
-    const heights = { height: (x: number, z: number) => world.groundHeight(x, z), road: (edge: number, at: number) => world.roadHeight(edge, at) };
-    const net = new Network(roads, topology, places, heights);
-    yield* net.prepare();
-    this.net = net;
-    const traffic = new Traffic(net, ctx.options.seed);
-    yield* traffic.prepare();
-    traffic.signals.onChange = (control, light, figure) => world.signals.set(control, light, figure);
-    traffic.signals.announce();
+    // The streets on the other side of the harbour mouth are in both files. Hayling Island takes them over when it is there.
+    const town = yield* this.settle(ctx, { first: 0, owns: (x, z) => !this.island || !livesInHayling(x, z), beyond: livesInHayling, routes: ROUTES }, ctx.city, this.topology!, world, world.streamer.chunks, 0);
     yield;
-    const parking = new Parking(net, heights);
-    yield* parking.prepare(ground);
-    parking.yards = world.streamer.chunks;
-    this.parking = parking;
-    const footing = new CityFooting(roads, world);
-    this.footing = footing;
-    footing.close(this.closed);
-    const ways = new Walkways(net, places);
-    yield* ways.prepare();
-    ways.use({ walls: footing.walls, height: (e, at, x, z) => footing.height(e, at, x, z, 1e3), dry: (x, z) => !world.isWater(x, z) });
-    const spots = new Spots(ways, places, {
-      height: heights.height, type: (x, z) => world.groundType(x, z), free: (x, z, room) => footing.free(x, z, room), tide: () => ctx.env.tide,
+    const crowd = this.crowd!, fleet = this.fleet!;
+    const boats = new Boats((x, z) => world.groundHeight(x, z) < -2.6 && world.isWater(x, z));
+    yield* boats.prepare(wallClock(ctx.env.now, ctx.env.hours));
+    const flotilla = new Flotilla(boats, world, ctx.quality.level === 'low' ? 5 : 10, this.hulls!);
+    flotilla.onHorn = (v) => this.departs(v);
+    this.boatsNow = boats;
+    this.flotilla = flotilla;
+    yield;
+    const nature = new Nature(ctx, world, (...near) => this.around(...near), crowd, boats, (x, z) => this.at(x, z).footing.free(x, z));
+    this.nature = nature;
+    const splats = splatDecals(40);
+    this.group.add(flotilla.group, nature.group, splats.mesh);
+    this.street = new Street(ctx, town.people, crowd, fleet, splats);
+    this.join(town);
+    yield;
+    void warmLife(ctx.renderer, ctx.camera, ctx.scene, this.group, null).then(() => (this.drawable = true));
+  }
+
+  private *addHayling(ctx: GameContext, city: CityStore): Generator<void> {
+    const world = ctx.world as World, annex = world.annex!;
+    while (!this.junctions) yield;
+    const floor: Floor = {
+      groundHeight: (x, z) => world.groundHeight(x, z), roadHeight: (edge, at) => annex.roadHeight(edge, at), isWater: (x, z) => world.isWater(x, z),
+      surface: (x, z, maxY) => world.surface(x, z, maxY), outlines: (ax, az, bx, bz, visit) => world.outlines(ax, az, bx, bz, visit),
+      get built() {
+        return world.built;
+      },
+    };
+    const town = yield* this.settle(ctx, { first: ISLAND_NUMBERS, owns: livesInHayling, beyond: (x, z) => !livesInHayling(x, z), routes: HAYLING_ROUTES, seaside: onShore }, city, this.junctions, floor, annex.streamer.chunks, world.islandSignals);
+    this.junctions = null;
+    this.island = town;
+    this.join(town);
+    this.towns[0]!.parking.share();
+  }
+
+  /** Makes the streets of an area and connects them with the sounds and the pictures. */
+  private *settle(ctx: GameContext, part: Part, city: CityStore, topology: RoadTopology, floor: Floor, yards: World['streamer']['chunks'], firstSignal: number): Generator<void, Town> {
+    const world = ctx.world as World;
+    const town = yield* Town.make(part, {
+      city, topology, floor, yards, firstSignal, seed: ctx.options.seed, signals: world.signals,
+      groundType: (x, z) => world.groundType(x, z), tide: () => ctx.env.tide,
     });
-    yield* spots.prepare(ground);
-    const people = new People(ways, spots, traffic, footing, ctx.options.seed);
-    traffic.walkers = people.onRoad;
+    const { traffic, people } = town;
     traffic.onBus = (v, place, open) => {
       if (!open) return;
       people.bus(v, place);
@@ -209,7 +260,6 @@ export class Life implements GameSystem, LifeApi {
       const b = this.beep;
       if (!b || Math.hypot(x.x - px, x.z - pz) < Math.hypot(b.x - px, b.z - pz)) this.beep = x;
     };
-    this.people = people;
     yield;
     const crowd = this.crowd!, fleet = this.fleet!;
     people.onGone = (p) => crowd.drop(p);
@@ -218,29 +268,30 @@ export class Life implements GameSystem, LifeApi {
       const at = new Vector3(v.pose.x, v.pose.y + 1, v.pose.z);
       ctx.events.emit('life:horn', { at, kind: v.info.carrier ?? 'car' });
     };
-    yield;
-    const boats = new Boats((x, z) => world.groundHeight(x, z) < -2.6 && world.isWater(x, z));
-    yield* boats.prepare(wallClock(ctx.env.now, ctx.env.hours));
-    const flotilla = new Flotilla(boats, world, ctx.quality.level === 'low' ? 5 : 10, this.hulls!);
-    flotilla.onHorn = (v) => this.departs(v);
-    this.boatsNow = boats;
-    this.flotilla = flotilla;
-    yield;
-    const nature = new Nature(ctx, world, people, crowd, boats, (x, z) => footing.free(x, z));
-    this.nature = nature;
-    const splats = splatDecals(40);
-    this.group.add(flotilla.group, nature.group, splats.mesh);
-    this.street = new Street(ctx, people, crowd, fleet, splats);
-    this.traffic = traffic;
-    yield;
-    void warmLife(ctx.renderer, ctx.camera, ctx.scene, this.group, null).then(() => (this.drawable = true));
+    return town;
+  }
+
+  private join(town: Town): void {
+    town.footing.close(this.closed);
+    this.towns.push(town);
+    this.peopleOf = this.towns.map((t) => t.people);
+    this.parkings = this.towns.map((t) => t.parking);
+  }
+
+  /** The town that looks after a place. */
+  private at(x: number, z: number): Town {
+    return this.island && livesInHayling(x, z) ? this.island : this.towns[0]!;
+  }
+
+  private around(...near: Parameters<People['around']>): void {
+    for (const p of this.peopleOf) p.around(...near);
   }
 
   /** Closes the footways that go through these outlines, each a list of x, z. An empty list opens those of this owner again. */
   closeWays(outlines: readonly (readonly number[])[], owner = 'decor'): void {
     this.closures.set(owner, outlines);
     this.closed = [...this.closures.values()].flat();
-    this.footing?.close(this.closed);
+    for (const t of this.towns) t.footing.close(this.closed);
   }
 
   update(dt: number, ctx: GameContext): void {
@@ -257,42 +308,46 @@ export class Life implements GameSystem, LifeApi {
       }
       return;
     }
-    const { traffic, fleet, parking, people, crowd, street, flotilla, boatsNow, nature } = this;
-    if (!traffic || !fleet || !parking || !people || !crowd || !street || !flotilla || !boatsNow || !nature) return;
+    const { towns, fleet, crowd, street, flotilla, boatsNow, nature } = this;
+    if (!towns.length || !fleet || !crowd || !street || !flotilla || !boatsNow || !nature) return;
+    if (this.aside) for (const until = performance.now() + ASIDE; performance.now() < until; ) {
+      // Without the answer of the worker there is nothing to do.
+      if (!this.junctions) break;
+      if (!this.aside.next().done) continue;
+      this.aside = null;
+      break;
+    }
     this.look(ctx);
     const c = this.weather(ctx);
     const { quality, env, player } = ctx;
-    const most = quality.maxVehicles;
 
     // First picture, or a jump to another part of the city: fill the streets at once.
     if (Math.hypot(this.viewer.x - this.centre.x, this.viewer.z - this.centre.z) > 260) {
-      traffic.clear();
-      people.clear();
+      for (const t of towns) t.clear();
       nature.clear();
-      this.filled = false;
+      this.shore?.clear();
     }
     this.centre.set(this.viewer.x, 0, this.viewer.z);
     this.close.x = this.viewer.x;
     this.close.z = this.viewer.z;
     const reach = this.radius * 0.55;
-    this.footing!.tide(env.tide);
-    // First the vehicles, then the people, a few in each frame.
-    if (!this.filled) {
-      this.filled = traffic.populate(this.viewer, this.radius, most, c, STEP, FILL) && people.populate(this.close, reach, quality.maxPeople, c, STEP, FILL);
-      if (!this.started && !this.filled) return;
+    for (const t of towns) t.footing.tide(env.tide);
+    for (const t of towns) {
+      if (t.filled) continue;
+      t.fill(this.viewer, this.close, this.radius, reach, this.room(t), this.seats(t), c, STEP, FILL);
+      if (!this.started && !t.filled) return;
       this.rest = STEP;
     }
+    street.enter(this.at(player.position.x, player.position.z).people);
     street.before(dt);
     this.rest += dt;
     while (this.rest >= STEP) {
       this.rest -= STEP;
-      traffic.populate(this.viewer, this.radius, most, c, STEP);
-      people.populate(this.close, reach, quality.maxPeople, c, STEP);
-      traffic.step(STEP);
-      people.step(STEP);
-      people.chat(STEP);
+      for (const t of towns) t.step(this.viewer, this.close, this.radius, reach, this.room(t), this.seats(t), c, STEP);
+      if (this.island) this.cross(fleet);
     }
-    traffic.prebuild(this.viewer.x, this.viewer.z);
+    for (const t of towns) t.traffic.prebuild(this.viewer.x, this.viewer.z);
+    const { vehicles } = this;
     if (this.beep) this.sound('crossing-beep', this.beep.x, this.ground(this.beep.x, this.beep.z) + 1.2, this.beep.z, 60);
     this.beep = null;
 
@@ -300,9 +355,9 @@ export class Life implements GameSystem, LifeApi {
     const beam = Math.max(env.lamps, lit ? 0.35 : 0) * (1 - 0.75 * env.daylight);
     const near = quality.level === 'low' ? 22 : 40;
     const night = 1 - env.daylight;
-    fleet.park(parking, player.position.x, player.position.z, quality.level === 'low' ? 200 : quality.level === 'medium' ? 280 : 400, 0.74 + 0.2 * night, 0.2 + 0.5 * env.daylight);
+    fleet.park(this.parkings, player.position.x, player.position.z, quality.level === 'low' ? 200 : quality.level === 'medium' ? 280 : 400, 0.74 + 0.2 * night, 0.2 + 0.5 * env.daylight);
     const k = Math.min(1, this.rest / STEP);
-    fleet.update(traffic.vehicles, k, dt, ctx.camera, lit, beam, near);
+    fleet.update(vehicles, k, dt, ctx.camera, lit, beam, near);
     // The very first time everything runs slowly: the rest waits for the next frame.
     if (this.cold) {
       this.cold = false;
@@ -311,14 +366,17 @@ export class Life implements GameSystem, LifeApi {
     boatsNow.update(dt, wallClock(env.now, env.hours), Math.atan2(-env.wind.x, env.wind.z), this.sailing(env), env.clock.warping);
     flotilla.update(dt, ctx.camera, env, lit, fleet.glow, quality.level === 'low' ? 0.5 : quality.level === 'medium' ? 0.8 : 1);
     crowd.begin(dt);
-    crowd.people(people, k, dt, ctx.camera, fleet.shadows);
+    crowd.people(this.peopleOf, k, dt, ctx.camera, fleet.shadows);
     street.after(dt);
-    nature.update(dt, quality.level === 'low' ? 0.4 : quality.level === 'medium' ? 0.7 : 1);
+    const share = quality.level === 'low' ? 0.4 : quality.level === 'medium' ? 0.7 : 1;
+    nature.update(dt, share);
+    this.shore?.update(dt, share);
     crowd.end();
     fleet.finish();
 
-    this.stats.vehicles = traffic.vehicles.length;
-    this.stats.people = people.people.length;
+    this.stats.vehicles = vehicles.length;
+    this.stats.people = 0;
+    for (const p of this.peopleOf) this.stats.people += p.people.length;
     this.stats.boats = boatsNow.moving.length;
     if (!this.started && this.drawable) {
       this.started = true;
@@ -329,8 +387,33 @@ export class Life implements GameSystem, LifeApi {
     let close = 0;
     for (const v of fleet.views.values()) close += Math.max(0, 1 - Math.hypot(v.x - player.position.x, v.z - player.position.z) / 90);
     let voices = 0;
-    for (const p of people.people) voices += Math.max(0, 1 - Math.hypot(p.x - player.position.x, p.z - player.position.z) / 45);
+    this.around(player.position.x, player.position.z, 45, (_, d) => void (voices += 1 - d / 45));
     this.bustle += (Math.min(1, close / 9 + voices / 12) - this.bustle) * Math.min(1, dt * 0.8);
+  }
+
+  /** The largest number of vehicles in a town: both share what the computer can draw. */
+  private room(town: Town): number {
+    let n = this.game!.quality.maxVehicles;
+    for (const t of this.towns) if (t !== town) n -= t.traffic.vehicles.length;
+    return Math.max(0, n);
+  }
+
+  private seats(town: Town): number {
+    let n = this.game!.quality.maxPeople;
+    for (const t of this.towns) if (t !== town) n -= t.people.people.length;
+    return Math.max(0, n);
+  }
+
+  /** At Farlington some roads go from one town into the other. A vehicle that passes the line goes on in the streets there. */
+  private cross(fleet: Fleet): void {
+    for (const t of this.towns) for (let i = t.traffic.vehicles.length - 1; i >= 0; i--) {
+      const v = t.traffic.vehicles[i]!, there = this.at(v.pose.x, v.pose.z);
+      if (there === t) continue;
+      const next = there.traffic.adopt(v);
+      if (!next) continue;
+      fleet.hand(v, next);
+      t.traffic.remove(i);
+    }
   }
 
   /** A sound of the street, only when the gull can hear it. */
@@ -374,6 +457,7 @@ export class Life implements GameSystem, LifeApi {
     const c = this.conditions;
     c.hours = env.hours;
     c.weekday = env.weekday;
+    c.month = env.now.getUTCMonth();
     c.rain = env.rain;
     c.temperature = env.temperatureC;
     c.cloud = env.cloudCover;
@@ -382,14 +466,33 @@ export class Life implements GameSystem, LifeApi {
     return c;
   }
 
-  /** Moving vehicles for the engine sounds: the live list of the traffic. */
-  get vehicles(): readonly SoundSource[] {
-    return this.traffic?.vehicles ?? NO_SOURCES;
+  /** Moving vehicles for the engine sounds and the pictures: the live list of the traffic. */
+  get vehicles(): readonly Vehicle[] {
+    const { towns: [home], island, moving } = this;
+    if (!home) return NOBODY;
+    if (!island?.traffic.vehicles.length) return home.traffic.vehicles;
+    if (!home.traffic.vehicles.length) return island.traffic.vehicles;
+    moving.length = 0;
+    moving.push(...home.traffic.vehicles, ...island.traffic.vehicles);
+    return moving;
   }
 
   /** Moving boats, with their wash and engines. */
   get boats(): readonly SoundSource[] {
-    return this.boatsNow?.moving ?? NO_SOURCES;
+    const { moving = NO_SOURCES } = this.boatsNow ?? {}, boards = this.shore?.sources ?? NO_SOURCES;
+    if (!boards.length) return moving;
+    this.craft.length = 0;
+    this.craft.push(...moving, ...boards);
+    return this.craft;
+  }
+  private readonly craft: SoundSource[] = [];
+
+  get sights(): LifeApi['sights'] {
+    return this.shore?.seen;
+  }
+
+  get boardRide(): LifeApi['boardRide'] {
+    return this.shore?.ride;
   }
 
   targets(x: number, z: number, radius: number): readonly SnatchTarget[] {
@@ -402,7 +505,7 @@ export class Life implements GameSystem, LifeApi {
   }
 
   makeRoom(x: number, z: number, radius: number): void {
-    this.people?.makeRoom(x, z, radius);
+    for (const p of this.peopleOf) p.makeRoom(x, z, radius);
   }
 
   private surfaceAt(x: number, z: number, maxY: number): SurfaceHit | null {
@@ -416,7 +519,7 @@ export class Life implements GameSystem, LifeApi {
       return hit;
     }
     const boat = flotilla.deckAt(x, z, maxY);
-    if (!boat) return null;
+    if (!boat) return this.shore?.surfaceAt(x, z, maxY) ?? null;
     hit.y = flotilla.deckY;
     hit.kind = 'boat';
     hit.carrier = boat;

@@ -1,16 +1,17 @@
 /** Number and destination on the front of the buses near the player: one draw call. */
 import { CanvasTexture, DoubleSide, ShaderMaterial, SRGBColorSpace, UniformsLib, UniformsUtils, Vector3 } from 'three';
 import { fontsHere, fontsReady, PLAIN } from '../../ui/fonts';
-import { ROUTES } from '../sim/routes';
+import { HAYLING_ROUTES, ROUTES } from '../sim/routes';
 import type { Vehicle } from '../sim/traffic';
 import { Decals } from './decals';
 
+const ALL = [...ROUTES, ...HAYLING_ROUTES];
 const WIDE = 512, HIGH = 56;
 const at = new Vector3();
 
 export class Blinds extends Decals {
   constructor() {
-    const canvas = document.createElement('canvas'), rows = ROUTES.length * 2;
+    const canvas = document.createElement('canvas'), rows = ALL.length * 2;
     canvas.width = WIDE;
     canvas.height = HIGH * rows;
     const g = canvas.getContext('2d')!;
@@ -18,7 +19,7 @@ export class Blinds extends Decals {
     g.textBaseline = 'middle';
     const write = () => {
       g.clearRect(0, 0, WIDE, canvas.height);
-      ROUTES.forEach((r, i) => r.ends.forEach((end, k) => {
+      ALL.forEach((r, i) => r.ends.forEach((end, k) => {
         const y = (i * 2 + k + 0.54) * HIGH;
         g.font = `750 48px ${PLAIN}`;
         g.fillText(`${r.number}`, 8, y);
@@ -67,6 +68,6 @@ export class Blinds extends Decals {
     const { line, leg, info } = v;
     if (!line) return;
     front(at, 2.45, -info.length / 2 - 0.02);
-    this.add(at.x, at.y, at.z, yaw, 1.8, 0.27, ROUTES.indexOf(line) * 2 + (leg < line.turn ? 0 : 1), 0);
+    this.add(at.x, at.y, at.z, yaw, 1.8, 0.27, ALL.indexOf(line) * 2 + (leg < line.turn ? 0 : 1), 0);
   }
 }

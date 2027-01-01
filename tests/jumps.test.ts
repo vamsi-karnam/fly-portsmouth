@@ -2,6 +2,7 @@
 /**
  * "Fly there" for every landmark, in the real city with all models: the gull jumps, flies on without a key, and the postcard
  * must come. With JUMPS=<file> this file also searches good places and writes src/ui/jumps.json.
+ * Here are the landmarks of Portsmouth. Those of Hayling Island fly in tests/hayling-landmarks-jumps.test.ts, with the files of the island.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -13,6 +14,7 @@ import { BirdSim, type SimContext } from '../src/bird/sim';
 import { decodeGround, decodePlaces, decodeRegion, decodeRoads, decodeTerrain, type Manifest } from '../src/core/city';
 import type { SurfaceHit } from '../src/core/contracts';
 import { EventBus } from '../src/core/events';
+import { inHayling } from '../src/core/areas';
 import { CATALOGUE, type LandmarkInfo } from '../src/landmarks/catalogue';
 import { GROUPS } from '../src/landmarks/index';
 import { Kit } from '../src/landmarks/kit';
@@ -126,13 +128,15 @@ function fly(world: Leafy, l: LandmarkInfo, jump: Jump, [aspect, fov]: readonly 
 
 const good = (r: Result): boolean => r.card !== null && r.trouble === null;
 
+const HERE = CATALOGUE.filter((l) => !inHayling(l.x, l.z));
+
 describe.skipIf(!existsSync(resolve(CITY, 'manifest.json')))('fly there', async () => {
   const world = await wholeCity();
 
   it.runIf(process.env.JUMPS)('searches a good place for each landmark', () => {
     const rows: string[] = [];
     const only = process.env.ONLY?.split(',');
-    for (const l of CATALOGUE.filter((c) => !only || only.includes(c.id))) {
+    for (const l of HERE.filter((c) => !only || only.includes(c.id))) {
       const target = new Target(l, world), { x, z } = l;
       target.look(l, new PerspectiveCamera(), TIDE);
       const outside = Math.max(0, -world.boundaryDistance(x, z));
@@ -159,6 +163,8 @@ describe.skipIf(!existsSync(resolve(CITY, 'manifest.json')))('fly there', async 
       rows.push(`  "${l.id}": [${best.away}, ${best.y}, ${best.free}]`);
       console.log(l.id, best.away, best.y, best.free.toString(2).padStart(16, '0'), best.score.toFixed(2));
     }
+    // The search does not touch the rows of the island.
+    if (!only) for (const l of CATALOGUE) if (!HERE.includes(l)) rows.push(`  "${l.id}": [${(JUMPS as Record<string, number[]>)[l.id]!.join(', ')}]`);
     writeFileSync(process.env.JUMPS!, `{\n${rows.join(',\n')}\n}\n`);
   }, 3_600_000);
 
@@ -166,7 +172,7 @@ describe.skipIf(!existsSync(resolve(CITY, 'manifest.json')))('fly there', async 
     expect(Object.keys(JUMPS).sort()).toEqual(CATALOGUE.map((l) => l.id).sort());
   });
 
-  it.each(CATALOGUE.map((l) => [l.id, l] as const))('brings the postcard of %s, from every free side', (_, l) => {
+  it.each(HERE.map((l) => [l.id, l] as const))('brings the postcard of %s, from every free side', (_, l) => {
     const seen = new Set<string>();
     for (let d = 0; d < 16; d++) {
       const { x, z } = placeAt(l, 5000, 0, d), jump = knownJump(l, { x, z })!;

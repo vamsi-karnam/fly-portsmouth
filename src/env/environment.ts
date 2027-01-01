@@ -2,12 +2,17 @@ import { Vector3 } from 'three';
 import type { ClockApi, EnvironmentState, GameContext, GameSystem, WeatherKind } from '../core/contracts';
 import type { GameOptions } from '../core/options';
 import { averageWeather } from './climate';
-import { fetchLive, kindFromCode, readCache, REFRESH_MS, type HourWeather, type LiveData } from './live';
+import { blendWeather, emptyMix, haylingShare, hourAt, wordFor } from './field';
+import { fetchLive, kindFromCode, PLACES, readCache, REFRESH_MS, type HourWeather, type LiveData } from './live';
 import { localTime, moonDirection, parseLocal, sunDirection, tideAt } from './sky-maths';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const WARP_SECONDS = 6;
+/** No flight goes this far in one frame, metres: the gull was moved. */
+const JUMP = 100;
+/** After a jump into other weather the sky changes as fast as in a run of the clock, for this many seconds. */
+const HURRY = 3;
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const smooth = (a: number, b: number, v: number) => {
@@ -76,6 +81,16 @@ export class Environment implements GameSystem, EnvironmentState {
   private readonly frozen: number | null;
   private started = false;
   private readonly forced: HourWeather | null;
+  /** Where the gull is. Before its first step it is in Portsmouth. */
+  private x: number = PLACES[0].x;
+  private z: number = PLACES[0].z;
+  /** Seconds of quick change that are left after a jump. */
+  private hurry = 0;
+  /** The next word for the weather does not depend on the last one. */
+  private fresh = true;
+  /** The weather of this moment at each of the PLACES, and its blend. Used again in each frame. */
+  private readonly spots: (HourWeather | null)[] = PLACES.map(() => null);
+  private readonly mix = emptyMix();
 
   constructor(private readonly options: GameOptions) {
     this.frozen = options.time ? parseLocal(options.time) : null;
@@ -125,11 +140,26 @@ export class Environment implements GameSystem, EnvironmentState {
     this.apply(0);
   }
 
-  update(dt: number, _ctx: GameContext): void {
+  update(dt: number, ctx: GameContext): void {
+    this.follow(ctx);
     if (this.warp) this.run(dt);
     else if (this.away) this.shift = (this.away.ms += dt * 1000) - Date.now();
     if (performance.now() - this.lastFetch > REFRESH_MS) this.refresh();
     this.apply(dt);
+    this.hurry = Math.max(0, this.hurry - dt);
+  }
+
+  /** The weather belongs to the place of the gull. */
+  private follow(ctx: GameContext): void {
+    const at = ctx.player?.position;
+    if (!at || !Number.isFinite(at.x + at.z)) return;
+    const dx = at.x - this.x, dz = at.z - this.z;
+    if (this.live?.hayling && dx * dx + dz * dz > JUMP * JUMP && (haylingShare(at.x) > 0 || haylingShare(this.x) > 0)) {
+      this.hurry = HURRY;
+      this.fresh = true;
+    }
+    this.x = at.x;
+    this.z = at.z;
   }
 
   private run(dt: number): void {
@@ -151,21 +181,20 @@ export class Environment implements GameSystem, EnvironmentState {
     if (this.forced && this.options.tide !== null) return;
     void fetchLive(this.live).then((data) => {
       this.live = data;
-      if (data.now && Date.now() - data.fetched < REFRESH_MS * 2) this.source.weather = 'live';
+      if ((data.now || data.hayling?.some((p) => p?.now)) && Date.now() - data.fetched < REFRESH_MS * 2) this.source.weather = 'live';
       if (data.tide && Date.now() - data.tide.t < 3 * HOUR) this.source.tide = 'live';
     });
   }
 
-  /** Weather at a game time: the live value now, or the forecast hour when the clock is shifted. */
+  /** Weather at a game time and at the place of the gull: the live value now, or the forecast hour when the clock is shifted. */
   private weatherAt(ms: number): HourWeather {
     if (this.forced) return this.forced;
     if (this.away) return { ...averageWeather(ms), ...EVENING };
     const live = this.live;
     if (!live) return averageWeather(ms);
-    if (live.now && Math.abs(ms - live.now.t) < 1.5 * HOUR) return live.now;
-    const hours = live.hours;
-    const index = hours.length ? Math.round((ms - hours[0]!.t) / HOUR) : -1;
-    return hours[index] ?? averageWeather(ms);
+    const { spots } = this;
+    for (let i = 0; i < spots.length; i++) spots[i] = hourAt(i ? live.hayling?.[i - 1] : live, ms);
+    return blendWeather(spots, this.x, this.z, this.mix) ?? averageWeather(ms);
   }
 
   private apply(dt: number): void {
@@ -183,8 +212,9 @@ export class Environment implements GameSystem, EnvironmentState {
 
     const w = this.weatherAt(ms);
     const first = dt === 0;
-    const ease = (from: number, to: number, seconds: number) => (first ? to : from + (to - from) * Math.min(1, dt / (this.warp ? 0.6 : seconds)));
-    this.weather = kindFromCode(w.code, w.cloud);
+    const ease = (from: number, to: number, seconds: number) => (first ? to : from + (to - from) * Math.min(1, dt / (this.warp || this.hurry > 0 ? 0.6 : seconds)));
+    this.weather = w === this.mix ? wordFor(this.mix, this.fresh ? null : this.weather) : kindFromCode(w.code, w.cloud);
+    this.fresh = false;
     this.temperatureC = ease(this.temperatureC, w.temperature, 20);
     this.cloudCover = ease(this.cloudCover, w.cloud, 20);
     this.rain = ease(this.rain, w.rain, 12);

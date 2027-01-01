@@ -5,7 +5,8 @@
  * metres, in small pieces, and it goes into buffers that keep their size.
  */
 import { BufferAttribute, BufferGeometry, Points } from 'three';
-import { BUILDING_FLAG, REGION_SIZE, ROOF, type RegionData } from '../../core/city';
+import { inHayling } from '../../core/areas';
+import { BUILDING_FLAG, REGION_SIZE, ROOF, type CityStore, type RegionData } from '../../core/city';
 import type { GameContext } from '../../core/contracts';
 import { hash2 } from '../../core/rng';
 import { divideFacade, houseWindow, isHouse, STYLE } from '../../world/build/facade';
@@ -126,12 +127,11 @@ export class Homes {
     return homes;
   }
 
-  private *gather({ city, world }: GameContext): Generator<void> {
-    const { x, z } = this;
-    const near: { home: Home; data: RegionData }[] = [];
+  /** The houses with lights of one area near this place. */
+  private *around(city: CityStore, { x, z }: { x: number; z: number }, near: { home: Home; data: RegionData }[], owns: (x: number, z: number) => boolean): Generator<void> {
     for (let i = Math.floor((x - REACH) / REGION_SIZE); i <= Math.floor((x + REACH) / REGION_SIZE); i++) {
       for (let j = Math.floor((z - REACH) / REGION_SIZE); j <= Math.floor((z + REACH) / REGION_SIZE); j++) {
-        const key = `${i}_${j}`;
+        const key = `${city.folder}${i}_${j}`;
         if (!city.hasRegion(i, j)) continue;
         if (!this.regions.has(key)) {
           this.regions.set(key, null);
@@ -141,9 +141,16 @@ export class Homes {
         const street = this.regions.get(key);
         if (!street) continue;
         if (!street.homes.length) street.homes = yield* this.find(street.data);
-        for (const home of street.homes) if (Math.hypot(home.x - x, home.z - z) < REACH) near.push({ home, data: street.data });
+        for (const home of street.homes) if (Math.hypot(home.x - x, home.z - z) < REACH && owns(home.x, home.z)) near.push({ home, data: street.data });
       }
     }
+  }
+
+  private *gather({ city, areas, world }: GameContext): Generator<void> {
+    // A square that arrives during this job moves this.x away, so the job keeps its own place. Without it the loop for the island never ends.
+    const near: { home: Home; data: RegionData }[] = [], here = { x: this.x, z: this.z };
+    yield* this.around(city, here, near, (px, pz) => !areas.open || !inHayling(px, pz));
+    if (areas.open) yield* this.around(areas.hayling!, here, near, inHayling);
     near.sort((a, b) => a.home.pick - b.home.pick);
     const at = this.at.array, hue = this.hue.array, bulb = this.bulb.array;
     let n = 0;

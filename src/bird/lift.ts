@@ -14,6 +14,11 @@ export class LiftField {
   private readonly walls = new Map<number, number[]>();
 
   constructor(city: Pick<CityStore, 'ground'> | null) {
+    this.add(city);
+  }
+
+  /** The sea walls of an area of the game. */
+  add(city: Pick<CityStore, 'ground'> | null): void {
     if (!city?.ground?.coast) return;
     const { coast, coastKind } = city.ground;
     for (let line = 0; line < coastKind.length; line++) {

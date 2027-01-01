@@ -14,12 +14,13 @@ from scipy.cluster.hierarchy import fcluster, linkage
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
-from shapely.geometry import LineString, Point, Polygon
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.strtree import STRtree
 
 import fpb
+from areas import AREA
 from codes import CONTROL, ROAD, ROAD_FLAG
-from common import RAW, boundary, osm, way_xy
+from common import SOURCE, boundary, osm, way_xy
 
 CLASS = {
     "motorway": "motorway", "trunk": "trunk", "primary": "primary", "secondary": "secondary", "tertiary": "tertiary",
@@ -31,11 +32,17 @@ DEFAULT_WIDTH = dict(
     motorway=11.0, trunk=8.5, primary=8.0, secondary=7.5, tertiary=7.0, residential=5.8, service=3.6,
     livingStreet=5.0, pedestrian=6.0, footway=2.0, cycleway=2.4, path=1.6, steps=2.0, track=2.8, rail=2.6,
 )
+# Slips of the pen in the map.
+SPELLING = {"Norflok Crescent": "Norfolk Crescent"}
+# Ballast of a narrow railway, metres. The game tells it from the main line by this width.
+NARROW = 1.5
 DEFAULT_SPEED = dict(motorway=70, trunk=50, primary=30, secondary=30, tertiary=30, residential=20, service=10, livingStreet=10, rail=60)
 MOTOR = {"motorway", "trunk", "primary", "secondary", "tertiary", "residential", "service", "livingStreet"}
 STREETS = MOTOR - {"service", "motorway"}
 WALKS = {"footway", "path", "cycleway", "steps", "pedestrian", "track"}
 CLOSED = {"no", "private"}
+# The small railway on the sea front of Hayling Island has a gauge of 60 cm.
+RAILS = {"rail", "narrow_gauge"} if AREA.rural else {"rail"}
 # How far a drawn line may be from the mapped line, metres. Nobody sees 40 cm on a park path.
 TOLERANCE = dict(service=0.35, footway=0.5, path=0.6, cycleway=0.45, track=0.6, steps=0.3, pedestrian=0.4, rail=0.3)
 
@@ -83,13 +90,17 @@ def number(text: str | None) -> float | None:
 def load_ways(margin: float) -> list[tuple[dict, str, list[int], np.ndarray]]:
     city = boundary()
     wide, near = city.buffer(margin), city.buffer(60)
+    if AREA.reach:
+        wide, near = wide & box(*AREA.reach), near & box(*AREA.reach)
+    if AREA.joint:
+        wide = wide | box(*AREA.joint)
     out = []
     for w in [*osm("highways"), *osm("rail")]:
         t = w.get("tags", {})
         if w["type"] != "way":
             continue
         if "railway" in t and "highway" not in t:
-            if t["railway"] != "rail" or t.get("service") in ("yard", "crossover"):
+            if t["railway"] not in RAILS or t.get("service") in ("yard", "crossover"):
                 continue
             cls = "rail"
         else:
@@ -160,7 +171,7 @@ def properties(cls: str, t: dict) -> tuple[dict, bool, bool]:
     f |= flag["pavementLeft"] * left | flag["pavementRight"] * right
     layer = int(number(t.get("layer")) or (1 if f & flag["bridge"] else 0))
     speed = int(number(t.get("maxspeed")) or DEFAULT_SPEED.get(cls, 0))
-    width = base_width(cls, t, forward + back, oneway)
+    width = NARROW if t.get("railway") == "narrow_gauge" else base_width(cls, t, forward + back, oneway)
     return dict(width=round(width * 10), lanesF=forward, lanesB=back, speed=speed, flags=int(f), layer=layer), turn, given
 
 
@@ -278,7 +289,7 @@ def split_ways(ways: list) -> list[Edge]:
             part = xy[s : e + 1]
             if ids[s] == ids[e]:
                 continue
-            edge = Edge(ids[s], ids[e], part, cls, dict(props), w.get("tags", {}).get("name", "") if cls != "rail" else "")
+            edge = Edge(ids[s], ids[e], part, cls, dict(props), SPELLING.get(name := w.get("tags", {}).get("name", ""), name) if cls != "rail" else "")
             if cls in MOTOR:
                 along = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(part, axis=0).T))])
                 for k in range(s, e + 1):
@@ -402,7 +413,7 @@ def signal_groups(points: np.ndarray) -> np.ndarray:
 
 def traffic(edges: list[Edge]) -> None:
     """Daily flow in hundreds. Each road takes the usual flow of its class, moved up or down by the weighted mean of the count points around it."""
-    file = RAW / "dft" / "aadf_portsmouth_2025.json"
+    file = SOURCE / "dft" / AREA.counts[1]
     counts = json.loads(file.read_text("utf-8"))["data"]
     xy = np.array([[c["easting"] - 463000, 100000 - c["northing"]] for c in counts], float)
     volume = np.array([c["all_motor_vehicles"] for c in counts], float)
@@ -436,7 +447,9 @@ def traffic(edges: list[Edge]) -> None:
 
 
 def mark_seafront(edges: list[Edge]) -> None:
-    """The lamps and railings of the sea front follow this flag."""
+    """The lamps and railings of the sea front follow this flag. Only Southsea has them."""
+    if AREA.rural:
+        return
     zone = Polygon([(-300, 1150), (900, 1150), (2400, 1250), (4300, 700), (5600, 700), (5600, 2300), (-300, 2300)])
     for e in edges:
         middle = Point(e.xy.mean(0))

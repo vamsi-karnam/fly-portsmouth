@@ -9,6 +9,9 @@ Tower, and below you lies the real Portsmouth: a full-scale 3D copy of the city 
 real buildings, streets, harbour, tides, weather and daylight. Swoop down to the sea front, ride through Southsea on the
 roof of a van, annoy a few people, and find the places that make the city worth a visit. By then the city knows your name.
 
+Across the harbour mouth lies Hayling Island, with its long beach, two quiet harbours, seals on the mud and a very small railway.
+Fly over, or take the ferry.
+
 It runs in the browser on phones, tablets and computers. There is nothing to install and no account.
 
 ![The gull flies past the Spinnaker Tower at sunset](docs/pictures/evening.jpg)
@@ -26,6 +29,9 @@ gull dives, grabs it, eats it and climbs back to the height where it started. Th
 To land, hold the brake. A ring shows the place where the gull will come down, on the ground, a roof, a lamp post or a car,
 and you can move it until it is where you want it. Close above the streets and the roofs the gull flies slower, so there is
 time to look for a place. The burst of speed is fast everywhere.
+
+The map lists what you have done and what is left: postcards, challenges, posters, the trails and deeds on Hayling Island, and
+photo ideas. Open a group to see its places. The eye beside a group shows it on the map, which starts with the postcards only.
 
 The menu has a switch for the full screen. On a computer `Esc` leaves it, on a phone or a tablet you go back. An iPhone has no
 full screen for web pages: add the game to the Home Screen there and open it from its icon.
@@ -96,13 +102,22 @@ you will find out about. Start opens the menu and Select opens the map.
 - Come at Christmas: from 18 November to 5 January the city has its lights, trees and market. On Bonfire Night there are
   fireworks over Southsea Common. And be here at midnight on New Year's Eve: from 00:00 GMT on 1 January the whole sky over
   the city lights up for two minutes. "Skip" at the lower right ends it.
-- Missed one? The button "Events" in the settings plays New Year, Bonfire Night or a Christmas evening at any time of the year,
-  then brings you back. The switch next to it, "Decor and events", turns all of it off.
+- Missed one? The button "Events" in the settings plays New Year, Bonfire Night, a Christmas evening or the Race Week of Hayling Island
+  at any time of the year, then brings you back. The switch next to it, "Decor and events", turns all of it off.
+- Spend a day on Hayling Island. Follow the old Hayling Billy railway to its last station, read the boards of the Second World War
+  trail, and look for seals at low tide. Porpoises and dolphins come when they like. Take chips from the guests of a pub at breakfast, at
+  lunch and at dinner, when the kitchen is really open.
+- On a bright day with a good breeze, land on the board of a windsurfer and see how long you stay on it. Or stand on the little ferry from
+  Eastney and let it carry you across.
+- Watch the dinghies race in Chichester Harbour: hundreds of them in Race Week in August, and a few on Wednesday evenings and Sundays
+  in the season. In December look for the lights of Mengham and the lit yew in Northney.
 - Move the clock and fly at sunrise, or come back in a storm.
 
 ![The gull at HMS Warrior, with the postcard that it has just collected](docs/pictures/postcard.jpg)
 
 ![A ride on the roof of a bus at The Hard](docs/pictures/ride.jpg)
+
+![The gull among the dinghies of Race Week in Chichester Harbour, off Hayling Island](docs/pictures/race-week.jpg)
 
 ## How real is it?
 
@@ -110,17 +125,21 @@ you will find out about. Start opens the menu and Select opens the map.
 |---|---|
 | Building outlines, streets, parks, shops, bus stops | OpenStreetMap |
 | Heights of the ground, roofs and trees | Environment Agency laser survey (LiDAR) |
-| Weather | Live from Open-Meteo, or typical weather for the month from 10 years of records |
+| Weather | Live from Open-Meteo for both sides of the harbour, or typical weather for the month from 10 years of records |
 | Sea level | Live from the tide gauge in Portsmouth, or a tide model fitted to it |
 | Sun, moon, sunrise and sunset | Calculated for Portsmouth |
 | Gosport ferry, hovercraft, and the boats to the Isle of Wight and Hayling Island | The published timetables, read in December 2026 |
 | Trains | The published timetable for 13 December 2026 to 15 May 2027 |
-| Buses on six routes | Published timetables, read in December 2026; the exact streets are worked out from the map |
-| Christmas lights, Bonfire Night | Public reports, pictures and dates of the real ones |
+| Buses on eight routes | Published timetables, read in December 2026 and January 2027; the exact streets are worked out from the map |
+| The small seafront railway on Hayling Island | Its published days and times, and its track on the map |
+| Seals in the two harbours | Public counts for each month, and the tide |
+| Pub food on Hayling Island | The published hours of the kitchens |
+| Christmas lights, Bonfire Night, Race Week, the Remembrance parade on Hayling Island | Public reports, pictures and dates of the real ones |
 | New Year fireworks | Our own party. No real display is copied |
 | How many vehicles of each type | Department for Transport counts for 2025 |
 
-The city has about 75,000 buildings, 26,000 trees and 881 km of streets, in 1.1 MB of data.
+The city has about 75,000 buildings, 26,000 trees and 881 km of streets, in 1.1 MB of data. Hayling Island adds about 11,700 buildings,
+18,000 trees and 344 km of streets and paths in 0.4 MB, which load when you fly towards it.
 
 Some things are estimates. About 45,600 houses, mostly in the long terraces, have no outline in the open map, so their
 outlines come from the laser survey. Windows, doors, colours and the backs of buildings are a best guess from the type and age of a building. Traffic
@@ -133,7 +152,8 @@ Please do not use the game for navigation, or to catch a ferry, a train or a bus
 > real one is busy now.
 
 **[DIGITAL-TWIN.md](DIGITAL-TWIN.md) explains everything that comes from real life and how it works:** the clock, sun, tides and
-weather, the number of vehicles and people, the boats, trains and buses, the seasons, the animals and the sounds.
+weather, the number of vehicles and people, the boats, trains and buses, the seasons, the animals and the sounds. Hayling Island has
+a section of its own there.
 
 ## Run it on your computer
 

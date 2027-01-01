@@ -1,5 +1,6 @@
 /** Everything that belongs to a place, an hour or the weather: city hum, crowd, rain, thunder, bells, birds, masts, horns. */
-import { GROUND } from '../core/city';
+import { livesInHayling } from '../core/areas';
+import { GROUND, type GroundData } from '../core/city';
 import type { GameContext } from '../core/contracts';
 import type { Rng } from '../core/rng';
 import type { Bank } from './bank';
@@ -64,7 +65,15 @@ export class Ambience {
     this.rainHeavy = new Bed(audio, bank, 'rain-heavy', out);
     this.organ = new Spot(audio, bank, 'fairground', out, hrtf, CLARENCE_PIER, 16, 240);
     this.map = new HumMap(ctx.city.roads);
-    const { rings, type, ring } = ctx.city.ground;
+    this.addMarinas(ctx.city.ground, (x, z) => !livesInHayling(x, z));
+    ctx.areas.whenHere((hayling) => {
+      this.map.add(hayling.roads, livesInHayling);
+      this.addMarinas(hayling.ground, livesInHayling);
+    });
+  }
+
+  /** The masts of the boats at the pontoons. */
+  private addMarinas({ rings, type, ring }: GroundData, owns: (x: number, z: number) => boolean): void {
     for (let i = 0; i < type.length; i++) {
       if (type[i] !== GROUND.pontoon || ring[i]) continue;
       let x = 0, z = 0;
@@ -73,7 +82,7 @@ export class Ambience {
         x += rings.xs[k]! / n;
         z += rings.zs[k]! / n;
       }
-      this.marinas.push({ x, z });
+      if (owns(x, z)) this.marinas.push({ x, z });
     }
   }
 

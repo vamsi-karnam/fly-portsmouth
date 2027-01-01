@@ -54,10 +54,10 @@ export function helpPanel(ui: Ui): Panel {
     tip('Mischief', 'A squawk makes people jump. A little present from above makes them run. Quick deeds in a row multiply the points.'),
     tip('Most wanted', 'The bills below your score show how angry the city is with you, from 1 to 5. Behave for a while and they go away.'),
     tip('Postcards', 'Fly near a landmark and keep it in view. Every postcard has a true story and a link for a real visit.'),
-    tip('Challenges', 'Rings, races and dares. Start them from the menu.'),
+    tip('Challenges', 'Rings, races and dares. Start them from the menu or the map.'),
     tip('Find yourself', 'You are Pompey Billy, and twelve posters in the city ask who has seen you. Fly up to one and look at it. The list of challenges shows the way to the next.'),
     tip('Views', ...with_('Look over the shoulder of the gull, or through its eyes.', 'V')),
-    tip('Map', ...with_(`${touch ? 'Tap' : 'Click'} any free spot to set a marker, then follow the arrow or jump there. Landmarks open for a jump when you have their postcard.`, 'M')),
+    tip('Map', ...with_(`${touch ? 'Tap' : 'Click'} any free spot to set a marker, then follow the arrow or jump there. Landmarks open for a jump when you have their postcard. The list says what is done and what is left, and the eye beside a group shows it on the map.`, 'M')),
     tip('Clock', ...with_('Fly at sunrise, at night, or whenever you like. The tide and the lights follow.', 'T')),
     tip('Photo mode', ...with_('Stop the city, move the camera and save the picture.', 'P')));
   return {

@@ -2,6 +2,7 @@
 import type { Rng } from '../../core/rng';
 import type { Conditions } from './demand';
 import type { Crossing } from './network';
+import { onShore } from './part';
 import type { Slot, Spot } from './spots';
 import type { Exit } from './walkways';
 
@@ -70,7 +71,7 @@ export function taste(c: Conditions, x: number, z: number): Taste {
   return {
     coats: Math.min(0.94, Math.max(c.rain > 0.25 ? 0.7 : 0, (15.5 - feels) / 7)),
     cold: c.temperature < 11 || (c.temperature < 14 && c.wind > 8), hot: c.temperature > 18.5 && c.rain < 0.2, wet: c.rain > 0.25,
-    navy: Math.hypot(x - 260, z + 330) < 620, match: saturday && Math.hypot(x - 2950, z - 250) < 1500, shore: z > 1450, night: c.daylight < 0.15,
+    navy: Math.hypot(x - 260, z + 330) < 620, match: saturday && Math.hypot(x - 2950, z - 250) < 1500, shore: onShore(x, z), night: c.daylight < 0.15,
   };
 }
 

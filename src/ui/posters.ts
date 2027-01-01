@@ -81,10 +81,10 @@ export class Posters {
     return foundPosters(this.ui.store.progress.posters).length;
   }
 
-  /** The arrow leads to the nearest poster that is still missing, and stays until it is found. Returns false when there is none. */
-  showTheWay(): boolean {
+  /** The arrow leads to this poster, or to the nearest one that is still missing, and stays until it is found. Returns false when there is none. */
+  showTheWay(one?: Poster): boolean {
     const { player } = this.ui.ctx;
-    const p = nearestPoster(player.position.x, player.position.z, this.ui.store.progress.posters);
+    const p = one ?? nearestPoster(player.position.x, player.position.z, this.ui.store.progress.posters);
     if (!p) return false;
     const spot = before(p, 2.5);
     this.ui.hud.setMarker({ label: 'A poster of you', x: spot.x, y: this.spots.get(p)!.y + HEIGHT / 2 + 0.7, z: spot.z, until: 0, fixed: true });
@@ -215,6 +215,7 @@ export class Posters {
     // A race has the screen for itself.
     if (challenges.showing) return hud.toast(`${p.place}. Poster ${count} of ${POSTERS.length}.`, 5, won ? `${HUNT.name}: ${won} medal` : 'You have found yourself');
     postcards.hide();
+    this.ui.outings.hide();
     const next = nextMedal(count);
     this.root.replaceChildren(
       won ? medalIcon(won) : posterPicture(this.art, 180),

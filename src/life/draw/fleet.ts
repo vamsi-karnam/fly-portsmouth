@@ -48,7 +48,7 @@ export class View implements Drawn, Carrier {
   readonly kind: Carrier['kind'];
   readonly half: { x: number; z: number };
 
-  constructor(readonly vehicle: Vehicle | null, readonly parked: Parked | null, readonly model: VehicleKind) {
+  constructor(public vehicle: Vehicle | null, readonly parked: Parked | null, readonly model: VehicleKind) {
     const info = KINDS[model];
     this.id = vehicle ? vehicle.id : parked!.id;
     this.kind = info.carrier ?? 'car';
@@ -137,6 +137,15 @@ export class Fleet {
 
   view(v: Vehicle): View | undefined {
     return this.views.get(v);
+  }
+
+  /** The vehicle goes on in the streets of another area with another number. Its picture stays. */
+  hand(v: Vehicle, to: Vehicle): void {
+    const view = this.views.get(v);
+    if (!view) return;
+    this.views.delete(v);
+    view.vehicle = to;
+    this.views.set(to, view);
   }
 
   drop(v: Vehicle): void {
@@ -277,11 +286,14 @@ export class Fleet {
    * Brings the rows near a place, a few in each call: the nearest rows first, until the batch is full. Returns true
    * when all are there.
    */
-  park(parking: Parking, x: number, z: number, radius: number, streets: number, parks: number): boolean {
-    if (!parking.ready) return false;
-    if (Math.hypot(x - this.rowsAt.x, z - this.rowsAt.z) > 30 || this.rowsAt.y !== radius || ((this.frame & 31) === 0 && parking.news())) {
+  park(parkings: readonly Parking[], x: number, z: number, radius: number, streets: number, parks: number): boolean {
+    let news = this.parkings !== parkings.length;
+    if ((this.frame & 31) === 0) for (const p of parkings) news = p.news() || news;
+    if (Math.hypot(x - this.rowsAt.x, z - this.rowsAt.z) > 30 || this.rowsAt.y !== radius || news) {
+      this.parkings = parkings.length;
       this.rowsAt.set(x, radius, z);
-      parking.near(x, z, radius, this.list);
+      this.list.length = 0;
+      for (const p of parkings) if (p.ready) p.near(x, z, radius, this.list);
       const far = (r: Row) => Math.hypot(r.x - x, r.z - z) - r.radius;
       this.list.sort((p, q) => far(p) - far(q));
       this.wanted.clear();
@@ -291,7 +303,7 @@ export class Fleet {
     for (let made = 0; made < 3 && this.next < this.list.length; ) {
       const row = this.list[this.next++]!;
       if (!row.cars) made++;
-      const cars = parking.fill(row, streets, parks);
+      const cars = row.of.fill(row, streets, parks);
       if (this.sum + cars.length > MOST_PARKED) {
         this.next = this.list.length;
         break;
@@ -307,6 +319,7 @@ export class Fleet {
     this.fit();
     return true;
   }
+  private parkings = 0;
   private readonly wanted = new Set<Row>();
   private next = 0;
   private sum = 0;

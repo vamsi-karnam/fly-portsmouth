@@ -1,9 +1,16 @@
 /** The painted sheet on the screen. A worker paints it. Browsers without a canvas in workers paint it here. */
 import type { CityStore } from '../core/city';
 import { h } from './dom';
-import type { View } from './map-data';
+import { widen, type View } from './map-data';
 import { HOUSES_FROM, MovingSheet, SheetPainter, smallView, squaresIn, type SheetData } from './map-sheet';
 import type { SheetAnswer, SheetOrder, SheetPicture } from './map-worker';
+
+function partOf({ ground, roads }: CityStore): SheetData {
+  return {
+    ground: { rings: ground.rings, type: ground.type, ring: ground.ring, coast: ground.coast, boundary: ground.boundary },
+    roads: { count: roads.count, lines: roads.lines, cls: roads.cls, flags: roads.flags },
+  };
+}
 
 export class MapCanvas {
   readonly canvas = h('canvas', { class: 'map-sheet' });
@@ -18,12 +25,12 @@ export class MapCanvas {
   private busy = false;
   private next: { view: View; ratio: number } | null = null;
 
-  constructor(private readonly city: CityStore, private readonly onPainted: () => void) {
-    const { ground, roads } = city;
-    const data: SheetData = {
-      ground: { rings: ground.rings, type: ground.type, ring: ground.ring, coast: ground.coast, boundary: ground.boundary },
-      roads: { count: roads.count, lines: roads.lines, cls: roads.cls, flags: roads.flags },
-    };
+  /** Portsmouth, and Hayling Island when its data is there. */
+  private readonly cities: CityStore[];
+
+  constructor(city: CityStore, private readonly onPainted: () => void) {
+    this.cities = [city];
+    const data = partOf(city);
     if (typeof OffscreenCanvas === 'function' && 'transferToImageBitmap' in OffscreenCanvas.prototype) {
       this.worker = new Worker(new URL('./map-worker.ts', import.meta.url), { type: 'module' });
       this.worker.onmessage = ({ data: answer }: MessageEvent<SheetAnswer>) => {
@@ -45,11 +52,28 @@ export class MapCanvas {
 
   private paintHere(data: SheetData): void {
     this.painter = new MovingSheet(new SheetPainter(data), (width, height) => h('canvas', { width: String(width), height: String(height) }));
+    if (this.cities[1]) this.painter.painter.addHayling(partOf(this.cities[1]));
+    this.paintSmall(this.painter.painter);
+  }
+
+  private paintSmall(painter: SheetPainter): void {
     const { view, ratio } = smallView();
     this.small.width = Math.round(view.w);
     this.small.height = Math.round(view.h);
-    this.painter.painter.paint(this.small.getContext('2d')!, view, ratio);
+    painter.paint(this.small.getContext('2d')!, view, ratio);
     this.smallView = view;
+  }
+
+  /** The sheet grows to the east and shows Hayling Island too. */
+  addHayling(city: CityStore): void {
+    widen();
+    this.cities.push(city);
+    if (this.painter) {
+      this.painter.painter.addHayling(partOf(city));
+      this.paintSmall(this.painter.painter);
+    } else this.send({ hayling: partOf(city) });
+    const now = this.next ?? this.last;
+    if (now) this.paint(now.view, now.ratio);
   }
 
   private last: { view: View; ratio: number } | null = null;
@@ -76,18 +100,20 @@ export class MapCanvas {
 
   private askForHouses(view: View, ratio: number): void {
     if (view.k <= HOUSES_FROM) return;
-    for (const { i, j } of squaresIn(view, this.city.manifest.regions)) {
-      const key = `${i}_${j}`;
-      if (this.sent.has(key)) continue;
-      this.sent.add(key);
-      this.city.region(i, j).then((r) => {
-        const region = { i, j, count: r.count, rings: r.rings, type: r.type, flags: r.flags };
-        if (this.painter) this.painter.painter.add(region);
-        else this.send({ region });
-        const now = this.next ?? this.last ?? { view, ratio };
-        this.paint(now.view, now.ratio);
-      }, () => this.sent.delete(key));
-    }
+    this.cities.forEach((city, area) => {
+      for (const { i, j } of squaresIn(view, city.manifest.regions)) {
+        const key = `${area}_${i}_${j}`;
+        if (this.sent.has(key)) continue;
+        this.sent.add(key);
+        city.region(i, j).then((r) => {
+          const region = { i, j, count: r.count, rings: r.rings, type: r.type, flags: r.flags };
+          if (this.painter) this.painter.painter.add(region, area);
+          else this.send({ region, area });
+          const now = this.next ?? this.last ?? { view, ratio };
+          this.paint(now.view, now.ratio);
+        }, () => this.sent.delete(key));
+      }
+    });
   }
 
   private show({ view, picture, small }: SheetPicture): void {

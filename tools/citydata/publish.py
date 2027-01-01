@@ -1,4 +1,4 @@
-"""Pack a finished build for the game, copy it to /city and check it there.
+"""Pack a finished build for the game, copy it to /city (or to the folder of its area there) and check it there.
 
 The build writes to data/cache/city-build. squeeze.ts packs its files into data/cache/city-packed and compares each of
 them with its source, so nothing is lost. A build that stops halfway leaves the running game alone. The temporary file
@@ -20,9 +20,12 @@ import sys
 from pathlib import Path
 
 import fpb
+from areas import AREA
 from common import BUILD, ROOT
 
-TARGET = ROOT / "city"
+TARGET = ROOT / "city" / AREA.folder
+# The files of all areas together may not grow beyond this. A player who flies everywhere loads them all.
+MOST = 1_800_000
 PACKED = BUILD.parent / "city-packed"
 
 
@@ -42,6 +45,11 @@ def publish(build: Path = BUILD, target: Path = TARGET) -> None:
     regions = json.loads((build / "manifest.json").read_text("utf-8"))["regions"]
     names = ["terrain.fpb", "roads.fpb", "ground.fpb", "places.fpb", *(f"region_{r['i']}_{r['j']}.fpb" for r in regions), "manifest.json"]
     files = [build / name for name in names]
+    others = sum(f.stat().st_size for f in (ROOT / "city").rglob("*.fpb") if f.parent != target)
+    total = others + sum(f.stat().st_size for f in files)
+    print(f"all areas together: {total} bytes, the limit is {MOST}")
+    if total > MOST:
+        raise SystemExit("NOT PUBLISHED. The map data would be larger than the limit.")
     target.mkdir(exist_ok=True)
     changed, refused = 0, []
     for file in files:

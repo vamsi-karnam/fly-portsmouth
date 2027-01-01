@@ -24,6 +24,11 @@ VIEWS = {
     "portsdown-view": (1500, 160, -6200, 190, -8, "2026-06-20T12:00", "clear"),
     "roofs-high": (1300, 320, 900, 20, -35, "2026-06-20T14:00", "clear"),
     "sea-level": (560, 7, 1500, 40, 2, "2026-06-20T18:00", "clear"),
+    # Hayling Island. A build without the island leaves these out.
+    "hayling-front-day": (8300, 50, 1420, 20, -14, "2026-06-20T14:00", "clear"),
+    "hayling-mengham-night": (9230, 35, 940, 10, -10, "2026-10-14T21:00", "clear"),
+    "hayling-bridge-day": (9150, 45, -3950, 335, -8, "2026-06-20T11:00", "cloudy"),
+    "hayling-fields-high": (9300, 320, -600, 10, -30, "2026-06-20T14:00", "clear"),
 }
 HOLD = """([x,y,z,yaw,pitch])=>{const F=__fp,c=F.ctx,r=Math.PI/180;c.player.teleport(x,Math.max(y,260),z,yaw*r);c.player.impulse=()=>{};
 const last={name:'hold',update(){c.player.position.set(x,y+400,z);c.camera.position.set(x,y,z);c.camera.rotation.set(pitch*r,-yaw*r,0,'YXZ');c.camera.fov=innerWidth<innerHeight?82:62;c.camera.updateProjectionMatrix();c.camera.updateMatrixWorld()}};
@@ -41,6 +46,9 @@ def take(a):
             g.on("console", lambda m: log.append(m.text[:200]) if m.type in ("error", "warning") else None); g.on("pageerror", lambda e: log.append(str(e)[:200]))
             g.goto(f"{a.url}?autostart=1&debug=1&empty=1&seed=7&tide=1&wind=4,-2&quality={a.level}&at={x},{y+60},{z}&yaw={yaw}&time={when}&weather={weather}{a.extra}")
             g.wait_for_function("window.__fp && window.__fp.ctx.world.ready", timeout=60000)
+            if name.startswith("hayling"):
+                if not g.evaluate("!!__fp.ctx.areas"): print(name, "left out: no island in this build"); g.close(); continue
+                g.evaluate("void __fp.ctx.areas.wake()"); g.wait_for_function("__fp.ctx.areas.open", timeout=60000)
             g.evaluate(HOLD, [x, y, z, yaw, pitch])
             # The streamed city, the detailed landmarks and the painted ground are complete when nothing new arrives.
             last, same = None, 0

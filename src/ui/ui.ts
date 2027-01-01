@@ -5,6 +5,7 @@ import type { ClockPanel } from './clock';
 import type { EventShows } from './events';
 import type { FullScreen } from './full-screen';
 import type { Hud } from './hud';
+import type { Outings } from './outings';
 import type { Panels } from './panels';
 import type { Passport } from './passport';
 import type { Photo } from './photo';
@@ -21,6 +22,7 @@ export interface Ui {
   readonly clock: ClockPanel;
   readonly postcards: Postcards;
   readonly posters: Posters;
+  readonly outings: Outings;
   readonly challenges: Challenges;
   readonly passport: Passport;
   readonly photo: Photo;

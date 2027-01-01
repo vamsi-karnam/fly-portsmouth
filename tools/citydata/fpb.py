@@ -90,6 +90,30 @@ def pack_grid(name: str, height: np.ndarray, dry: float = 2.7) -> tuple[dict[str
     return split(name, np.array(steps).ravel()), np.array(read) / 10
 
 
+def read_plain(path: Path) -> tuple[dict, dict[str, np.ndarray]]:
+    """Meta data and columns of a plain container."""
+    raw = path.read_bytes()
+    size = struct.unpack("<I", raw[4:8])[0]
+    head, start = json.loads(raw[8 : 8 + size]), (8 + size + 3) & ~3
+    types = {code: name for name, code in CODES.items()}
+    return head["meta"], {k: np.frombuffer(raw, np.dtype(types[t]).newbyteorder("<"), n, start + at) for k, (t, at, n) in head["sections"].items()}
+
+
+def unpack_grid(columns: dict[str, np.ndarray], name: str, nx: int, nz: int) -> np.ndarray:
+    """The heights that pack_grid stored, in metres."""
+    steps = (columns[name + "l"].astype(int) | columns[name + "h"].astype(np.int8).astype(int) << 8).reshape(nz, nx).tolist()
+    above, read = [0] * nx, []
+    for row in steps:
+        left, out = above[0], []
+        for q, up in zip(row, above):
+            guess = (left + up) >> 1
+            left = guess + q * grid_step(guess)
+            out.append(left)
+        read.append(out)
+        above = out
+    return np.array(read) / 10
+
+
 def split(name: str, values, size: int = 2) -> dict[str, np.ndarray]:
     """Integers as byte columns: low, high and, for size 3, a top byte ("l", "h", "t"). Two's complement.
 

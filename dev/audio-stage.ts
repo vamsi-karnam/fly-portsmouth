@@ -2,6 +2,7 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { Engine } from '../src/audio/engine';
 import { RECIPES } from '../src/audio/recipes';
+import { Areas } from '../src/core/areas';
 import { CityStore, GROUND } from '../src/core/city';
 import type { AudioApi, Carrier, GameContext, SoundId, SoundSource, WorldQuery } from '../src/core/contracts';
 import { EventBus } from '../src/core/events';
@@ -73,7 +74,7 @@ export class Stage {
     const life = (this.life = { bustle: 0, stats: { people: 0, vehicles: 0, boats: 0 } });
     const audio = { muted: false, volume: 0.8, unlock() {}, play: (id: SoundId, at?: Vector3, gain?: number) => this.engine.play(id, at, gain), say: () => null, hushFireworks() {} } as AudioApi;
     this.ctx = {
-      camera: new PerspectiveCamera(), city, events: new EventBus(), quality: { ...detectQuality(quality), touch: quality === 'low' }, options: { ...readOptions(''), seed },
+      camera: new PerspectiveCamera(), city, areas: new Areas(), events: new EventBus(), quality: { ...detectQuality(quality), touch: quality === 'low' }, options: { ...readOptions(''), seed },
       time: 0, paused: false, env, world: makeWorld(city, () => env.tide), player,
       life: Object.assign(life, { wanted: 0, targets: () => [], surfaces: { surfaceAt: () => null }, vehicles: this.cars, boats: this.boats }), audio,
     } as never;

@@ -180,7 +180,7 @@ export const washMaterial = new ShaderMaterial({
     }`,
 });
 
-const uniforms = { uSnow: shared.uSnow, tLamps: shared.tLamps, uLampFrame: shared.uLampFrame, uNoise: shared.uNoise };
+const uniforms = { uSnow: shared.uSnow, tLamps: shared.tLamps, uLampFrame: shared.uLampFrame, uLampPick: shared.uLampPick, uNoise: shared.uNoise };
 
 /** The solid parts. */
 export const decorMaterial = new MeshLambertMaterial({ vertexColors: true });

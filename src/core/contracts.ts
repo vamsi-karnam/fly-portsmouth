@@ -7,6 +7,7 @@
  * Yaw 0 looks north (-z). Positive yaw turns clockwise when seen from above (towards east).
  */
 import type { Camera, Object3D, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import type { Areas } from './areas';
 import type { CityStore } from './city';
 import type { EventBus } from './events';
 import type { Quality } from './quality';
@@ -26,7 +27,10 @@ export interface GameContext {
   readonly renderer: WebGLRenderer;
   readonly scene: Scene;
   readonly camera: PerspectiveCamera;
+  /** The files of Portsmouth. */
   readonly city: CityStore;
+  /** Hayling Island, which comes later with files of its own. */
+  readonly areas: Areas;
   readonly events: EventBus;
   readonly quality: Quality;
   readonly options: GameOptions;
@@ -267,6 +271,10 @@ export interface LifeApi {
   readonly vehicles?: readonly SoundSource[];
   /** Trains near the player, each at its nearest point. src/rail fills it. */
   trains?: readonly SoundSource[];
+  /** Seals, dolphins, shore birds and windsurfers of Hayling Island that the player can see now, the nearest of each kind. Renewed twice a second. */
+  readonly sights?: readonly { readonly kind: string; readonly x: number; readonly z: number; readonly distance: number }[] | undefined;
+  /** The ride on a windsurf board that goes on now. */
+  readonly boardRide?: { readonly seconds: number } | null | undefined;
   /** Moving boats near the player: kind "ferry", "bigferry", "hovercraft", "fishing", "patrol", "yacht" or "ship". */
   readonly boats?: readonly SoundSource[];
 }

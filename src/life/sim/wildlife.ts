@@ -9,7 +9,7 @@ import { Rng } from '../../core/rng';
 import { wrapAngle } from './path';
 
 export type Species = 'pigeon' | 'gull' | 'goose' | 'swan' | 'cormorant';
-interface Habit {
+export interface Habit {
   /** Wing beats per second, speed in the air and on the ground, and the distance where it flies away from a gull. */
   beat: number;
   speed: number;
@@ -73,7 +73,7 @@ export class Critter {
   private fx = 0; private fy = 0; private fz = 0;
   private tx = 0; private ty = 0; private tz = 0;
   private t = 0; private time = 1; private arch = 0; private bend = 0;
-  constructor(readonly key: number, readonly species: Species, rng: Rng) {
+  constructor(readonly key: number, readonly species: Species, rng: Rng, private readonly habit: Habit = HABITS[species]) {
     this.seed = rng.next();
   }
 
@@ -81,7 +81,7 @@ export class Critter {
     this.fx = this.x; this.fy = this.y; this.fz = this.z;
     this.tx = x; this.ty = y; this.tz = z;
     this.t = -delay;
-    this.time = Math.max(0.4, Math.hypot(x - this.x, z - this.z) / HABITS[this.species].speed + 0.35);
+    this.time = Math.max(0.4, Math.hypot(x - this.x, z - this.z) / this.habit.speed + 0.35);
     this.arch = arch;
     this.bend = bend;
     this.air = true;
@@ -114,7 +114,7 @@ export class Critter {
   }
 
   flap(clock: number, power: number): void {
-    const a = clock * HABITS[this.species].beat * Math.PI * 2 + this.seed * 40;
+    const a = clock * this.habit.beat * Math.PI * 2 + this.seed * 40;
     this.wing = Math.sin(a) * 0.75 * power + 0.12;
     this.tip = -Math.sin(a - 0.8) * 0.5 * power - 0.1;
   }

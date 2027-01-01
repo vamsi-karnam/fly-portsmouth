@@ -17,6 +17,8 @@ export interface Table {
   week: Week;
   /** Other weeks between two dates (month * 100 + day, both included). A later one wins. */
   seasons?: readonly { from: number; to: number; week: Week }[];
+  /** The kind of day on a public holiday. */
+  holiday?: number;
   /** Dates without any boat. */
   closed?: readonly number[];
 }
@@ -42,9 +44,10 @@ export interface Departure {
   side: 0 | 1;
   empty?: boolean;
 }
-/** Which week of the table is used on a date: 0 = the normal one, 1 = the first season, or -1 without any boats. */
-export function season(table: Table, date: number, evenClosed = false): number {
+/** Which week of the table is used on a date: 0 = the normal one, 1 = the first season, the number after the last season on a holiday, or -1 without any boats. */
+export function season(table: Table, date: number, evenClosed = false, holiday = false): number {
   if (!evenClosed && table.closed?.includes(date)) return -1;
+  if (holiday && table.holiday !== undefined) return (table.seasons?.length ?? 0) + 1;
   let found = 0;
   table.seasons?.forEach(({ from, to }, i) => {
     if (from <= to ? date >= from && date <= to : date >= from || date <= to) found = i + 1;
@@ -54,9 +57,9 @@ export function season(table: Table, date: number, evenClosed = false): number {
 
 export function week(table: Table, which = 0): Departure[] {
   const out: Departure[] = [];
-  const kinds = which ? table.seasons![which - 1]!.week : table.week;
+  const kinds = which ? table.seasons?.[which - 1]?.week : table.week;
   for (let d = 0; d < 7; d++) {
-    const day = table.days[kinds[d]!]!;
+    const day = table.days[kinds ? kinds[d]! : table.holiday!]!;
     for (const s of list(day.out)) out.push({ at: (d * DAY + s) % WEEK, side: 0 });
     for (const s of list(day.back)) out.push({ at: (d * DAY + s) % WEEK, side: 1 });
     for (const s of list(day.empty?.out ?? [])) out.push({ at: (d * DAY + s) % WEEK, side: 0, empty: true });
@@ -209,7 +212,8 @@ export function* rotating(departures: readonly Departure[], boats: number, cross
  * operators, read on 30 December 2026; the names of the companies do not appear in the game.
  *
  * Harbour ferry: gosportferry.co.uk/ferry-service/timetables. Hovercraft: timetables.nationalexpress.com, route H1.
- * Catamaran and car ferry: wightlink.co.uk/plan-your-journey/timetables. Hayling: haylingferry.net (winter sheet).
+ * Catamaran and car ferry: wightlink.co.uk/plan-your-journey/timetables. Hayling: haylingferry.net (winter sheet, and the
+ * notice for Christmas 2026, which stays in use for later years until there is a new one).
  * Large ferries: a typical week in January from directferries.com and the board of portsmouth-port.co.uk.
  */
 export const HARBOUR_FERRY: Table = {
@@ -255,9 +259,13 @@ export const HAYLING: Table = {
   days: [
     { out: [755, 825, 900, [955, 1425, 45], 1515, [1600, 1800, 60]], back: [740, 805, 845, [935, 1450, 45], [1540, 1740, 60]] },
     { out: [900, [955, 1510, 45], 1600, 1640, 1740, 1800], back: [845, [935, 1450, 45], 1540, 1620, 1710, 1750] },
+    // Christmas Eve: the last boats leave the island at 16:40 and Eastney at 17:00.
+    { out: [755, 825, 900, [955, 1425, 45], 1515, [1600, 1700, 60]], back: [740, 805, 845, [935, 1450, 45], [1540, 1640, 60]] },
   ],
   week: [0, 0, 0, 0, 0, 0, 1],
-  closed: [1225],
+  seasons: [{ from: 1224, to: 1224, week: [2, 2, 2, 2, 2, 2, 2] }],
+  holiday: 1,
+  closed: [1225, 1226, 1227, 1228, 1229, 1230, 1231, 101, 102, 103],
 };
 /** Large ferries: "back" is the arrival at our berth. We have one berth, so some ships of a busy day are left out. */
 export const SHIPS: Table = {

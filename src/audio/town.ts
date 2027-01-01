@@ -19,12 +19,18 @@ export class HumMap {
   private readonly value = new Map<number, number>();
 
   constructor(roads: Pick<RoadData, 'count' | 'lines' | 'flow'>) {
+    this.add(roads);
+  }
+
+  /** The roads of one more area. "owns" leaves out the ones that are there already. */
+  add(roads: Pick<RoadData, 'count' | 'lines' | 'flow'>, owns?: (x: number, z: number) => boolean): void {
     const raw = new Map<number, number>();
     const { start, xs, zs } = roads.lines;
     for (let e = 0; e < roads.count; e++) {
       const flow = roads.flow[e]!;
       if (!flow) continue;
       for (let k = start[e]!; k < start[e + 1]! - 1; k++) {
+        if (owns && !owns(xs[k]!, zs[k]!)) continue;
         const length = Math.hypot(xs[k + 1]! - xs[k]!, zs[k + 1]! - zs[k]!);
         const key = this.key(Math.floor((xs[k]! + xs[k + 1]!) / 2 / CELL), Math.floor((zs[k]! + zs[k + 1]!) / 2 / CELL));
         raw.set(key, (raw.get(key) ?? 0) + (flow * length) / 1000);

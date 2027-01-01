@@ -2,6 +2,7 @@
  * The first hints: one thing at a time, at the moment when it is useful. A hint goes when the player has done it, or after a
  * while, and never comes back.
  */
+import { livesInHayling } from '../core/areas';
 import { gesture, keyCaps, keyControl } from './controls';
 import type { Ui } from './ui';
 
@@ -80,6 +81,10 @@ const HINTS: readonly Hint[] = [
     show: () => ['Somebody has put up posters of you. Can you find yourself?'],
   },
   {
+    id: 'outings', after: 0, stay: 9, ready: (ui) => ui.ctx.player.mode === 'flying' && livesInHayling(ui.ctx.player.position.x, ui.ctx.player.position.z), done: (ui) => Object.keys(ui.store.progress.outings).length > 0,
+    show: () => ['Two trails, seals and a small ferry wait on this island. They are in the list of challenges'],
+  },
+  {
     id: 'clock', after: 130, stay: 8, ready: (ui) => ui.ctx.player.mode === 'flying', done: () => seen.has('clock'),
     show: (touch) => (touch ? ['Try the clock: the city is lovely at sunset'] : [keys('clock'), 'Move the clock. The city is lovely at sunset']),
   },
@@ -101,7 +106,7 @@ export class Hints {
   update(dt: number): void {
     if (dt <= 0) return;
     // A race has its own words on the screen, and a new postcard or a message lies where the hint would be. A hint that was there comes back after it.
-    const showing = this.ui.challenges.showing || this.ui.postcards.showing || this.ui.posters.showing || this.ui.passport.showing || this.ui.hud.telling;
+    const showing = this.ui.challenges.showing || this.ui.postcards.showing || this.ui.posters.showing || this.ui.outings.showing || this.ui.passport.showing || this.ui.hud.telling;
     if (showing !== this.quiet) {
       this.quiet = showing;
       this.ui.hud.hint(showing || !this.active ? null : this.active.show(this.ui.ctx.quality.touch, this.ui));

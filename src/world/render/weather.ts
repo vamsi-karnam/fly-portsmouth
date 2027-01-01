@@ -7,6 +7,8 @@ import { atmosphere, shared } from '../atmosphere';
 const MAX = 3600;
 const BOX = new Vector3(34, 20, 34);
 const WHITE = new Vector3(0.97, 0.98, 1);
+/** Time in which most of the drops come or go, seconds. */
+const EASE = 2.5;
 
 export class Weather {
   readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
@@ -14,6 +16,8 @@ export class Weather {
   private readonly drift = new Vector3();
   private readonly colour = new Vector3();
   private readonly uniforms;
+  /** Drops or flakes in the air now. */
+  private shown = -1;
 
   constructor() {
     const rng = new Rng(99);
@@ -69,7 +73,9 @@ export class Weather {
   update(env: EnvironmentState, seconds: number, share: number): void {
     const snowing = env.snow > env.rain || (env.weather === 'snow' && env.rain < 0.1);
     const rate = snowing ? Math.max(env.snow, 0.5) * 900 : env.rain * 720;
-    const count = snowing || env.rain > 0.03 ? Math.min(MAX, 160 + rate) * share : 0;
+    const most = snowing || env.rain > 0.03 ? Math.min(MAX, 160 + rate) * share : 0;
+    // A shower starts with single drops, also for a gull that flies into it.
+    const count = (this.shown = this.shown < 0 ? most : this.shown + (most - this.shown) * (1 - Math.exp(-seconds / EASE)));
     this.mesh.geometry.instanceCount = Math.floor(count);
     this.mesh.visible = count > 1;
     if (!this.mesh.visible) return;

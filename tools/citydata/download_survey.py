@@ -1,4 +1,4 @@
-"""Download Environment Agency survey tiles that cover Portsmouth.
+"""Download Environment Agency survey tiles that cover Portsmouth and Hayling Island.
 
 Source: Defra Survey Data Download (https://environment.data.gov.uk/survey).
 Licence: Open Government Licence v3.0.
@@ -10,6 +10,7 @@ for one tile at a time, pauses between requests, and skips files that are alread
 Usage:
     python tools/citydata/download_survey.py lidar
     python tools/citydata/download_survey.py intensity
+    python tools/citydata/download_survey.py hayling
 """
 
 from __future__ import annotations
@@ -23,14 +24,14 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from areas import CITY_TILES, EAST_TILES, ISLAND_TILES, WEST_TILES
+
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data" / "raw"
 BASE = "https://environment.data.gov.uk/tiles/collections/survey"
 
-# 5 km British National Grid tiles that touch the Portsmouth council boundary.
-CITY_TILES = ["SU6000", "SZ6095", "SU6500", "SZ6595", "SU6005", "SU6505"]
-# Tiles to the west: harbour, Gosport and Portchester, for the terrain and the simple buildings outside the boundary.
-WEST_TILES = ["SU5500", "SU5505"]
+# 5 km British National Grid tiles: CITY_TILES touch the Portsmouth council boundary. WEST_TILES are the harbour, Gosport and
+# Portchester, for the terrain and the simple buildings outside the boundary. ISLAND_TILES and EAST_TILES belong to Hayling Island.
 
 PRODUCTS = {
     "lidar": [
@@ -41,6 +42,12 @@ PRODUCTS = {
     # Return intensity separates dark slate and felt roofs from bright clay tiles.
     "intensity": [
         ("intensity", "national_lidar_programme_intensity/2020/1", CITY_TILES),
+    ],
+    "hayling": [
+        ("dtm", "lidar_composite_dtm/2022/1", ISLAND_TILES + EAST_TILES),
+        ("dsm", "lidar_composite_last_return_dsm/2022/1", ISLAND_TILES + EAST_TILES),
+        ("vom", "national_lidar_programme_vom/2020/1", ISLAND_TILES),
+        ("intensity", "national_lidar_programme_intensity/2020/1", ISLAND_TILES),
     ],
 }
 

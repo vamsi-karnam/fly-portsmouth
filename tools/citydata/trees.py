@@ -12,10 +12,10 @@ import numpy as np
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
+from areas import AREA
 from common import GRID_X0, GRID_Z0, Lidar, area_of, boundary, osm, project, raster, way_xy
 from regions import REGION
 
-LIMIT = 26000
 BROADLEAF, CONIFER, PALM, SMALL = 0, 1, 2, 3
 GREEN = {"park", "garden", "common", "recreation_ground", "nature_reserve", "golf_course", "pitch", "playground"}
 
@@ -82,7 +82,7 @@ def tree_points(terrain, footprints: list) -> dict[tuple[int, int], np.ndarray]:
             for j in near.query_ball_point(xz[k], gap[k]):
                 if j > k:
                     alive[j] = False
-    room = LIMIT - len(mapped)
+    room = AREA.trees - len(mapped)
     xz, height = xz[alive][:room], height[alive][:room]
     print(f"trees: {len(mapped)} from the map, {alive.sum()} tops in the survey, {len(xz)} of them used")
 

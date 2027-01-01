@@ -1,4 +1,4 @@
-/** A small group of workers with one shared list of jobs. The most urgent job always goes first. */
+/** A small group of workers with one shared list of jobs for all areas. The most urgent job always goes first. */
 import { WAITS } from '../../core/again';
 import type { Reply, Request, TaskName, Tasks } from './protocol';
 
@@ -62,13 +62,13 @@ export class WorkerPool {
   }
 
   /** Sends a message to one worker at once, before all listed jobs. */
-  direct<K extends TaskName>(index: number, task: K, args: Tasks[K]['args']): Promise<Tasks[K]['result']> {
-    return new Promise((resolve) => this.post(this.slots[index]!, { task, args }, resolve as (value: never) => void, false));
+  direct<K extends TaskName>(index: number, task: K, args: Tasks[K]['args'], area = 0): Promise<Tasks[K]['result']> {
+    return new Promise((resolve) => this.post(this.slots[index]!, { task, args, area }, resolve as (value: never) => void, false));
   }
 
   /** Gives data to every worker. Jobs that are asked for later can use it. */
-  tell<K extends TaskName>(task: K, args: Tasks[K]['args']): Promise<unknown> {
-    return Promise.all(this.slots.map((_, i) => this.direct(i, task, args)));
+  tell<K extends TaskName>(task: K, args: Tasks[K]['args'], area = 0): Promise<unknown> {
+    return Promise.all(this.slots.map((_, i) => this.direct(i, task, args, area)));
   }
 
   /** From now on this worker takes normal jobs. */
@@ -78,9 +78,9 @@ export class WorkerPool {
   }
 
   /** Puts a job in the list. The result is null when the job was cancelled or failed. */
-  ask<K extends TaskName>(task: K, args: Tasks[K]['args'], priority: () => number): Promise<Tasks[K]['result'] | null> {
+  ask<K extends TaskName>(task: K, args: Tasks[K]['args'], priority: () => number, area = 0): Promise<Tasks[K]['result'] | null> {
     return new Promise((resolve) => {
-      this.jobs.push({ request: { task, args }, priority, resolve: resolve as (value: never) => void });
+      this.jobs.push({ request: { task, args, area }, priority, resolve: resolve as (value: never) => void });
       this.feed();
     });
   }
@@ -131,3 +131,13 @@ export class WorkerPool {
     this.feed();
   }
 }
+
+/** What one area needs of the workers. */
+export type AreaWorkers = Pick<WorkerPool, 'pending' | 'tell' | 'ask'>;
+
+/** The same workers and the same list, with the number of another area on each job. */
+export const workersFor = (pool: WorkerPool, area: number): AreaWorkers => ({
+  get pending() { return pool.pending; },
+  tell: (task, args) => pool.tell(task, args, area),
+  ask: (task, args, priority) => pool.ask(task, args, priority, area),
+});

@@ -12,7 +12,7 @@ import { CHURCHES, CLARENCE_PIER, GUILDHALL, SHIPS } from '../src/audio/places';
 import { RECIPES, render } from '../src/audio/recipes';
 import { waveEnergy } from '../src/audio/sea';
 import { airCutoff, carry, doppler, Ear } from '../src/audio/space';
-import { flap, noise } from '../src/audio/synth';
+import { flap, MovingFilter, noise } from '../src/audio/synth';
 import { HumMap, songbirds, thunderAt, trafficAt } from '../src/audio/town';
 import { engineRate, motorFor, MOTORS, Vehicles } from '../src/audio/vehicles';
 import { Voices } from '../src/audio/voices';
@@ -107,6 +107,24 @@ describe('wind', () => {
     const g = Array.from({ length: 600 }, (_, i) => gustiness(i / 10));
     expect(Math.min(...g)).toBeGreaterThanOrEqual(0);
     expect(Math.max(...g) - Math.min(...g)).toBeGreaterThan(0.6);
+  });
+
+  it('stays behind the city: a player hears it for the whole flight', () => {
+    const white = noise(RATE, 2, 11), other = noise(RATE, 2, 12);
+    /** Level of all parts of the wind together, dB, at the volume of 100 percent. */
+    const level = (state: Partial<FlightState>): number => {
+      const m = windMix(air(state), 3), rush = new MovingFilter(RATE), roar = new MovingFilter(RATE), weather = new MovingFilter(RATE);
+      const sum = white.map((v, i) => m.rush * rush.run(v, m.rushHertz, 0.55).band + m.roar * roar.run(v, 190, 0.7).low + m.weather * weather.run(other[i]!, m.weatherHertz, 0.7).band);
+      return 20 * Math.log10(rms(sum));
+    };
+    // The forward key held, on a calm day and in a fresh wind. It was -21 and -20 dB once, and players found that too loud.
+    expect(level({ airspeed: 28, wind: 3, gust: 5 })).toBeLessThan(-28);
+    expect(level({ airspeed: 28, wind: 8, gust: 13 })).toBeLessThan(-26);
+    // The fastest flight in a gale is the loudest moment.
+    expect(level({ airspeed: 38, wind: 15, gust: 23 })).toBeLessThan(-20);
+    // It must not disappear: a gale on a roof and a dive are there to be heard.
+    expect(level({ airspeed: 0, wind: 15, gust: 23 })).toBeGreaterThan(-30);
+    expect(level({ airspeed: 38, wind: 3, gust: 5 }) - level({ airspeed: 16, wind: 3, gust: 5 })).toBeGreaterThan(7);
   });
 
   it('has even noise', () => {

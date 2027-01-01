@@ -34,8 +34,8 @@ export class Signals {
   /** Heads that are loaded now. Do not keep a reference to the items. */
   readonly heads: SignalHead[] = [];
   readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
-  private readonly vehicles: Uint8Array;
-  private readonly people: Uint8Array;
+  private vehicles: Uint8Array;
+  private people: Uint8Array;
   private readonly place: InstancedBufferAttribute;
   private readonly state: InstancedBufferAttribute;
   private readonly sets = new Map<SignalHeads, SignalHead[]>();
@@ -106,6 +106,19 @@ export class Signals {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 20;
     this.mesh.name = 'signal lamps';
+  }
+
+  /** Room for the controls of one more area. Returns the number of its first one. */
+  extend(controls: number): number {
+    const first = this.vehicles.length;
+    const grow = (old: Uint8Array) => {
+      const all = new Uint8Array(first + controls).fill(1);
+      all.set(old);
+      return all;
+    };
+    this.vehicles = grow(this.vehicles);
+    this.people = grow(this.people);
+    return first;
   }
 
   set(control: number, vehicles: VehicleLight, people?: PeopleLight): void {

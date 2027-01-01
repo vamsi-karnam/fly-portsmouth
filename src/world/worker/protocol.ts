@@ -3,6 +3,7 @@ import type { RegionData } from '../../core/city';
 import type { FacadeMesh } from '../build/facade-buffer';
 import type { FarMesh } from '../build/far-buildings';
 import type { FarGround, GroundChunk } from '../build/ground';
+import type { JoinArgs, Joined } from '../build/join';
 import type { LakeMesh } from '../build/lakes';
 import type { MarkingMesh } from '../build/markings';
 import type { BaseData, Overview, Prepared, TypeRaster } from '../build/prepare';
@@ -20,6 +21,8 @@ export interface Tasks {
   /** One strip of the picture of the whole city. "size" is the width of the picture in pixels. */
   overview: { args: { size: number; part: number; parts: number }; result: Overview };
   types: { args: null; result: TypeRaster };
+  /** The pictures that the water and the lamp light need of both areas together. */
+  join: { args: JoinArgs; result: Joined };
   region: { args: RegionData; result: null };
   /** Low-detail land of a 2 km square. */
   terrain: { args: { i: number; j: number }; result: FarGround };
@@ -35,6 +38,8 @@ export type TaskName = keyof Tasks;
 
 export interface Request {
   id: number;
+  /** 0 = Portsmouth, 1 = Hayling Island. */
+  area: number;
   task: TaskName;
   args: unknown;
 }

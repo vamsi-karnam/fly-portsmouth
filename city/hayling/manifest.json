@@ -1,0 +1,144 @@
+{
+ "version": 2,
+ "built": "2027-01-01",
+ "counts": {
+  "openstreetmap": 5601,
+  "lidar": 6092,
+  "wings": 1351,
+  "parts": 62,
+  "outside": 3425
+ },
+ "regions": [
+  {
+   "i": 2,
+   "j": -1,
+   "buildings": 8,
+   "bytes": 475
+  },
+  {
+   "i": 2,
+   "j": 0,
+   "buildings": 34,
+   "bytes": 982
+  },
+  {
+   "i": 3,
+   "j": -4,
+   "buildings": 454,
+   "bytes": 6689
+  },
+  {
+   "i": 3,
+   "j": -3,
+   "buildings": 154,
+   "bytes": 3413
+  },
+  {
+   "i": 3,
+   "j": -1,
+   "buildings": 50,
+   "bytes": 1895
+  },
+  {
+   "i": 3,
+   "j": 0,
+   "buildings": 1105,
+   "bytes": 23875
+  },
+  {
+   "i": 4,
+   "j": -4,
+   "buildings": 811,
+   "bytes": 11150
+  },
+  {
+   "i": 4,
+   "j": -3,
+   "buildings": 1015,
+   "bytes": 20683
+  },
+  {
+   "i": 4,
+   "j": -2,
+   "buildings": 730,
+   "bytes": 18930
+  },
+  {
+   "i": 4,
+   "j": -1,
+   "buildings": 1734,
+   "bytes": 32131
+  },
+  {
+   "i": 4,
+   "j": 0,
+   "buildings": 4271,
+   "bytes": 62390
+  },
+  {
+   "i": 5,
+   "j": -4,
+   "buildings": 609,
+   "bytes": 7916
+  },
+  {
+   "i": 5,
+   "j": -3,
+   "buildings": 798,
+   "bytes": 12282
+  },
+  {
+   "i": 5,
+   "j": -2,
+   "buildings": 451,
+   "bytes": 12356
+  },
+  {
+   "i": 5,
+   "j": -1,
+   "buildings": 79,
+   "bytes": 3901
+  },
+  {
+   "i": 5,
+   "j": 0,
+   "buildings": 2919,
+   "bytes": 43650
+  },
+  {
+   "i": 6,
+   "j": -4,
+   "buildings": 67,
+   "bytes": 1273
+  },
+  {
+   "i": 6,
+   "j": -3,
+   "buildings": 702,
+   "bytes": 9338
+  },
+  {
+   "i": 6,
+   "j": -2,
+   "buildings": 518,
+   "bytes": 6730
+  },
+  {
+   "i": 6,
+   "j": -1,
+   "buildings": 1,
+   "bytes": 309
+  },
+  {
+   "i": 6,
+   "j": 0,
+   "buildings": 21,
+   "bytes": 851
+  }
+ ],
+ "attribution": [
+  "Map data © OpenStreetMap contributors, available under the Open Database License (ODbL) 1.0",
+  "Heights: © Environment Agency copyright and/or database right 2022. All rights reserved. Open Government Licence v3.0",
+  "Traffic counts: Department for Transport, road traffic statistics 2025. Open Government Licence v3.0"
+ ]
+}

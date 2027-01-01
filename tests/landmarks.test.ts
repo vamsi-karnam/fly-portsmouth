@@ -7,19 +7,20 @@ import { readCity } from './city-file';
 import { SPAWN } from '../src/core/geo';
 import { CATALOGUE } from '../src/landmarks/catalogue';
 import footprints from '../src/landmarks/footprints.json';
+import haylingFootprints from '../src/landmarks/footprints-hayling.json';
 import { CHANGE, frontColour, LAG, LEVEL, levelOf, ROUND } from '../src/landmarks/hues';
-import { GROUPS } from '../src/landmarks/index';
+import { GROUPS, HAYLING } from '../src/landmarks/index';
 import { Kit } from '../src/landmarks/kit';
 import { MAX_FAR } from '../src/landmarks/material';
 import { TOWER_TOP } from '../src/landmarks/models/gunwharf';
 import { StepKit } from '../src/landmarks/step-kit';
 import { CityQuery, type Solid } from '../src/world/query';
 
-/** The far forts stand 6.3 km south of the origin, the ridge of Portsdown Hill 6.5 km north. */
-const FRAME = { west: -2500, east: 7000, north: -7500, south: 7000 };
+/** The far forts stand 6.3 km south of the origin, the ridge of Portsdown Hill 6.5 km north, and Black Point on Hayling Island 12 km east. */
+const FRAME = { west: -2500, east: 12500, north: -7500, south: 7000 };
 const inFrame = (x: number, z: number) => x > FRAME.west && x < FRAME.east && z > FRAME.north && z < FRAME.south;
 
-const groups = await Promise.all(GROUPS.map((g) => g.load()));
+const groups = await Promise.all([...GROUPS, ...HAYLING].map((g) => g.load()));
 const models = groups.flatMap((g) => g.models);
 const built = models.map((model) => {
   const lo = new Kit(false, model.x, model.z);
@@ -38,7 +39,7 @@ if (process.env.LANDMARK_SOLIDS) {
 }
 
 interface Footprint { id: string; osm: string[]; area?: [number, number][][] }
-const replaced = footprints as unknown as Footprint[];
+const replaced = [...footprints, ...haylingFootprints] as unknown as Footprint[];
 
 /** Metres from a point to a solid on the map; 0 inside it. */
 function gap(s: Solid, x: number, z: number): number {
@@ -123,11 +124,12 @@ describe('footprints', () => {
 
   /** Buildings of the city files that would be drawn although a model stands there. */
   function doubles(): { id: string; x: number; z: number; text: string }[] {
-    const manifest = JSON.parse(readFileSync(resolve(city, 'manifest.json'), 'utf8')) as Manifest;
     const land = built.filter((b) => !b.model.floats);
     const found: { id: string; x: number; z: number; text: string }[] = [];
-    for (const { i, j } of manifest.regions) {
-      const r = decodeRegion(readCity(resolve(city, `region_${i}_${j}.fpb`)));
+    const files = [city, resolve(city, 'hayling')].filter((dir) => existsSync(resolve(dir, 'manifest.json'))).flatMap((dir) =>
+      (JSON.parse(readFileSync(resolve(dir, 'manifest.json'), 'utf8')) as Manifest).regions.map(({ i, j }) => resolve(dir, `region_${i}_${j}.fpb`)));
+    for (const file of files) {
+      const r = decodeRegion(readCity(file));
       for (let b = 0; b < r.count; b++) {
         if (r.flags[b]! & BUILDING_FLAG.landmark) continue;
         const from = r.rings.start[b]!, to = r.rings.start[b + 1]!;
@@ -295,14 +297,16 @@ describe('building in small steps', () => {
 });
 
 describe('streets around the landmarks', () => {
-  const city = resolve('city');
-  it.runIf(existsSync(resolve(city, 'manifest.json')))('no model stands on a road with traffic', () => {
+  const cities = [resolve('city'), resolve('city/hayling')].filter((dir) => existsSync(resolve(dir, 'manifest.json')));
+  it.each(cities)('no model stands on a road with traffic: %s', (city) => {
     const roads = decodeRoads(readCity(resolve(city, 'roads.fpb')));
     const { start, xs, zs } = roads.lines;
     const foot = new Set<number>([ROAD.pedestrian, ROAD.footway, ROAD.cycleway, ROAD.path, ROAD.steps, ROAD.track, ROAD.rail]);
     // Known since the first models: berths and forecourts with a private drive that ends in them. The superstore stands on legs.
     // The road at Portchester station goes below the railway in reality. It is 437 m outside the area of the game.
     const known = new Set(['port-ferry', 'portsmouth-southsea-station', 'civic-offices', 'fratton-park', 'fratton-superstore', 'portchester-station']);
+    // Its columns stand below the road. tests/hayling-landmarks.test.ts measures that they end under the deck.
+    known.add('langstone-bridge');
     const others = built.filter((b) => !known.has(b.model.id));
     const bad = new Set<string>();
     for (let e = 0; e < roads.count; e++) {

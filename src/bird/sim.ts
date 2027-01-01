@@ -5,6 +5,7 @@
 import { Vector3 } from 'three';
 import type { Carrier, GameContext, PlayerMode, SnatchTarget, SurfaceHit, SurfaceKind } from '../core/contracts';
 import type { GameEvents } from '../core/events';
+import { inHayling } from '../core/areas';
 import { GROUND } from '../core/city';
 import { SPAWN } from '../core/geo';
 import { Rng } from '../core/rng';
@@ -17,7 +18,7 @@ import { LiftField } from './lift';
 import { hermite, Swoop } from './swoop';
 import { BACK, Feet, PADDLE, RUN, RUSH, WALK, type Step } from './walk';
 
-export type SimContext = Pick<GameContext, 'world' | 'env' | 'life' | 'events' | 'quality' | 'options' | 'city'>;
+export type SimContext = Pick<GameContext, 'world' | 'env' | 'life' | 'events' | 'quality' | 'options' | 'city'> & Partial<Pick<GameContext, 'areas'>>;
 
 const STEP = 1 / 60;
 const RADIUS = 0.42;
@@ -215,12 +216,22 @@ export class BirdSim {
     }
   }
 
+  private newLifts(): LiftField {
+    const { city, areas } = this.ctx, lifts = new LiftField(city ?? null);
+    areas?.whenHere((hayling) => lifts.add(hayling));
+    return lifts;
+  }
+
   private place(): void {
     this.started = true;
-    this.lifts = new LiftField(this.ctx.city ?? null);
+    this.lifts = this.newLifts();
     const { at, yaw } = this.ctx.options;
     if (yaw !== null) this.yaw = (yaw * Math.PI) / 180;
-    if (at) this.teleport(at[0], at[1], at[2], this.yaw);
+    const { areas } = this.ctx;
+    const island = at && areas && !areas.open && inHayling(at[0], at[2]);
+    // A start on Hayling Island waits on the tower until the island is there.
+    if (island) void areas.wake().then(() => this.teleport(at[0], at[1], at[2], this.yaw), (error: unknown) => console.warn(error));
+    if (at && !island) this.teleport(at[0], at[1], at[2], this.yaw);
     else {
       this.position.set(SPAWN.x, this.spawnHeight() + STAND, SPAWN.z);
       this.settle('roof', this.perch.label, null);
@@ -265,7 +276,7 @@ export class BirdSim {
 
   teleport(x: number, y: number, z: number, yaw = this.yaw): void {
     this.started = true;
-    this.lifts ??= new LiftField(this.ctx.city ?? null);
+    this.lifts ??= this.newLifts();
     const { y: top, kind, label } = this.ctx.world.surface(x, z, y + 0.6);
     this.yaw = wrapAngle(yaw);
     this.pitch = this.roll = this.yawRate = 0;

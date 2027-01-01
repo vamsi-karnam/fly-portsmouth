@@ -13,6 +13,8 @@ export const GROUND = {
   yard: 11, wood: 12, cemetery: 13, allotment: 14, rail: 15, playground: 16, dock: 17, saltmarsh: 18, promenade: 19,
   /** A deck on piles over water, and a floating pontoon in a marina. Both lie above the sea, not on the ground. */
   pier: 20, pontoon: 21,
+  /** Farmland. Only Hayling Island has it: the few fields of Portsmouth are allotments in its files. */
+  field: 22,
 } as const;
 
 export const ROAD = {
@@ -165,8 +167,8 @@ export interface RegionData {
   trees: { count: number; x: Float32Array; z: Float32Array; height: Float32Array; kind: Uint8Array };
 }
 
-const files = import.meta.glob('/city/*.fpb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
-const manifests = import.meta.glob('/city/manifest.json', { import: 'default', eager: true }) as Record<string, Manifest>;
+const files = import.meta.glob('/city/**/*.fpb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+const manifests = import.meta.glob('/city/**/manifest.json', { import: 'default', eager: true }) as Record<string, Manifest>;
 
 const scaled = (source: Column, scale: number): Float32Array => {
   const out = new Float32Array(source.length);
@@ -426,15 +428,16 @@ export class CityStore {
   places!: PlaceData;
   private readonly regions = new Map<string, Promise<RegionData>>();
 
-  constructor() {
-    const manifest = manifests['/city/manifest.json'];
-    if (!manifest) throw new Error('city/manifest.json is missing. Run tools/citydata/build_city.py.');
+  /** "folder" is the place of the files below /city, for an area other than Portsmouth: "hayling/". */
+  constructor(readonly folder = '') {
+    const manifest = manifests[`/city/${folder}manifest.json`];
+    if (!manifest) throw new Error(`city/${folder}manifest.json is missing. Run tools/citydata/build_city.py.`);
     this.manifest = manifest;
   }
 
   private url(name: string): string {
-    const url = files[`/city/${name}.fpb`];
-    if (!url) throw new Error(`city/${name}.fpb is missing`);
+    const url = files[`/city/${this.folder}${name}.fpb`];
+    if (!url) throw new Error(`city/${this.folder}${name}.fpb is missing`);
     return url;
   }
 
@@ -442,12 +445,21 @@ export class CityStore {
   async loadBase(onProgress?: (done: number, total: number) => void): Promise<void> {
     let done = 0;
     const step = <T>(value: T): T => (onProgress?.(++done, 4), value);
+    // Behind the title nobody sees the work. Hayling Island comes while the gull flies, so there each file waits for the next picture.
+    let turn = Promise.resolve();
+    const inTurn = <T>(value: T): T | Promise<T> => {
+      if (!this.folder) return value;
+      const mine = turn;
+      turn = mine.then(() => new Promise((resolve) => setTimeout(resolve, 16)));
+      return mine.then(() => value);
+    };
     [this.terrain, this.roads, this.ground, this.places] = await Promise.all([
-      loadContainer<{ fine: number[]; far: number[] }>(this.url('terrain')).then(decodeTerrain).then(step),
-      loadContainer<Record<string, unknown>>(this.url('roads')).then(decodeRoads).then(step),
-      loadContainer<Record<string, unknown>>(this.url('ground')).then(decodeGround).then(step),
-      loadContainer<{ names: string[] }>(this.url('places')).then(decodePlaces).then(step),
+      loadContainer<{ fine: number[]; far: number[] }>(this.url('terrain')).then(inTurn).then(decodeTerrain).then(step),
+      loadContainer<Record<string, unknown>>(this.url('roads')).then(inTurn).then(decodeRoads).then(step),
+      loadContainer<Record<string, unknown>>(this.url('ground')).then(inTurn).then(decodeGround).then(step),
+      loadContainer<{ names: string[] }>(this.url('places')).then(inTurn).then(decodePlaces).then(step),
     ]);
+    await inTurn(null);
   }
 
   hasRegion(i: number, j: number): boolean {
@@ -459,7 +471,7 @@ export class CityStore {
     const key = `${i}_${j}`;
     let promise = this.regions.get(key);
     if (!promise) {
-      promise = loadContainer<{ i: number; j: number }>(this.url(`region_${key}`)).then(decodeRegion).then(clearWays);
+      promise = loadContainer<{ i: number; j: number }>(this.url(`region_${key}`)).then(decodeRegion).then((r) => (this.folder ? r : clearWays(r)));
       promise.catch(() => this.regions.delete(key));
       this.regions.set(key, promise);
     }

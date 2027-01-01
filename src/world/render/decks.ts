@@ -1,5 +1,6 @@
 /** Piers on piles and floating pontoons, from the ground areas "pier" and "pontoon". One mesh for each square of the city. */
 import { Group, Mesh, type Material } from 'three';
+import { inHayling } from '../../core/areas';
 import { GROUND, type GroundData } from '../../core/city';
 import { ringOf, triangulate, type Ring } from '../build/polygon';
 import { SolidBuffer } from '../build/solid-buffer';
@@ -21,13 +22,16 @@ export class Decks {
   readonly group = new Group();
   /** Pontoons, each with the lowest water level that it follows. */
   private readonly floating: { mesh: Mesh; rest: number }[] = [];
+  /** Decks in the squares of Hayling Island. */
+  private readonly guests: Mesh[] = [];
 
-  constructor(ground: GroundData, world: CityQuery, material: Material) {
+  /** "owns" keeps the decks in the squares of one area. Those that another area takes over later are meshes of their own. */
+  constructor(ground: GroundData, world: CityQuery, material: Material, owns: (x: number, z: number) => boolean = () => true) {
     this.group.name = 'decks';
     const fixed = new Map<string, SolidBuffer>();
     const loose = new Map<string, SolidBuffer>();
     const square = (set: Map<string, SolidBuffer>, x: number, z: number, rest = 0): SolidBuffer => {
-      const key = `${Math.floor(x / SQUARE)}_${Math.floor(z / SQUARE)}_${rest}`;
+      const key = `${Math.floor(x / SQUARE)}_${Math.floor(z / SQUARE)}_${rest}_${inHayling(x, z) ? 1 : 0}`;
       let out = set.get(key);
       if (!out) set.set(key, (out = new SolidBuffer()));
       return out;
@@ -45,7 +49,7 @@ export class Decks {
         mx += ring[k * 2]! / n;
         mz += ring[k * 2 + 1]! / n;
       }
-      if (TAKEN.some(([x, z, r]) => Math.hypot(mx - x, mz - z) < r)) continue;
+      if (!owns(mx, mz) || TAKEN.some(([x, z, r]) => Math.hypot(mx - x, mz - z) < r)) continue;
       const sx = ring.filter((_, k) => !(k & 1)), sz = ring.filter((_, k) => k & 1);
       if (type === GROUND.pontoon) {
         const rest = restLevel(ring, world);
@@ -64,7 +68,7 @@ export class Decks {
     const add = (set: Map<string, SolidBuffer>, name: string, each?: (mesh: Mesh, rest: number) => void): void => {
       for (const [key, out] of set) {
         if (!out.count) continue;
-        const [i, j, rest] = key.split('_').map(Number) as [number, number, number];
+        const [i, j, rest, hayling] = key.split('_').map(Number) as [number, number, number, number];
         const built = out.build();
         // A deck belongs to the square of its middle, so it can reach over the border.
         const mesh = new Mesh(solidGeometry(built, bounds(i * SQUARE, j * SQUARE, SQUARE, built.yMin, built.yMax, 150)), material);
@@ -72,11 +76,20 @@ export class Decks {
         mesh.renderOrder = 3;
         mesh.name = `${name} ${key}`;
         this.group.add(mesh);
+        if (hayling) this.guests.push(mesh);
         each?.(mesh, rest);
       }
     };
     add(fixed, 'piers');
     add(loose, 'pontoons', (mesh, rest) => this.floating.push({ mesh, rest }));
+  }
+
+  /** Hayling Island brings its own decks. */
+  cede(): void {
+    for (const mesh of this.guests.splice(0)) {
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+    }
   }
 
   update(tide: number): void {

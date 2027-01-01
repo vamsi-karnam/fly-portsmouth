@@ -399,4 +399,31 @@ export const CATALOGUE: readonly LandmarkInfo[] = [
     text: 'The Romans built these walls about 1,700 years ago, and most of them still stand. The Normans put a keep in one corner. Henry V stayed here on his way to France in 1415.',
     link: 'https://www.english-heritage.org.uk/visit/places/portchester-castle/',
   },
+  // ------------------------------------------------------------------ Hayling Island, added on 1 January 2027
+  {
+    // Four 4.5-inch guns, two emplacements left: https://www.liberationroute.com/pois/1631/sinah-heavy-anti-aircraft-battery
+    // Six gunners of 219 Battery, 57th Heavy Anti-Aircraft Regiment, 17/18 April 1941: https://www.warmemorialsonline.org.uk/memorial/150699
+    id: 'sinah-battery', name: 'Sinah Common Battery', model: 'sinah-battery', kind: 'history', x: 6926, z: 590, radius: 170,
+    text: 'Four big guns stood here in the Second World War to defend Portsmouth. Two of their rings remain. A plaque remembers six gunners of 219 Battery, who died here in the night of 17 April 1941.',
+    link: 'https://www.discoverhayling.co.uk/heritage-trail',
+  },
+  {
+    // 60 by 18 m, broke its back when it was launched, three pieces: https://www.bsac.com/document/mulberry-70/2015-mulberry-70.pdf
+    id: 'mulberry-caisson', name: 'Mulberry Caisson', model: 'mulberry-caisson', kind: 'history', x: 5809, z: -397, radius: 260,
+    text: 'A concrete box as long as five buses, built in 1944 for a harbour that was towed to the D-Day beaches. This one broke before it could go. It has been in the water ever since, and gulls are very welcome.',
+    link: 'https://en.wikipedia.org/wiki/Mulberry_harbour',
+  },
+  {
+    // Protected since 4 February 1964: https://www.conservancy.co.uk/ . East Head belongs to the National Trust, Thorney Island lies to the north.
+    id: 'chichester-harbour', name: 'Chichester Harbour', model: 'chichester-harbour', kind: 'seaside', x: 11965.7, z: 842, radius: 190,
+    text: 'Sand, mud and sails, protected since 1964. Two black posts mark the landing at Black Point. Look across the water to the dunes of East Head, and north to Thorney Island. The mud is excellent, by the way.',
+    link: 'https://www.conservancy.co.uk/',
+  },
+  {
+    // Opened 1956: https://en.wikipedia.org/wiki/Langstone_Bridge . 29 spans: https://oldhampshiremapped.org.uk/hantsgaz/hantsgaz/s0003805.htm
+    // Railway bridge, 1867 to 1963: https://en.wikipedia.org/wiki/Hayling_Island_branch_line
+    id: 'langstone-bridge', name: 'Langstone Bridge', model: 'langstone-bridge', kind: 'travel', x: 9000, z: -4345, radius: 300,
+    text: 'The only road to Hayling Island crosses the water on 29 short spans, and has done since 1956. At low tide look to the west: the concrete feet of the old railway bridge still stand in a long line.',
+    link: 'https://en.wikipedia.org/wiki/Langstone_Bridge',
+  },
 ];

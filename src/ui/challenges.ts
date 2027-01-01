@@ -159,6 +159,7 @@ export class Challenges {
     this.stop(true);
     this.hideCard();
     this.ui.posters.hide();
+    this.ui.outings.clear();
     const { player } = this.ui.ctx;
     const [x, z, y] = c.start;
     const yaw = heading(c.towards[0] - x, c.towards[1] - z);
@@ -211,6 +212,7 @@ export class Challenges {
     this.hideCard();
     this.ui.postcards.hide();
     this.ui.posters.hide();
+    this.ui.outings.clear();
     this.armed = null;
     this.run = new Run(c);
     this.snacks = 0;

@@ -4,7 +4,7 @@ import upright from './fonts/fraunces.woff2?url';
 import { MovingSheet, SheetPainter, smallView, type SheetData, type SheetRegion } from './map-sheet';
 import type { View } from './map-data';
 
-export type SheetOrder = { data: SheetData } | { region: SheetRegion } | { view: View; ratio: number };
+export type SheetOrder = { data: SheetData } | { hayling: SheetData } | { region: SheetRegion; area: number } | { view: View; ratio: number };
 export interface SheetPicture {
   view: View;
   picture: ImageBitmap;
@@ -50,7 +50,10 @@ scope.onmessage = ({ data: order }) => {
     sheet = new MovingSheet(new SheetPainter(order.data), make);
     // After the first picture of the view, which is in the queue already.
     setTimeout(small, 60);
-  } else if ('region' in order) sheet?.painter.add(order.region);
+  } else if ('hayling' in order) {
+    sheet?.painter.addHayling(order.hayling);
+    setTimeout(small, 60);
+  } else if ('region' in order) sheet?.painter.add(order.region, order.area);
   else if (sheet) {
     const { view, canvas } = sheet.paint(order.view, order.ratio);
     send(canvas, view);

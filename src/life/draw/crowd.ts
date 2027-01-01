@@ -145,8 +145,22 @@ export class Crowd {
   }
 
   /** k = position between the last two steps of the simulation. */
-  people(people: People, k: number, dt: number, camera: Camera, shadows: Decals): void {
+  people(crowds: readonly People[], k: number, dt: number, camera: Camera, shadows: Decals): void {
     const eye = camera.position;
+    let scraps = 0;
+    for (const people of crowds) {
+      scraps += people.scraps.length;
+      this.some(people, k, dt, eye, shadows);
+    }
+    if (this.scraps.size <= scraps) return;
+    for (const [s, t] of this.scraps) {
+      if (crowds.some((people) => people.scraps.includes(s))) continue;
+      this.lose(t);
+      this.scraps.delete(s);
+    }
+  }
+
+  private some(people: People, k: number, dt: number, eye: Vector3, shadows: Decals): void {
     for (const p of people.people) {
       let v = this.views.get(p);
       if (!v) this.views.set(p, (v = new PersonView()));
@@ -181,13 +195,6 @@ export class Crowd {
       t.z = s.z;
       this.scraps.set(s, t);
       this.targets.push(t);
-    }
-    if (this.scraps.size > people.scraps.length) {
-      for (const [s, t] of this.scraps) {
-        if (people.scraps.includes(s)) continue;
-        this.lose(t);
-        this.scraps.delete(s);
-      }
     }
     people.things((t, key) => void this.show(5e9 + key, t.kind, t.x, t.y, t.z, t.yaw, 0, 0, 1, t.colour));
   }

@@ -1,4 +1,5 @@
 /** The sea: a bed of far water, single waves on the beach where they really break, and slaps against the harbour walls. */
+import { inHayling } from '../core/areas';
 import type { GameContext } from '../core/contracts';
 import type { Rng } from '../core/rng';
 import type { Bank } from './bank';
@@ -13,7 +14,10 @@ export function waveEnergy(exposure: number, wind: number, onshore: number): num
 }
 
 export class Sea {
-  readonly coast: CoastMap;
+  /** The shores near the ear: of Portsmouth, or of Hayling Island. */
+  coast: CoastMap;
+  private readonly city: CoastMap;
+  private island: CoastMap | null = null;
   private readonly bed: Bed;
   private near = -1;
   private shore: Shore = 'shingle';
@@ -28,7 +32,8 @@ export class Sea {
   private readonly groundType: (x: number, z: number) => number;
 
   constructor(audio: BaseAudioContext, private readonly bank: Bank, private readonly shots: Shots, private readonly out: AudioNode, private readonly ctx: GameContext, private readonly rng: Rng) {
-    this.coast = new CoastMap(ctx.city.ground);
+    this.coast = this.city = new CoastMap(ctx.city.ground);
+    ctx.areas.whenHere((hayling) => (this.island = new CoastMap(hayling.ground)));
     this.bed = new Bed(audio, bank, 'sea-bed', out);
     this.isWater = (x, z) => ctx.world.isWater(x, z);
     this.groundType = (x, z) => ctx.world.groundType(x, z);
@@ -36,7 +41,13 @@ export class Sea {
 
   update(dt: number, t: number, ear: Ear): void {
     const { env } = this.ctx;
-    const { coast, rng } = this;
+    const { rng } = this;
+    const near = this.island && inHayling(ear.x, ear.z) ? this.island : this.city;
+    if (near !== this.coast) {
+      this.coast = near;
+      this.look = 0;
+    }
+    const { coast } = this;
     const height = Math.max(0, ear.y - env.tide);
     this.look -= dt;
     if (this.look <= 0) {

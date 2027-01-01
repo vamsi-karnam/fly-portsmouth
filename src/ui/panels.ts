@@ -38,7 +38,7 @@ const LOAD: Record<PanelName, () => Promise<(ui: Ui) => Panel>> = {
   events: () => import('./event-panel').then((m) => m.eventPanel),
 };
 
-const FOCUS = ':is(button, a[href], input, [tabindex="0"]):not([tabindex="-1"], :disabled)';
+const FOCUS = ':is(button, a[href], input, summary, [tabindex="0"]):not([tabindex="-1"], :disabled)';
 const ARROWS: Record<string, Way> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 /** Pixels that the text moves in a second with the stick pushed all the way. */
 const SCROLL = 900;

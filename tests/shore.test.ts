@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { makeControls } from '../src/bird/flight';
 import { SWIM } from '../src/bird/gull/rest';
 import { BirdSim, type SimContext } from '../src/bird/sim';
+import { inHayling } from '../src/core/areas';
 import { CHUNK_SIZE, decodeGround, decodePlaces, decodeRoads, decodeTerrain } from '../src/core/city';
 import { EventBus } from '../src/core/events';
 import { CATALOGUE } from '../src/landmarks/catalogue';
@@ -16,6 +17,7 @@ import { groundAreas, prepare, typeRaster } from '../src/world/build/prepare';
 import { SolidBuffer } from '../src/world/build/solid-buffer';
 import { lakeBanks } from '../src/world/build/structures';
 import { CityQuery } from '../src/world/query';
+import { ownTriangles } from '../src/world/water';
 import { readCity } from './city-file';
 
 const CITY = resolve(import.meta.dirname, '../city');
@@ -53,6 +55,42 @@ describe.skipIf(!existsSync(resolve(CITY, 'manifest.json')))('land and water', (
       expect(world.collide(at, 0.4, n)).toBe(true);
       expect(at.y).toBeCloseTo(s.y + 0.4, 3);
     }
+  });
+
+  it('has one surface on each lake when Hayling Island joins, although both files know the lakes near the border', () => {
+    const there = (name: string) => readCity<never>(resolve(CITY, 'hayling', name));
+    const other = { terrain: decodeTerrain(there('terrain.fpb')), roads: decodeRoads(there('roads.fpb')), ground: decodeGround(there('ground.fpb')), places: decodePlaces(there('places.fpb')) } as unknown as Parameters<typeof prepare>[0];
+    const more = lakeMesh(findLakes(groundAreas(other.ground), prepare(other).coast, other.terrain));
+    /** Levels of all surfaces over a place. */
+    const levels = (parts: readonly (readonly [Float32Array, ArrayLike<number>])[], x: number, z: number) => parts.flatMap(([q, index]) => {
+      const out: number[] = [];
+      for (let i = 0; i < index.length; i += 3) {
+        const [a, b, c] = [index[i]! * 3, index[i + 1]! * 3, index[i + 2]! * 3];
+        const d = (m: number, n: number) => (q[n]! - q[m]!) * (z - q[m + 2]!) - (q[n + 2]! - q[m + 2]!) * (x - q[m]!);
+        const s = [d(a, b), d(b, c), d(c, a)];
+        if (s.every((v) => v > 0) || s.every((v) => v < 0)) out.push(q[a + 1]!);
+      }
+      return out;
+    });
+    const raw = [[mesh.position, mesh.index], [more.position, more.index]] as const;
+    const joined = [[mesh.position, ownTriangles(mesh, (x, z) => !inHayling(x, z))], [more.position, ownTriangles(more, inHayling)]] as const;
+    // The large lake on Sinah Common: with both files there were two surfaces, and the higher one covered the bank.
+    expect(levels(raw, 6903.1, 700.7).length).toBe(2);
+    expect(levels(joined, 6903.1, 700.7)).toEqual([expect.closeTo(2.54, 1)]);
+    let wet = 0;
+    for (let x = 4800.3; x < 7600; x += 23) for (let z = -6800.7; z < 1400; z += 29) {
+      const n = levels(joined, x, z).length;
+      expect(n, `${x},${z}`).toBeLessThan(2);
+      wet += n;
+    }
+    expect(wet).toBeGreaterThan(50);
+  });
+
+  it('lets the sea into the broken caisson in Langstone Harbour: the map has a coast line around it', () => {
+    const there = (name: string) => readCity<never>(resolve(CITY, 'hayling', name));
+    const base = { terrain: decodeTerrain(there('terrain.fpb')), roads: decodeRoads(there('roads.fpb')), ground: decodeGround(there('ground.fpb')), places: decodePlaces(there('places.fpb')) } as unknown as Parameters<typeof prepare>[0];
+    const { coast } = prepare(base), { x0, z0, step, nx } = base.terrain;
+    for (let x = 5780; x <= 5840; x += step) for (let z = -430; z <= -360; z += step) expect(coast[Math.round((z - z0) / step) * nx + Math.round((x - x0) / step)], `${x},${z}`).toBeLessThan(0);
   });
 
   it('floats at the level of the lake and not at the level of the sea', () => {

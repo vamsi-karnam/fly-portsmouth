@@ -8,7 +8,7 @@ import { isMotor, StreetIndex } from './city-index';
 import { bilinear, bilinearRow, triangleHeight, type HeightGrid } from './heights';
 import { levelTracks, liftRamps } from './railway';
 import { fillPolygon, stampLight, stampSegment, stampSigned, type Grid, type Rings } from './raster';
-import { groundColour, NATURAL, roadTone } from './ground-colours';
+import { areaColour, groundColour, NATURAL, roadTone } from './ground-colours';
 
 export interface BaseData {
   terrain: TerrainData;
@@ -58,6 +58,10 @@ export interface LampList {
   kind: Uint8Array;
 }
 export const LAMP_STRIDE = 5;
+
+/** Pool of light of a street lamp on the ground: radius in metres and strength. */
+export const lampPool = (kind: number, mpp: number): [radius: number, strength: number] => [Math.max(mpp * 1.6, kind === 1 ? 24 : 16), kind === 1 ? 0.75 : 0.5];
+export const lampByte = (light: number): number => Math.min(255, light * 150);
 
 /** How far from a quay wall the land level continues, and how far the drawn ground is cut. */
 export const SHELF = 14.5;
@@ -464,7 +468,7 @@ export function paintOverview(base: BaseData, areas: readonly Area[], coast: Flo
   }
   for (const a of areas) {
     if (a.z1 < grid.z0 || a.z0 > zEnd) continue;
-    const colour = groundColour(a.type);
+    const colour = areaColour(a);
     fillPolygon(grid, a.rings, 2, (y, xa, xb, cover) => {
       for (let x = xa; x <= xb; x++) {
         const q = (y * grid.w + x) * 4;
@@ -491,10 +495,9 @@ export function paintOverview(base: BaseData, areas: readonly Area[], coast: Flo
   }
   const light = new Float32Array(grid.w * grid.h);
   for (let i = 0; i < lamps.count; i++) {
-    const main = lamps.kind[i] === 1;
-    stampLight(light, grid, lamps.data[i * LAMP_STRIDE]!, lamps.data[i * LAMP_STRIDE + 2]!, Math.max(mpp * 1.6, main ? 24 : 16), main ? 0.75 : 0.5);
+    stampLight(light, grid, lamps.data[i * LAMP_STRIDE]!, lamps.data[i * LAMP_STRIDE + 2]!, ...lampPool(lamps.kind[i]!, mpp));
   }
-  for (let k = 0; k < light.length; k++) pixels[k * 4 + 3] = Math.min(255, light[k]! * 150);
+  for (let k = 0; k < light.length; k++) pixels[k * 4 + 3] = lampByte(light[k]!);
   return { grid, pixels };
 }
 

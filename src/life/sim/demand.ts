@@ -49,6 +49,8 @@ export const flowPerSecond = (hours: number, weekday: number): number => (traffi
 export interface Conditions {
   hours: number;
   weekday: number;
+  /** 0 = January. */
+  month?: number;
   /** mm/h */
   rain: number;
   temperature: number;

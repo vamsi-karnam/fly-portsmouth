@@ -98,6 +98,23 @@ describe('boats by the clock', () => {
     }
   });
 
+  it('the ferry to Hayling Island stays at its berth from Christmas Day to 3 January, and sails again on the 4th', () => {
+    const EASTNEY = { x: 5486, z: -128 }, ISLAND = { x: 5784, z: -93 };
+    const near = (boats: Boats) => only(boats, 'launch').reduce((a, b) => (far(a.pose, ISLAND) < far(b.pose, ISLAND) ? a : b));
+    for (const date of ['2026-12-25', '2026-12-28', '2027-01-01', '2027-01-03']) for (const clock of ['09:56', '16:01']) {
+      const boats = fleet(at(date, clock));
+      run(boats, at(date, clock), 2);
+      expect(far(near(boats).pose, ISLAND), `${date} ${clock}`).toBeLessThan(12);
+      expect(near(boats).v).toBe(0);
+    }
+    // 9:55 from Eastney on the first day after the break.
+    const t = at('2027-01-04', '09:54'), boats = fleet(t), ferry = near(boats);
+    run(boats, t, 2);
+    expect(far(ferry.pose, EASTNEY)).toBeLessThan(12);
+    run(boats, t + 2, 150);
+    expect(ferry.v).toBeGreaterThan(1);
+  });
+
   it('the harbour ferry lies at Gosport after the last boat, with nobody on board', () => {
     const boats = fleet(at('2026-12-31', '00:30'));
     const [ferry] = only(boats, 'harbourferry');

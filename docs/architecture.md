@@ -15,21 +15,33 @@ environment, life, bird, world, landmarks, decor and events, audio, screens. Sys
 | `src/env` | Portsmouth clock, sun, moon, tide model, live weather, averaged weather |
 | `src/world` | Terrain, ground, buildings, trees, street furniture, water, sky, light, weather effects, collision queries |
 | `src/landmarks` | Hand-made landmark models |
-| `src/festive` | Christmas decorations, the Bonfire Night display and the New Year fireworks. A small calendar decides, and the rest loads only in season or when the player watches an event |
+| `src/festive` | Christmas decorations, the Bonfire Night display and the New Year fireworks, and on Hayling Island (`island.ts`) the dinghy races, the Remembrance parade and the Christmas lights. A small calendar decides, and the rest loads only in season, near the gull, or when the player watches an event |
 | `src/bird` | Gull model and animation, flight, camera, keyboard and touch input, swoop, crosshair |
-| `src/rail` | Tracks, trains by the timetable, level crossing. It loads after the city |
-| `src/life` | Traffic, six bus routes, signals, people who keep clear of the walls, food, fish, boats, reactions |
+| `src/rail` | Tracks, trains by the timetable, level crossing, and the small seafront railway on Hayling Island. It loads after the city |
+| `src/life` | Traffic, bus routes, signals, people who keep clear of the walls, food, fish, boats, reactions. `town.ts` is one set of streets with everybody on them: the city and the island each have one |
+| `src/life/shore` | Seals, porpoises, dolphins, waders and windsurfers of Hayling Island. It loads with the island |
 | `src/audio` | Sound mix, effects, voices |
-| `src/ui` | Title, HUD, map, clock, menu, events to watch again, sources, postcards, challenges, posters of Pompey Billy, a small surprise, photo mode |
+| `src/ui` | Title, HUD, map (`map-layers.ts` has the groups of the list and of the pins), clock, menu, events to watch again, sources, postcards, challenges, trails and deeds on Hayling Island (`outing-rules.ts` has the rules, `outings.ts` the screens), posters of Pompey Billy, a small surprise, photo mode |
 | `tools/citydata` | Python build of the city files from open data |
 | `tools/rail` | Python build of the train tables from the printed timetable |
 | `tools/qa` | Screenshot and test tools |
-| `city` | Built city data (ODbL). See `docs/data-format.md` |
+| `city` | Built city data (ODbL), with Hayling Island in `city/hayling`. See `docs/data-format.md` |
 
 ## Frame and units
 
 Metres. `x` east, `y` up above Ordnance Datum, `z` south. Yaw 0 looks north, positive turns to the east.
 The sea surface is at `env.tide`. The Spinnaker Tower stands at x -69.35, z 64.43, and the gull starts on its top platform at y 170.5 (`SPAWN`).
+
+## Two areas, one world
+
+Hayling Island is an add-on with data files of its own. `src/core/areas.ts` decides who owns what, and everything else asks it:
+
+- `inHayling(x, z)` is for squares: ground, buildings, trees, sea bed, lamps, moored boats.
+- `livesInHayling(x, z)` is for everybody who moves. The line is the middle of the harbour mouth, so Eastney stays with the city.
+- The island loads when the gull comes nearer than 3.4 km (2.2 km at low quality), or when the player chooses a place there on the
+  map. Before that the files of Portsmouth show its edge. Then the city hands the squares over in one frame.
+- Both areas share the sea, the clock, the tide and the sky. The weather blends between four places (`src/env/field.ts`).
+- A car on a road of both areas passes from one town to the other at the line, with its speed and its place.
 
 ## How the speed is kept
 

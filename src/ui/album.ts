@@ -84,7 +84,7 @@ export function albumPanel(ui: Ui): Panel {
         button('Fly there', () => {
           ui.panels.close(true);
           ui.challenges.stop();
-          if (ui.started) flyTo(ui.ctx, l);
+          if (ui.started) flyTo(ui, l);
         }, { class: 'button', disabled: !ui.started }),
         h('span', { class: 'album-step' },
           button('', () => step(-1), { class: 'button', 'aria-label': 'Card before', disabled: had.length < 2 }, icon('left')),

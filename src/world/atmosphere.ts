@@ -52,6 +52,8 @@ export const shared = {
   /** Picture of the whole city whose alpha is the light of the street lamps, and its frame. See LAMP_MAP_GLSL. */
   tLamps: { value: dark as Texture },
   uLampFrame: { value: new Vector4(0, 0, 1, 1) },
+  /** The channel with the light: alpha in the picture of Portsmouth, red in the picture of both areas together. */
+  uLampPick: { value: new Vector4(0, 0, 0, 1) },
 } satisfies Record<string, IUniform>;
 
 /**
@@ -62,7 +64,8 @@ export const shared = {
 export const LAMP_MAP_GLSL = /* glsl */ `
 uniform sampler2D tLamps;
 uniform vec4 uLampFrame;
-float lampAt( vec2 p ) { return textureLod( tLamps, ( p - uLampFrame.xy ) * uLampFrame.zw, 0.0 ).a * 1.7; }
+uniform vec4 uLampPick;
+float lampAt( vec2 p ) { return dot( textureLod( tLamps, ( p - uLampFrame.xy ) * uLampFrame.zw, 0.0 ), uLampPick ) * 1.7; }
 `;
 
 // ---------------------------------------------------------------- fog for every material
@@ -259,7 +262,8 @@ export function updateAtmosphere(env: EnvironmentState, realTime: number, viewDi
 
   // Haze. The city fades at the view distance also in very clear air.
   a.density = Math.max(2.6 / Math.max(200, env.visibilityM), 0.95 / Math.max(9000, viewDistance * 1.4));
-  a.hazeHeight = env.visibilityM < 1500 ? 75 : env.visibilityM < 6000 ? 400 : 1100;
+  // Fog lies low, mist reaches higher, and clear air has its haze up to the clouds. The gull can fly from one into the other.
+  a.hazeHeight = mix(mix(75, 400, smooth(1100, 2200, env.visibilityM)), 1100, smooth(4500, 8500, env.visibilityM));
 
   a.flash = lightning(env, realTime);
   // The thunder waits for this: sound is slower than light.

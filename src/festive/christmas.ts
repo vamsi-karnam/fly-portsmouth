@@ -1,5 +1,5 @@
 /**
- * Christmas decorations, 18 November to 5 January.
+ * Christmas decorations of Portsmouth, 18 November to 5 January, and the same kit for the few lights of Hayling Island.
  *
  * Each place has all its bulbs from the start, because the lights are seen from far away, and a simple shape. The full
  * shape is built in small steps when the gull comes near. Nothing here is a real light source: bulbs are points, and the
@@ -188,14 +188,15 @@ export class Christmas implements FestivePart {
   private homes: Homes | null = null;
   private time = 0;
 
+  /** Each area has its own decorations and its own dates. The markets, the shows and the windows of the homes belong to the city. */
+  constructor(private readonly area: 'city' | 'island' = 'city') {}
+
   async init(ctx: GameContext): Promise<void> {
     this.root.name = 'christmas';
     const warm = samples();
     const world = ctx.world as World;
     await world.prepareToDraw(ctx, warm);
-    // Two more files, so that no single one is large.
-    const [{ centre }, { streets }, { Homes }] = await again(() => Promise.all([import('./christmas/centre'), import('./christmas/streets'), import('./christmas/homes')]));
-    for (const place of [...centre, ...streets]) {
+    for (const place of await this.places()) {
       const kit = this.kit(place, false, ctx);
       for (const part of place.parts) {
         part(kit);
@@ -216,7 +217,15 @@ export class Christmas implements FestivePart {
       this.entries.push(entry);
       await pause();
     }
-    this.root.add((this.homes = new Homes()).points);
+    if (this.homes) this.root.add(this.homes.points);
+  }
+
+  private async places(): Promise<readonly Place[]> {
+    if (this.area === 'island') return (await again(() => import('./christmas/hayling'))).hayling;
+    // Two more files, so that no single one is large.
+    const [{ centre }, { streets }, { Homes }] = await again(() => Promise.all([import('./christmas/centre'), import('./christmas/streets'), import('./christmas/homes')]));
+    this.homes = new Homes();
+    return [...centre, ...streets];
   }
 
   private kit(place: Place, hi: boolean, { world }: GameContext): Decor {
@@ -250,7 +259,7 @@ export class Christmas implements FestivePart {
   show(on: boolean, ctx: GameContext): void {
     const { player, scene, env } = ctx;
     // The people of the city walk round the marquee.
-    (ctx.life as GameContext['life'] & { closeWays?(outlines: readonly (readonly number[])[]): void }).closeWays?.(on ? this.entries.flatMap(({ place }) => (place.shut ? [place.shut] : [])) : []);
+    if (this.area === 'city') (ctx.life as GameContext['life'] & { closeWays?(outlines: readonly (readonly number[])[]): void }).closeWays?.(on ? this.entries.flatMap(({ place }) => (place.shut ? [place.shut] : [])) : []);
     if (on) {
       scene.add(this.root);
       for (const e of this.entries) lift(e, e.place.water ? env.tide : 0);
@@ -268,11 +277,13 @@ export class Christmas implements FestivePart {
     const low = level === 'low';
     const reach = level === 'high' ? 1 : level === 'medium' ? 0.8 : 0.5;
     mood.uTwinkle.value = this.calm.matches ? 0 : 1;
-    // The lamps of the huts go on and off softly.
-    this.wanted.set(within(env.hours, MARKET_HOURS) ? 1 : 0, within(env.hours, QUAY_HOURS) ? 1 : 0);
-    mood.uOpen.value.lerp(this.wanted, Math.min(1, dt * 1.5));
-    mood.uShow.value = showAmount(env.hours);
-    if (mood.uShow.value > 0) showColours(this.time, mood.uShowA.value, mood.uShowB.value);
+    if (this.area === 'city') {
+      // The lamps of the huts go on and off softly.
+      this.wanted.set(within(env.hours, MARKET_HOURS) ? 1 : 0, within(env.hours, QUAY_HOURS) ? 1 : 0);
+      mood.uOpen.value.lerp(this.wanted, Math.min(1, dt * 1.5));
+      mood.uShow.value = showAmount(env.hours);
+      if (mood.uShow.value > 0) showColours(this.time, mood.uShowA.value, mood.uShowB.value);
+    }
 
     this.homes?.update(ctx);
     let busy = false;

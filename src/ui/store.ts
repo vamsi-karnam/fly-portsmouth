@@ -29,6 +29,8 @@ export interface Settings {
   bubbles: boolean;
   /** Christmas decorations, the Bonfire Night display and the New Year fireworks, in their season. */
   decor: boolean;
+  /** Groups that the map shows (map-layers.ts). */
+  map: string[];
 }
 
 export interface Progress {
@@ -40,6 +42,8 @@ export interface Progress {
   photos: string[];
   /** Posters of Pompey Billy that the player has found. */
   posters: string[];
+  /** Outing id to the parts that are done: stops, boards, animals, meals. */
+  outings: Record<string, string[]>;
   /** The lost passport was found once. Until then nothing speaks of it. */
   passport: boolean;
   bestScore: number;
@@ -54,8 +58,8 @@ export interface Save {
   progress: Progress;
 }
 
-export const defaultSettings = (): Settings => ({ quality: 'auto', volume: 0.8, muted: false, invert: true, distance: 1, daylight: false, bubbles: true, decor: true });
-export const defaultProgress = (): Progress => ({ postcards: {}, challenges: {}, photos: [], posters: [], passport: false, bestScore: 0, bestCombo: 0, hints: [] });
+export const defaultSettings = (): Settings => ({ quality: 'auto', volume: 0.8, muted: false, invert: true, distance: 1, daylight: false, bubbles: true, decor: true, map: ['postcards'] });
+export const defaultProgress = (): Progress => ({ postcards: {}, challenges: {}, photos: [], posters: [], outings: {}, passport: false, bestScore: 0, bestCombo: 0, hints: [] });
 
 type Loose = Record<string, unknown>;
 const object = (v: unknown): Loose => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Loose) : {});
@@ -81,6 +85,8 @@ export function readSave(text: string | null): Save {
     const { best, medal } = object(value);
     if (typeof best === 'number' && Number.isFinite(best)) challenges[id] = { best, medal: MEDALS.includes(medal as Medal) ? (medal as Medal) : null };
   }
+  const outings: Progress['outings'] = {};
+  for (const [id, value] of Object.entries(object(p.outings))) if (words(value).length) outings[id] = words(value);
   return {
     v: SAVE_VERSION,
     settings: {
@@ -92,9 +98,10 @@ export function readSave(text: string | null): Save {
       daylight: flag(s.daylight, normal.daylight),
       bubbles: flag(s.bubbles, normal.bubbles),
       decor: flag(s.decor, normal.decor),
+      map: Array.isArray(s.map) ? words(s.map) : normal.map,
     },
     progress: {
-      postcards, challenges,
+      postcards, challenges, outings,
       bestScore: number(p.bestScore, 0, 0, 1e9),
       bestCombo: number(p.bestCombo, 0, 0, 1e6),
       hints: words(p.hints), photos: words(p.photos), posters: words(p.posters), passport: flag(p.passport, false),
