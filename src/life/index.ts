@@ -457,6 +457,7 @@ export class Life implements GameSystem, LifeApi {
     const c = this.conditions;
     c.hours = env.hours;
     c.weekday = env.weekday;
+    c.month = env.now.getUTCMonth();
     c.rain = env.rain;
     c.temperature = env.temperatureC;
     c.cloud = env.cloudCover;

@@ -23,5 +23,10 @@ export const ALONE: Part = { first: 0, owns: () => true, routes: ROUTES };
 const ISLAND = 5735;
 /** On the beach or its promenade: sun hats, ice cream, chips. */
 export const onShore = (x: number, z: number): boolean => z > (x > ISLAND ? 1080 : 1450);
+/**
+ * From 1 May to 30 September no dog may be on the main beach of the island, from the fair to the pub at its west end: order of Havant Borough
+ * Council, with a map. It ends on 30 April 2027 and the next one is not out yet, so the game goes on with the same dates.
+ */
+export const dogsAllowed = (x: number, z: number, month: number): boolean => month < 4 || month > 8 || x < 7530 || x > 8210 || z < 1112;
 /** On the grass behind the beach, where people sit on a towel. In other parks they do not. */
 export const onCommon = (x: number, z: number): boolean => z > (x > ISLAND ? 1080 : 1150);

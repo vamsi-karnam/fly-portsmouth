@@ -9,7 +9,7 @@ import { Rng } from '../../core/rng';
 import { TOUCH } from './bends';
 import { footLevel, jogLevel, ramp, type Conditions } from './demand';
 import { mealAt, type Meal } from './kitchens';
-import { ALONE, type Part } from './part';
+import { ALONE, dogsAllowed, type Part } from './part';
 import { clamp, wrapAngle } from './path';
 import { dress, isChild, Person, sportswear, taste, type Arms, type Food, type Look, type Taste } from './person';
 import type { Slot, Spot, Spots, Thing } from './spots';
@@ -249,6 +249,14 @@ export class People {
     return 0;
   }
 
+  /** A path along a beach that is closed to dogs now. The middle of the path counts. */
+  private dogFree(e: number): boolean {
+    const { ways, c } = this;
+    if (!ways.isFoot(e)) return false;
+    const { start, xs, zs } = ways.roads.lines, m = (start[e]! + start[e + 1]!) >> 1;
+    return !dogsAllowed(xs[m]!, zs[m]!, c?.month ?? 0);
+  }
+
   /** Puts a new person or group on a way. Used by the tests too. */
   spawnAt(e: number, side: 1 | -1, at: number, sample = -1, jogs = false): number {
     const { rng, ways } = this;
@@ -310,7 +318,7 @@ export class People {
       }
       if (!p.cart || rng.chance(0.4)) n += this.friend(p, dress(rng, t, 'child'), 0.62, 0.1);
       pace = rng.range(1.05, 1.25);
-    } else if (kind < 0.34) {
+    } else if (kind < 0.34 && !this.dogFree(e)) {
       p.dog = true;
       p.habit = 'lead';
     } else if (kind < (wide ? 0.62 : 0.4)) {
@@ -575,7 +583,7 @@ export class People {
     const exits = ways.waysOn(from, p.side, this.levels);
     let sum = 0;
     for (const x of exits) {
-      if (!this.footing.firm(x.end >> 1)) x.weight = 0;
+      if (!this.footing.firm(x.end >> 1) || (p.dog && this.dogFree(x.end >> 1))) x.weight = 0;
       else if (p.goal) {
         // The shortest way to the goal wins nearly always.
         const far = x.end & 1 ? ways.roads.a[x.end >> 1]! : ways.roads.b[x.end >> 1]!;

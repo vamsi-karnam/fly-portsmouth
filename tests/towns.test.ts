@@ -177,6 +177,24 @@ describe.skipIf(!hasCity)('Hayling Island', () => {
     expect(on(8)).toBe(0);
   });
 
+  it('no dog walks along the main beach from May to September', () => {
+    const dogs = (month: number) => {
+      const { people } = town(island, 11, ISLAND), c = { ...at(12, 6), temperature: 14, month }, viewer = { x: 7890, z: 1130, ...nobody };
+      let n = 0;
+      for (let i = 0; i < 30 * 90; i++) {
+        // New people come all the time, so many have the chance to bring a dog.
+        if (i % 450 === 0) people.clear();
+        people.populate(viewer, 200, 90, c, 1 / 30, i % 450 < 60 ? 6 : 0);
+        people.step(1 / 30);
+        if (i % 90 === 0) for (const p of people.people) if (p.dog && p.x > 7600 && p.x < 8150 && p.z > 1115 && !p.spot) n++;
+      }
+      return n;
+    };
+    expect(dogs(3)).toBeGreaterThan(0);
+    for (const month of [4, 8]) expect(dogs(month), `month ${month}`).toBe(0);
+    expect(dogs(9)).toBeGreaterThan(0);
+  });
+
   it('parked cars of both towns never share a place', () => {
     const height = { height: () => 2, road: () => 2 }, all: { x: number; z: number; part: number }[] = [];
     for (const [k, [s, part]] of ([[city, CITY], [island, ISLAND]] as const).entries()) {
