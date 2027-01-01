@@ -32,6 +32,11 @@ export interface WindMix {
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const BEATS = 6;
+/**
+ * Level of the air that rushes past the head, and of the weather wind. The wind plays for the whole flight, so it stays
+ * behind the wing beats and lets the sea and the streets through. With 1 for both it was about 20 dB louder than the city.
+ */
+const AIR = 0.28, WEATHER = 0.45;
 
 /** Any other beat than the last one. */
 export const nextBeat = (last: number, rng: Rng): number => (last + 1 + rng.int(BEATS - 1)) % BEATS;
@@ -48,14 +53,14 @@ export function windMix(s: FlightState, t: number): WindMix {
   // Wind profile over a town: slow between the houses, about 1.6 times the 10 m value at the tower top.
   const profile = Math.min(1.7, Math.max(0.35, (Math.max(1, s.height) / 10) ** 0.2));
   const w = clamp01(((s.wind + (Math.max(s.gust, s.wind) - s.wind) * gustiness(t)) * profile) / 26);
-  const near = s.first ? 1.2 : 1;
+  const near = s.first ? 1.2 * AIR : AIR;
   return {
     rush: near * 1.35 * v ** 1.6,
     rushHertz: (290 + 620 * v) * (1 - 0.2 * s.wet),
     roar: near * 2.4 * clamp01((s.airspeed - 13) / 25) ** 1.5,
     whistle: near * 0.1 * clamp01((s.airspeed - 21) / 17) ** 1.6,
     whistleHertz: 1500 + 900 * v + 160 * Math.sin(t * 2.1),
-    weather: 0.09 + 1.05 * w ** 1.35,
+    weather: WEATHER * (0.09 + 1.05 * w ** 1.35),
     weatherHertz: 210 + 420 * w + 90 * gustiness(t * 1.7 + 11),
   };
 }
