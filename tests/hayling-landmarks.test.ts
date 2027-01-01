@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { chunkInHayling, inHayling } from '../src/core/areas';
 import { CHUNK_SIZE } from '../src/core/city';
 import { CATALOGUE } from '../src/landmarks/catalogue';
-import { BOARDS, place, STOPS } from '../src/landmarks/hayling-places';
+import { BOARDS, place, STOPS, WAR_MEMORIAL } from '../src/landmarks/hayling-places';
 import { GROUPS, HAYLING, Landmarks } from '../src/landmarks/index';
 import { Kit } from '../src/landmarks/kit';
 import { clue, districtOf } from '../src/ui/clues';
@@ -217,6 +217,12 @@ describe('cards, boards and stops', () => {
       expect(Math.max(...here.map((s) => s.top)) - ground, p.id).toBeGreaterThan(1.9);
       expect(Math.max(...here.map((s) => s.top)) - ground, p.id).toBeLessThan(2.4);
     }
+  });
+
+  it('has the war memorial all year, on free ground beside the road', () => {
+    const { lo, hi } = get('hayling-war-memorial'), { x, z } = WAR_MEMORIAL;
+    for (const kit of [lo, hi]) expect(topAt(kit.solids, x, z) - world.groundHeight(x, z)).toBeCloseTo(2.5, 1);
+    for (const [dx, dz] of [[0, 0], [-0.9, -0.9], [0.9, -0.9], [0.9, 0.9], [-0.9, 0.9]] as const) expect(world.surface(x + dx, z + dz, 60).kind).toBe('ground');
   });
 
   it('follows the line of the old railway from north to south', () => {

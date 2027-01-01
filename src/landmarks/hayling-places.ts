@@ -75,6 +75,12 @@ export const STOPS: readonly Stop[] = [
   },
 ];
 
+/**
+ * The war memorial in St Mary's Road. In the map it is a point, https://www.openstreetmap.org/ , "Hayling Island War Memorial".
+ * The stone stands 3.6 m in front of it, because the game has the garden wall of the house there. The Remembrance parade comes here.
+ */
+export const WAR_MEMORIAL = { x: 9202.3, z: 161.3 } as const;
+
 /** One entry by its name. A wrong name is an error in the code. */
 export function place<T extends { id: string }>(list: readonly T[], id: string): T {
   const found = list.find((entry) => entry.id === id);

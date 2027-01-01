@@ -79,7 +79,7 @@ export function sourcesPanel(): Panel {
       h('li', null, 'Of about 26,000 trees, about 3,500 are mapped. The others come from the survey.'),
       h('li', null, 'The times of the traffic lights are invented.'),
       h('li', null, 'The ferries to Gosport, Hayling Island and the Isle of Wight and the hovercraft follow their published timetables. The large ferries follow one typical week. The trains follow their published timetable; many platforms and the number of cars are estimates. The buses follow eight real routes and their usual intervals. All other ships and boats suit the harbour, but are not real movements.'),
-      h('li', null, 'On Hayling Island the number of seals, the food hours of the pubs and the days of the small railway are real. Which dolphin or windsurfer comes, and when, is invented.'),
+      h('li', null, 'On Hayling Island the number of seals, the food hours of the pubs and the days of the small railway are real. Which dolphin or windsurfer comes, and when, is invented. The dates of Race Week and the time and way of the Remembrance parade are real, and every boat and person in them is invented.'),
       h('li', null, 'Live values can be late or missing. Please do not use the game for navigation.')),
 
     h('h3', null, 'Not official'),

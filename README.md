@@ -99,18 +99,22 @@ you will find out about. Start opens the menu and Select opens the map.
 - Come at Christmas: from 18 November to 5 January the city has its lights, trees and market. On Bonfire Night there are
   fireworks over Southsea Common. And be here at midnight on New Year's Eve: from 00:00 GMT on 1 January the whole sky over
   the city lights up for two minutes. "Skip" at the lower right ends it.
-- Missed one? The button "Events" in the settings plays New Year, Bonfire Night or a Christmas evening at any time of the year,
-  then brings you back. The switch next to it, "Decor and events", turns all of it off.
+- Missed one? The button "Events" in the settings plays New Year, Bonfire Night, a Christmas evening or the Race Week of Hayling Island
+  at any time of the year, then brings you back. The switch next to it, "Decor and events", turns all of it off.
 - Spend a day on Hayling Island. Follow the old Hayling Billy railway to its last station, read the boards of the Second World War
   trail, and look for seals at low tide. Porpoises and dolphins come when they like. Take chips from the guests of a pub at breakfast, at
   lunch and at dinner, when the kitchen is really open.
 - On a bright day with a good breeze, land on the board of a windsurfer and see how long you stay on it. Or stand on the little ferry from
   Eastney and let it carry you across.
+- Watch the dinghies race in Chichester Harbour: hundreds of them in Race Week in August, and a few on Wednesday evenings and Sundays
+  in the season. In December look for the lights of Mengham and the lit yew in Northney.
 - Move the clock and fly at sunrise, or come back in a storm.
 
 ![The gull at HMS Warrior, with the postcard that it has just collected](docs/pictures/postcard.jpg)
 
 ![A ride on the roof of a bus at The Hard](docs/pictures/ride.jpg)
+
+![The gull among the dinghies of Race Week in Chichester Harbour, off Hayling Island](docs/pictures/race-week.jpg)
 
 ## How real is it?
 
@@ -127,7 +131,7 @@ you will find out about. Start opens the menu and Select opens the map.
 | The small seafront railway on Hayling Island | Its published days and times, and its track on the map |
 | Seals in the two harbours | Public counts for each month, and the tide |
 | Pub food on Hayling Island | The published hours of the kitchens |
-| Christmas lights, Bonfire Night | Public reports, pictures and dates of the real ones |
+| Christmas lights, Bonfire Night, Race Week, the Remembrance parade on Hayling Island | Public reports, pictures and dates of the real ones |
 | New Year fireworks | Our own party. No real display is copied |
 | How many vehicles of each type | Department for Transport counts for 2025 |
 

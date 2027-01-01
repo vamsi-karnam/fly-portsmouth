@@ -15,7 +15,7 @@ environment, life, bird, world, landmarks, decor and events, audio, screens. Sys
 | `src/env` | Portsmouth clock, sun, moon, tide model, live weather, averaged weather |
 | `src/world` | Terrain, ground, buildings, trees, street furniture, water, sky, light, weather effects, collision queries |
 | `src/landmarks` | Hand-made landmark models |
-| `src/festive` | Christmas decorations, the Bonfire Night display and the New Year fireworks. A small calendar decides, and the rest loads only in season or when the player watches an event |
+| `src/festive` | Christmas decorations, the Bonfire Night display and the New Year fireworks, and on Hayling Island (`island.ts`) the dinghy races, the Remembrance parade and the Christmas lights. A small calendar decides, and the rest loads only in season, near the gull, or when the player watches an event |
 | `src/bird` | Gull model and animation, flight, camera, keyboard and touch input, swoop, crosshair |
 | `src/rail` | Tracks, trains by the timetable, level crossing, and the small seafront railway on Hayling Island. It loads after the city |
 | `src/life` | Traffic, bus routes, signals, people who keep clear of the walls, food, fish, boats, reactions. `town.ts` is one set of streets with everybody on them: the city and the island each have one |

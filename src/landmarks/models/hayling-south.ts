@@ -1,6 +1,6 @@
-/** South of Hayling Island: St Mary's Church, the COPP Memorial, trail boards, the last station and the piles at Black Point. */
+/** South of Hayling Island: St Mary's Church, the war memorial, the COPP Memorial, trail boards, the last station and the piles at Black Point. */
 import { Kit, STONE, type Model, type P2, type P3 } from '../kit';
-import { BOARDS, place, STOPS } from '../hayling-places';
+import { BOARDS, place, STOPS, WAR_MEMORIAL } from '../hayling-places';
 import { broachSpire, GREY_METAL, headstones, lancet, stationSign, TARRED, trailBoard, TURF, WEED } from '../hayling-parts';
 import { arch, DARK, leanTo, WHITE } from '../parts';
 import { BATH, buttress, gothic } from '../town-parts';
@@ -124,6 +124,18 @@ function copp(b: Kit): void {
   }
 }
 
+// ---------------------------------------------------------------- the war memorial
+/**
+ * The map knows the place of the memorial, but not its form, and nobody has published one that we may use. So this is a plain
+ * pillar of pale stone on two steps, without names and without a cross.
+ */
+function warMemorial(b: Kit): void {
+  const g = 7;
+  b.solid('War memorial').paint(0xb9b3a4, STONE, 0.7);
+  for (const [w, h, y] of [[1.7, 0.38, -0.2], [1.25, 0.2, 0.18], [0.72, 0.5, 0.38], [0.5, 1.55, 0.88], [0.62, 0.1, 2.43]] as const) b.box(0, g + y, 0, w, h, w);
+  b.solid(null);
+}
+
 // ---------------------------------------------------------------- the end of the line
 /** The goods shed from about 1901 is a theatre now: https://www.hiads.org.uk/about-us/our-history . The sign is modelled, the trail does end here. */
 const LAST = place(STOPS, 'last-station');
@@ -162,6 +174,7 @@ export const models: Model[] = [
       trailBoard(b, STONE_BOARD.x - COPP.x, 5.18, STONE_BOARD.z - COPP.z, STONE_BOARD.yaw);
     },
   },
+  { id: 'hayling-war-memorial', ...WAR_MEMORIAL, size: 3, build: warMemorial },
   { id: 'trail-board-inn', x: INN.x, z: INN.z, size: 3, build: (b) => trailBoard(b, 0, 4.73, 0, INN.yaw) },
   { id: 'trail-board-eastoke', x: EASTOKE.x, z: EASTOKE.z, size: 3, build: (b) => trailBoard(b, 0, 5.5, 0, EASTOKE.yaw) },
   { id: 'hayling-last-station', x: LAST.x, z: LAST.z, size: 12, build: lastStation },

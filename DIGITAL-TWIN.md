@@ -54,6 +54,9 @@ The third column uses six words:
 | Christmas lights, trees and market, 18 November to 5 January | Public reports and pictures of the real ones | Modelled |
 | Bonfire Night fireworks on Southsea Common | Date, time and length announced by the council; the show itself is our own | Published, and invented |
 | New Year fireworks over the whole city | Our own idea, from midnight GMT | Invented |
+| Dinghy races in Chichester Harbour | Calendar of the sailing club and reports of the races; each boat sails by rule | Published, and modelled |
+| Remembrance parade on Hayling Island | Day, start and way from the council's notices | Published, and modelled |
+| Christmas lights on Hayling Island, first Saturday of December to 6 January | Public reports of the last two years | Modelled |
 | Gull calls | Recordings of real herring gulls | Measured |
 | All other sounds, and all voices | Made by code, and by a speech model | Invented |
 
@@ -470,7 +473,7 @@ In real life everybody is asked to stay 100 metres away from seals on the mud. I
 | Mulberry Caisson | Its place, direction, walls and heights in the survey | The broken edges and the lean of the three pieces |
 | Chichester Harbour, at Black Point | The coast, the sailing club, the landing posts | The ground of the boat park |
 | Langstone Bridge | The line of the road, 29 spans, and nearly 50 concrete feet of the old railway bridge | The shape of the columns, the wear of the feet |
-| The old signal, the halt, the mill, the church with its yew, the memorial to the beach scouts | Position and outline | Small parts: the arm and the ladder of the signal, windows, headstones, benches, the limbs of the yew |
+| The old signal, the halt, the mill, the church with its yew, the war memorial, the memorial to the beach scouts | Position and outline | Small parts: the arm and the ladder of the signal, windows, headstones, benches, the limbs of the yew |
 
 **What is not there:** the summer boat to East Head, kite surfers, the inside of the seafront theatre, and a tide gauge for Langstone. The gauge of Portsmouth counts for both harbours. In reality the tide at the head of a harbour comes a little later than at its mouth.
 
@@ -478,9 +481,9 @@ In real life everybody is asked to stay 100 metres away from seals on the mud. I
 
 ## Christmas, New Year and Bonfire Night
 
-The city celebrates three times a year. All three follow the clock of the game, so they come and go with the real date. If you prefer the city without them, switch off **Decor and events** in the menu. This one switch takes away the decorations and the fireworks.
+The city celebrates three times a year. All three follow the clock of the game, so they come and go with the real date. Hayling Island has [dates of its own](#events-on-hayling-island). If you prefer the map without them, switch off **Decor and events** in the menu. This one switch takes away the decorations, the fireworks, the races and the parade.
 
-The button **Events** beside that switch plays them again at any time of the year. The clock goes to the nearest real date, so it is the same show with the same decorations, and it ends with **Back to now** (or **Skip** at New Year). Three things are different from the real evening: the weather is always dry, with the usual temperature and wind of the month; the clock stands still while the game is paused; and the gull starts on a roof with a good view. For any other date, open the game with a date and a time in its address, for example `?time=2026-12-20T18:00`.
+The button **Events** beside that switch plays the three of them and the Race Week of Hayling Island again at any time of the year. The clock goes to the nearest real date, so it is the same show with the same decorations, and it ends with **Back to now** (or **Skip** at New Year). Three things are different from the real evening: the weather is always dry, with the usual temperature and wind of the month; the clock stands still while the game is paused; and the gull starts on a roof with a good view, or at Race Week on the boat of the race committee. For any other date, open the game with a date and a time in its address, for example `?time=2026-12-20T18:00`.
 
 ### Christmas, 18 November to 5 January
 
@@ -514,7 +517,25 @@ On the evening of the council's display the game shows fireworks over Southsea C
 
 The bang arrives later than the flash, by the distance divided by 343 metres per second, as it does outside. With *reduced motion* set on your device, the fireworks are fewer and slower, and nothing twinkles or blinks.
 
-**Where to look:** [calendar.ts](src/festive/calendar.ts), [src/festive/christmas](src/festive/christmas), [src/festive/new-year](src/festive/new-year), [src/festive/bonfire](src/festive/bonfire), [events.ts](src/ui/events.ts)
+### Events on Hayling Island
+
+They load only when the island is there and the gull is near enough to see them.
+
+| Event | Real | What we changed or guessed |
+|---|---|---|
+| Race Week, off Sandy Point in Chichester Harbour | The dates: 10 to 14 August 2026, and 16 to 20 August 2027, which the club still calls provisional. The first start at 10:00 on the first day, and about 270 boats on that day in 2026. No rule for the date is published, so a year that is not in our table has no Race Week. | The later starts, the course and the end of the day. 270 boats sail at high quality, 150 at medium and 70 at low. They copy no real class of boat and have no names or numbers, and nobody counts the results. |
+| Club races at the same place | Wednesday evenings from April to early September and Sundays from March to December, with the Sunday start near high water | The start on Wednesdays is always at 18:30, and one day in six has no race, because the club says "most". There are 9 to 14 boats. |
+| Remembrance parade, second Sunday of November | It leaves Hollow Lane at 10:40, goes along Elm Grove to the war memorial in St Mary's Road, and on to St Mary's Church. The same in the notices of 2022, 2024 and 2025. | The pace, the order, the 20 to 36 people and the end. We know the place of the memorial but not its form, so a plain stone stands there all year, a few metres beside the mapped point. |
+| Christmas lights in Mengham | That there are lights in the village centre, and that they came on on the first Saturday of December in 2025 | Nine strings over Elm Grove and Mengham Road, and the same first day for other years |
+| The Tree of Light in Northney | A yew in the churchyard of St Peter's, lit until 6 January | The number of bulbs and the way they go round. We took the one yew of this churchyard that a register of old yews knows. |
+
+**The boats race by rule, not by script.** Each one tacks up against the wind of the moment and comes back with it, keeps the marks on its left, gives way to the others and stays in deep water. They come out only by day, in good sight and in a wind between 1.5 and 12.5 metres per second, and go home when the weather turns. Race Week from the **Events** list always has enough wind to sail.
+
+**The parade is quiet.** It has no score, no joke and nothing for the gull to take. At eleven nobody moves for two minutes, and then they lay the wreaths, which stay until the end of the day. The cars wait for them.
+
+The New Year fireworks belong to the city, and you can see them from the island across the harbour. The island has more in real life than the game shows: the carnival, the kite festival, the swim on Boxing Day and the fireworks of the funfair are not there.
+
+**Where to look:** [calendar.ts](src/festive/calendar.ts), [island.ts](src/festive/island.ts), [src/festive/christmas](src/festive/christmas), [src/festive/new-year](src/festive/new-year), [src/festive/bonfire](src/festive/bonfire), [src/festive/racing](src/festive/racing), [src/festive/parade](src/festive/parade), [events.ts](src/ui/events.ts)
 
 ## Sound and voices
 
@@ -539,7 +560,7 @@ In short, these things are invented or missing:
 
 - **No live positions.** No boat, bus, train, aircraft or car in the game shows where a real one is now.
 - **No real people.** Nobody is counted, tracked or copied.
-- **No other events.** Apart from Christmas, New Year and Bonfire Night, the game knows nothing about football fixtures, concerts, races, road closures or ship visits.
+- **No other events.** Apart from Christmas, New Year, Bonfire Night and the [events on Hayling Island](#events-on-hayling-island), the game knows nothing about football fixtures, concerts, races, road closures or ship visits.
 - **Traffic signal timings, opening hours and bell times** are plausible but made up. Only the food hours of the pubs on Hayling Island are real.
 - **House fronts** are guesses. Your own front door probably has the wrong colour.
 - **Inside** of buildings there is nothing.
@@ -566,6 +587,7 @@ In short, these things are invented or missing:
 | Average weather | 2016 to 2025 | Edit the table in [climate.ts](src/env/climate.ts) |
 | Landmark facts | 30 December 2026 to 1 January 2027 | Edit [catalogue.ts](src/landmarks/catalogue.ts) |
 | Dates of the fireworks | Known for 2022 to 2026 | Edit the table in [calendar.ts](src/festive/calendar.ts) when the council announces a new date |
+| Dates of Race Week | Known for 2026, provisional for 2027 | Edit the table in [island.ts](src/festive/island.ts) when the sailing club publishes its calendar |
 
 The commands for a rebuild of the city are in [city/README.md](city/README.md#how-to-build-it-again). A rebuild needs Python, about 5 GB of disk space and up to half an hour. If you improve the map in [OpenStreetMap](https://www.openstreetmap.org/), your change can reach the game with the next rebuild, and every other user of the map gets it too.
 

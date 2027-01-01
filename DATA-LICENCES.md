@@ -31,6 +31,8 @@ too. The code around it is under the GPL-3.0.
 | `src/life/sim/parking.ts` | Bus bays at The Hard Interchange |
 | `src/landmarks/footprints-hayling.json` | The same for the landmarks of Hayling Island |
 | `src/landmarks/hayling-places.ts` | Places of the trail stops on Hayling Island |
+| `src/festive/parade/way.ts` | The way of the Remembrance parade and the place of the war memorial on Hayling Island |
+| `src/festive/christmas/hayling.ts` | Places of the strings of lights in Mengham and of the lit yew in Northney |
 | `hayling-harbour.ts`, `hayling-north.ts` and `hayling-south.ts` in `src/landmarks/models/` | Outlines of the caisson, the gun site, the bridges, the mill, the church and the memorial |
 | `src/life/sim/routes.ts` | Streets of bus routes 30 and 31 |
 | `src/rail/seafront-line.ts` | Stops of the small seafront railway |
@@ -87,7 +89,11 @@ serves them itself, so no font service sees your visit.
 Models of the gull, the landmarks, the vehicles and the people, the textures and most sounds are made by the code of this
 game. So are the Christmas decorations, the fireworks and their sounds. Public web pages and photographs showed what stands
 where, for example on [HMS Warrior](https://shapingportsmouth.co.uk/hms-warriors-tree-mendous-lights-make-a-festive-return/), and the date and time of the fireworks come from
-announcements of Portsmouth City Council. No text, picture, name of a shop or logo was copied. A photograph
+announcements of Portsmouth City Council. The dates of the races in Chichester Harbour come from the
+[calendar](https://hisc.co.uk/media/19585/2027-provisional-sailing-calendar.pdf) of Hayling Island Sailing Club and a
+[report of the first day of 2026](https://www.yachtsandyachting.com/news/298847), the time and the way of the Remembrance parade from
+[Havant Borough Council](https://www.havant.gov.uk/news/2025/remembrance-sunday-services-and-parades), and the lights of Mengham and
+Northney from public reports of 2024 and 2025. No text, picture, name of a shop or logo was copied. A photograph
 of the former police station in Highland Road on Wikimedia Commons (Hassocks5489, October 2017, CC0) showed the shape of its porch. Recordings that the game uses are listed in [public/audio/CREDITS.md](public/audio/CREDITS.md). The production build writes the
 full licence texts of the packages to `third-party-licences.md`.
 
