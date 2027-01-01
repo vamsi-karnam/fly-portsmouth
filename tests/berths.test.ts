@@ -44,13 +44,52 @@ const covers = (b: Berth, x: number, z: number): boolean => {
   return Math.abs(dx * cos + dz * sin) < beamOf(b.length) / 2 && Math.abs(-dx * sin + dz * cos) < b.length / 2;
 };
 
+/** Everything that is wrong with the places of the boats: a hull on land, in a pontoon or in another boat, or a berth that is always dry. */
+function faults(ground: GroundData, sea: SeaGrid, fleet: Fleet): string[] {
+  const cell = (x: number, z: number) => `${Math.floor(x / 25)}_${Math.floor(z / 25)}`;
+  const near = new Map<string, Berth[]>();
+  for (const b of fleet.boats) for (const i of [-25, 0, 25]) for (const j of [-25, 0, 25]) {
+    const key = cell(b.x + i, b.z + j);
+    near.set(key, [...(near.get(key) ?? []), b]);
+  }
+  const rings: { ring: number[]; x0: number; x1: number; z0: number; z1: number }[] = [];
+  for (let i = 0; i < ground.type.length; i++) {
+    if (ground.type[i] !== GROUND.pontoon && ground.type[i] !== GROUND.pier) continue;
+    const ring = blunt(ringOf(ground.rings.xs, ground.rings.zs, ground.rings.start[i]!, ground.rings.start[i + 1]!));
+    const xs = ring.filter((_, k) => !(k & 1)), zs = ring.filter((_, k) => k & 1);
+    rings.push({ ring, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) });
+  }
+  const wrong: string[] = [];
+  for (const b of fleet.boats) {
+    const name = `boat at ${b.x.toFixed(0)}, ${b.z.toFixed(0)}`;
+    const close = rings.filter((r) => b.x > r.x0 - 12 && b.x < r.x1 + 12 && b.z > r.z0 - 12 && b.z < r.z1 + 12);
+    for (const [x, z] of outline(b)) {
+      if (bilinear(sea.coast, sea.nx, sea.nz, (x - sea.x0) / sea.step, (z - sea.z0) / sea.step) > -2) wrong.push(`${name} on land`);
+      if (close.some((r) => insideRing(r.ring, x, z))) wrong.push(`${name} in a pontoon`);
+      if (near.get(cell(x, z))?.some((o) => o !== b && covers(o, x, z))) wrong.push(`${name} in another boat`);
+    }
+    // The sea bed is below the high water of every day, so each boat floats.
+    if (b.floor > 1.4) wrong.push(`${name} never floats`);
+  }
+  for (const f of fleet.fingers) for (const o of near.get(cell(f.x, f.z)) ?? []) {
+    for (let k = -0.45; k <= 0.45; k += 0.05) {
+      if (covers(o, f.x + Math.sin(f.yaw) * f.length * k, f.z - Math.cos(f.yaw) * f.length * k)) wrong.push(`finger at ${f.x.toFixed(0)}, ${f.z.toFixed(0)} in a boat`);
+    }
+  }
+  return [...new Set(wrong)];
+}
+
+/** The ground and the sea bed of one area, as the game prepares them. */
+function area(folder: string): { ground: GroundData; sea: SeaGrid } {
+  const ground = decodeGround(read(`${folder}ground.fpb`)), terrain = decodeTerrain(read(`${folder}terrain.fpb`));
+  const p = prepare({ terrain, roads: decodeRoads(read(`${folder}roads.fpb`)), ground, places: { count: 0, names: [] } as unknown as PlaceData });
+  return { ground, sea: { ...terrain, coast: p.coast, bed: p.bed } };
+}
+
 describe.runIf(hasCity)('berths in the marinas', () => {
   let ground!: GroundData, sea!: SeaGrid, fleet!: Fleet;
   beforeAll(() => {
-    ground = decodeGround(read('ground.fpb'));
-    const terrain = decodeTerrain(read('terrain.fpb'));
-    const p = prepare({ terrain, roads: decodeRoads(read('roads.fpb')), ground, places: { count: 0, names: [] } as unknown as PlaceData });
-    sea = { ...terrain, coast: p.coast, bed: p.bed };
+    ({ ground, sea } = area(''));
     fleet = lay(ground, sea);
   });
 
@@ -82,37 +121,7 @@ describe.runIf(hasCity)('berths in the marinas', () => {
   });
 
   it('keeps the hulls apart, off the land and off all pontoons, piers and breakwaters', () => {
-    const cell = (x: number, z: number) => `${Math.floor(x / 25)}_${Math.floor(z / 25)}`;
-    const near = new Map<string, Berth[]>();
-    for (const b of fleet.boats) for (const i of [-25, 0, 25]) for (const j of [-25, 0, 25]) {
-      const key = cell(b.x + i, b.z + j);
-      near.set(key, [...(near.get(key) ?? []), b]);
-    }
-    const rings: { ring: number[]; x0: number; x1: number; z0: number; z1: number }[] = [];
-    for (let i = 0; i < ground.type.length; i++) {
-      if (ground.type[i] !== GROUND.pontoon && ground.type[i] !== GROUND.pier) continue;
-      const ring = blunt(ringOf(ground.rings.xs, ground.rings.zs, ground.rings.start[i]!, ground.rings.start[i + 1]!));
-      const xs = ring.filter((_, k) => !(k & 1)), zs = ring.filter((_, k) => k & 1);
-      rings.push({ ring, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) });
-    }
-    const wrong: string[] = [];
-    for (const b of fleet.boats) {
-      const name = `boat at ${b.x.toFixed(0)}, ${b.z.toFixed(0)}`;
-      const close = rings.filter((r) => b.x > r.x0 - 12 && b.x < r.x1 + 12 && b.z > r.z0 - 12 && b.z < r.z1 + 12);
-      for (const [x, z] of outline(b)) {
-        if (bilinear(sea.coast, sea.nx, sea.nz, (x - sea.x0) / sea.step, (z - sea.z0) / sea.step) > -2) wrong.push(`${name} on land`);
-        if (close.some((r) => insideRing(r.ring, x, z))) wrong.push(`${name} in a pontoon`);
-        if (near.get(cell(x, z))?.some((o) => o !== b && covers(o, x, z))) wrong.push(`${name} in another boat`);
-      }
-      // The sea bed is below the high water of every day, so each boat floats.
-      if (b.floor > 1.4) wrong.push(`${name} never floats`);
-    }
-    for (const f of fleet.fingers) for (const o of near.get(cell(f.x, f.z)) ?? []) {
-      for (let k = -0.45; k <= 0.45; k += 0.05) {
-        if (covers(o, f.x + Math.sin(f.yaw) * f.length * k, f.z - Math.cos(f.yaw) * f.length * k)) wrong.push(`finger at ${f.x.toFixed(0)}, ${f.z.toFixed(0)} in a boat`);
-      }
-    }
-    expect([...new Set(wrong)]).toEqual([]);
+    expect(faults(ground, sea, fleet)).toEqual([]);
   });
 
   it('leaves the way from the lock of Port Solent and the ferry pontoons free', () => {
@@ -131,6 +140,24 @@ describe.runIf(hasCity)('berths in the marinas', () => {
     expect(free(-605, 161, -605, 161, 40)).toBe(true);
     expect(free(-113, -101, -113, -101, 40)).toBe(true);
     expect(free(5463, -116, 5463, -116, 40)).toBe(true);
+  });
+});
+
+describe.runIf(existsSync(resolve(CITY, 'hayling/manifest.json')))('berths in the marinas of Hayling Island', () => {
+  let ground!: GroundData, sea!: SeaGrid, fleet!: Fleet;
+  beforeAll(() => {
+    ({ ground, sea } = area('hayling/'));
+    fleet = lay(ground, sea);
+  });
+
+  it('fills every marina', () => {
+    const least: Partial<Record<string, number>> = { 'Northney Marina': 130, 'Mill Rythe': 70, 'Sparkes Marina': 60 }, island = MARINAS.filter((m) => m.x0 > 5500);
+    expect(island.map((m) => m.name).sort()).toEqual(Object.keys(least).sort());
+    for (const m of island) expect(fleet.boats.filter((b) => b.x > m.x0 && b.x < m.x1 && b.z > m.z0 && b.z < m.z1).length, m.name).toBeGreaterThan(least[m.name]!);
+  });
+
+  it('keeps the hulls apart, off the land and off all pontoons', () => {
+    expect(faults(ground, sea, fleet)).toEqual([]);
   });
 });
 

@@ -12,7 +12,7 @@ from shapely.strtree import STRtree
 import fpb
 from areas import AREA
 from codes import GROUND
-from common import Lidar, area_of, boundary, osm, polygons, sea_area, way_xy
+from common import Lidar, area_of, boundary, mapped_coast, osm, polygons, sea_area, way_xy
 from terrain import FINE, Terrain, dock_area
 
 BEACH, WALL, PIER, ROCKS = 0, 1, 2, 3
@@ -42,6 +42,8 @@ def country(t: dict) -> str | None:
         return "paved"
     if landuse in ("greenhouse_horticulture", "farmyard") or t.get("amenity") == "boat_storage":
         return "yard"
+    if t.get("sport") == "sailing" or t.get("waterway") == "boatyard":
+        return "shingle"  # boats stand on gravel beside the water, as at Black Point
     return None
 
 
@@ -170,7 +172,7 @@ def coast_lines(land: Terrain, dtm: Lidar) -> list[tuple[int, np.ndarray]]:
     """The coast (mean high water, land on the left) cut into pieces of one kind."""
     x0, z0, step, nx, nz = FINE
     frame = box(x0 - 200, z0 - 200, x0 + step * nx + 200, z0 + step * nz + 200)
-    lines = [LineString(way_xy(e)) for e in osm("areas") if e.get("tags", {}).get("natural") == "coastline"]
+    lines = mapped_coast()
     merged = linemerge(MultiLineString(lines)).intersection(frame)
     near_city = boundary().buffer(700)
     beach = STRtree(_shapes(natural={"beach", "shingle", "sand"}))

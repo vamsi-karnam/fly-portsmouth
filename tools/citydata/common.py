@@ -167,13 +167,23 @@ def raster(shapes, x0: float, z0: float, nx: int, nz: int, step: float = 1.0, dt
     return features.rasterize(shapes, (nz, nx), transform=Affine(step, 0, x0, 0, step, z0), fill=0, dtype=dtype)
 
 
+# The map draws a coast line around the broken Mulberry caisson in Langstone Harbour. It is a wreck with the sea inside and no
+# land, and its walls are a model of the game.
+# The files of Portsmouth keep the line: the square belongs to the island.
+WRECKS = {481207690} if AREA.rural else set()
+
+
+def mapped_coast() -> list[LineString]:
+    return [LineString(way_xy(e)) for e in osm("areas") if e.get("tags", {}).get("natural") == "coastline" and e["id"] not in WRECKS]
+
+
 @lru_cache(maxsize=1)
 def sea_area():
     """The part of the map outside the coast line (mean high water): sea, harbours, creeks, beaches and mud.
 
     OpenStreetMap draws the coast with the land on the left, which tells the two sides apart.
     """
-    coast = [LineString(way_xy(e)) for e in osm("areas") if e.get("tags", {}).get("natural") == "coastline"]
+    coast = mapped_coast()
     frame = box(*AREA.frame)
     faces = polygonize(unary_union(coast + [frame.exterior]).intersection(frame))
     parts = [LineString(p) for line in coast for p in zip(line.coords[:-1], line.coords[1:])]

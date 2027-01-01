@@ -67,6 +67,8 @@ const QUAYS: readonly (readonly [number, number, number, number])[] = [
 const WAYS: readonly (readonly [number, number, number, number, number])[] = [
   [268, -5287, 332, -5272, 20], [332, -5272, 430, -5236, 24], [430, -5236, 650, -5130, 26],
 ];
+/** The sea comes higher than this on every day, metres above datum. */
+const FLOATS = 1.4;
 /** Boats keep this distance from the coast line, which is only known to a few metres. */
 const SHORE = 2.5;
 
@@ -272,6 +274,8 @@ export function* layBerths(ground: GroundData, sea: SeaGrid, seed = 1906): Gener
     if (side.along) layAlong(side, field, rng, fleet);
     else layAcross(side, field, rng, fleet);
   }
+  // At the head of a creek the mud can lie so high that no tide lifts a boat.
+  fleet.boats = fleet.boats.filter((b) => b.floor <= FLOATS);
   return fleet;
 }
 

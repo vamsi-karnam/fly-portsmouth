@@ -86,6 +86,13 @@ describe.skipIf(!existsSync(resolve(CITY, 'manifest.json')))('land and water', (
     expect(wet).toBeGreaterThan(50);
   });
 
+  it('lets the sea into the broken caisson in Langstone Harbour: the map has a coast line around it', () => {
+    const there = (name: string) => readCity<never>(resolve(CITY, 'hayling', name));
+    const base = { terrain: decodeTerrain(there('terrain.fpb')), roads: decodeRoads(there('roads.fpb')), ground: decodeGround(there('ground.fpb')), places: decodePlaces(there('places.fpb')) } as unknown as Parameters<typeof prepare>[0];
+    const { coast } = prepare(base), { x0, z0, step, nx } = base.terrain;
+    for (let x = 5780; x <= 5840; x += step) for (let z = -430; z <= -360; z += step) expect(coast[Math.round((z - z0) / step) * nx + Math.round((x - x0) / step)], `${x},${z}`).toBeLessThan(0);
+  });
+
   it('floats at the level of the lake and not at the level of the sea', () => {
     for (const [x, z] of [[2492, 1690], [112, 139]] as const) {
       const { sim } = gull(), { y } = world.surface(x, z);
