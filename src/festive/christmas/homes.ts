@@ -127,9 +127,8 @@ export class Homes {
     return homes;
   }
 
-  /** The houses with lights of one area near the camera. */
-  private *around(city: CityStore, near: { home: Home; data: RegionData }[], owns: (x: number, z: number) => boolean): Generator<void> {
-    const { x, z } = this;
+  /** The houses with lights of one area near this place. */
+  private *around(city: CityStore, { x, z }: { x: number; z: number }, near: { home: Home; data: RegionData }[], owns: (x: number, z: number) => boolean): Generator<void> {
     for (let i = Math.floor((x - REACH) / REGION_SIZE); i <= Math.floor((x + REACH) / REGION_SIZE); i++) {
       for (let j = Math.floor((z - REACH) / REGION_SIZE); j <= Math.floor((z + REACH) / REGION_SIZE); j++) {
         const key = `${city.folder}${i}_${j}`;
@@ -148,9 +147,10 @@ export class Homes {
   }
 
   private *gather({ city, areas, world }: GameContext): Generator<void> {
-    const near: { home: Home; data: RegionData }[] = [];
-    yield* this.around(city, near, (px, pz) => !areas.open || !inHayling(px, pz));
-    if (areas.open) yield* this.around(areas.hayling!, near, inHayling);
+    // A square that arrives during this job moves this.x away, so the job keeps its own place. Without it the loop for the island never ends.
+    const near: { home: Home; data: RegionData }[] = [], here = { x: this.x, z: this.z };
+    yield* this.around(city, here, near, (px, pz) => !areas.open || !inHayling(px, pz));
+    if (areas.open) yield* this.around(areas.hayling!, here, near, inHayling);
     near.sort((a, b) => a.home.pick - b.home.pick);
     const at = this.at.array, hue = this.hue.array, bulb = this.bulb.array;
     let n = 0;
