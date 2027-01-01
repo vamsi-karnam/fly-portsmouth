@@ -29,6 +29,8 @@ export interface Settings {
   bubbles: boolean;
   /** Christmas decorations, the Bonfire Night display and the New Year fireworks, in their season. */
   decor: boolean;
+  /** Groups that the map shows (map-layers.ts). */
+  map: string[];
 }
 
 export interface Progress {
@@ -56,7 +58,7 @@ export interface Save {
   progress: Progress;
 }
 
-export const defaultSettings = (): Settings => ({ quality: 'auto', volume: 0.8, muted: false, invert: true, distance: 1, daylight: false, bubbles: true, decor: true });
+export const defaultSettings = (): Settings => ({ quality: 'auto', volume: 0.8, muted: false, invert: true, distance: 1, daylight: false, bubbles: true, decor: true, map: ['postcards'] });
 export const defaultProgress = (): Progress => ({ postcards: {}, challenges: {}, photos: [], posters: [], outings: {}, passport: false, bestScore: 0, bestCombo: 0, hints: [] });
 
 type Loose = Record<string, unknown>;
@@ -96,6 +98,7 @@ export function readSave(text: string | null): Save {
       daylight: flag(s.daylight, normal.daylight),
       bubbles: flag(s.bubbles, normal.bubbles),
       decor: flag(s.decor, normal.decor),
+      map: Array.isArray(s.map) ? words(s.map) : normal.map,
     },
     progress: {
       postcards, challenges, outings,

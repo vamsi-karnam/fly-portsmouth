@@ -21,7 +21,7 @@ environment, life, bird, world, landmarks, decor and events, audio, screens. Sys
 | `src/life` | Traffic, bus routes, signals, people who keep clear of the walls, food, fish, boats, reactions. `town.ts` is one set of streets with everybody on them: the city and the island each have one |
 | `src/life/shore` | Seals, porpoises, dolphins, waders and windsurfers of Hayling Island. It loads with the island |
 | `src/audio` | Sound mix, effects, voices |
-| `src/ui` | Title, HUD, map, clock, menu, events to watch again, sources, postcards, challenges, trails and deeds on Hayling Island (`outing-rules.ts` has the rules, `outings.ts` the screens), posters of Pompey Billy, a small surprise, photo mode |
+| `src/ui` | Title, HUD, map (`map-layers.ts` has the groups of the list and of the pins), clock, menu, events to watch again, sources, postcards, challenges, trails and deeds on Hayling Island (`outing-rules.ts` has the rules, `outings.ts` the screens), posters of Pompey Billy, a small surprise, photo mode |
 | `tools/citydata` | Python build of the city files from open data |
 | `tools/rail` | Python build of the train tables from the printed timetable |
 | `tools/qa` | Screenshot and test tools |

@@ -260,6 +260,12 @@ export class Outings {
     }
   }
 
+  /** Where the map shows an outing now. When all the animals are seen, the seals are still there to visit. */
+  spot(o: Outing): { x: number; z: number } {
+    const { x, z } = this.goal(o) ?? SEAL_BANKS.langstone;
+    return { x, z };
+  }
+
   /** From the menu: shows the way, and flies there first when it is far. */
   start(o: Outing): void {
     const { ui } = this, g = this.goal(o);

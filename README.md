@@ -30,6 +30,9 @@ To land, hold the brake. A ring shows the place where the gull will come down, o
 and you can move it until it is where you want it. Close above the streets and the roofs the gull flies slower, so there is
 time to look for a place. The burst of speed is fast everywhere.
 
+The map lists what you have done and what is left: postcards, challenges, posters, the trails and deeds on Hayling Island, and
+photo ideas. Open a group to see its places. The eye beside a group shows it on the map, which starts with the postcards only.
+
 The menu has a switch for the full screen. On a computer `Esc` leaves it, on a phone or a tablet you go back. An iPhone has no
 full screen for web pages: add the game to the Home Screen there and open it from its icon.
 

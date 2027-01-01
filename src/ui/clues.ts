@@ -11,16 +11,18 @@ const KIND_WORDS: Record<LandmarkKind, string> = {
 /** The short clue: "A famous ship". The map uses it for the arrow to a place that the player has not found. */
 export const kindWords = (l: LandmarkInfo): string => KIND_WORDS[l.kind];
 
+type Spot = Pick<LandmarkInfo, 'x' | 'z'>;
+
 const WITH_THE = /Dockyard|Base|Centre|International Port/;
 
 /**
  * The district of a landmark, or the sea for the forts. The album puts the places that are still to find together by it.
  * Hayling Island is one district: a heading for each of its four places would only make the list longer.
  */
-export const districtOf = (l: LandmarkInfo): string => (l.z > 2300 ? 'The Solent' : inHayling(l.x, l.z) ? 'Hayling Island' : areaAt(l.x, l.z, false));
+export const districtOf = (l: Spot): string => (l.z > 2300 ? 'The Solent' : inHayling(l.x, l.z) ? 'Hayling Island' : areaAt(l.x, l.z, false));
 
 /** The second half of the clue: "near the Historic Dockyard". The island is large, so its clues name the village as well. */
-export const nearWords = (l: LandmarkInfo): string => {
+export const nearWords = (l: Spot): string => {
   if (inHayling(l.x, l.z)) return `near ${areaAt(l.x, l.z, false)}, Hayling Island`;
   const area = districtOf(l);
   return l.z > 2300 ? 'far out in the Solent' : `near ${WITH_THE.test(area) ? 'the ' : ''}${area}`;

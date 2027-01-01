@@ -412,7 +412,9 @@ html { caret-color: transparent; cursor: default; }
 .panel-map > header { position: absolute; z-index: 2; top: var(--top); left: var(--left); width: min(23rem, calc(100vw - var(--left) - var(--right))); animation: none; padding: .35rem .35rem .35rem 1rem; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(12, 24, 34, .96); box-shadow: 0 .4rem 1.6rem rgba(4, 12, 18, .28); }
 .panel-map > header h2 { font-size: 1.25rem; margin-right: .3rem; }
 .panel-map .panel-back { margin-left: -.6rem; }
-.map-tools { position: relative; flex: 1; min-width: 0; }
+.map-tools { display: flex; align-items: center; gap: .2rem; flex: 1; min-width: 0; }
+.map-field { position: relative; flex: 1; min-width: 0; }
+.ui .map-list-button { display: none; }
 .ui .map-search { caret-color: var(--bill); width: 100%; height: 2.5rem; padding: 0 .6rem 0 2.3rem; border: 1px solid rgba(255, 255, 255, .26); border-radius: .7rem; background: rgba(255, 255, 255, .1); }
 .map-search::placeholder { color: var(--soft); opacity: 1; }
 .map-search::-webkit-search-cancel-button { filter: invert(1) grayscale(1); }
@@ -435,6 +437,11 @@ html { caret-color: transparent; cursor: default; }
 .ui .pin { color: #56646e; }
 .pin svg { display: block; width: 100%; height: 100%; }
 .ui .pin.found { background: var(--bill); border-color: #7a5203; color: #3a2700; }
+/* Things to do are square and blue, so nobody takes them for postcards. Gold means done for both. */
+.ui .pin.thing { border-color: #fdfaf1; border-radius: .5rem; background: #14607d; color: #fff; }
+.ui .pin.thing.small { border-radius: .25rem; }
+.ui .pin.thing.found { background: var(--bill); border-color: #7a5203; color: #3a2700; }
+.ui .pin.thing.chosen { border-color: var(--spot); }
 .map-gull { position: absolute; left: -1.6rem; top: -1.6rem; width: 3.2rem; height: 3.2rem; z-index: 2; pointer-events: none; }
 .map-gull circle { fill: rgba(216, 67, 59, .2); }
 .map-gull path { fill: var(--spot); stroke: #fff; stroke-width: 2.4; stroke-linejoin: round; }
@@ -450,7 +457,23 @@ html { caret-color: transparent; cursor: default; }
 .map-side > * { pointer-events: auto; }
 .ui :is(.map-list, .map-card) { background: rgba(12, 24, 34, .96); }
 .map-list { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: .2rem .5rem .6rem; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .35) transparent; }
-.map-list h3 { margin: .7rem .5rem .25rem; font-family: inherit; font-size: .9rem; color: var(--soft); font-weight: 600; }
+.map-list :is(h3, h4) { margin: .7rem .5rem .25rem; font-family: inherit; font-size: .9rem; color: var(--soft); font-weight: 600; }
+.map-list .map-tip { padding: .5rem .5rem .3rem; font-size: .85rem; line-height: 1.35; }
+/* The name of an open group stays at the top of the list, so it can be closed from every place in it. */
+.map-list .map-group h3 { position: sticky; top: -.2rem; z-index: 1; display: flex; align-items: center; gap: .2rem; margin: 0; font-size: 1rem; color: inherit; }
+.map-list .map-group.open h3 { background: #0d1a25; }
+.map-group + .map-group { border-top: 1px solid var(--line); }
+.map-group-head { flex: 1; min-width: 0; min-height: 3.1rem; font-weight: 650; }
+.map-group-head .map-row-near { font-weight: 400; font-variant-numeric: tabular-nums; }
+.map-group-head .map-fold { flex: none; width: 1.1rem; height: 1.1rem; margin-left: auto; transition: rotate var(--soft-move); rotate: 90deg; }
+.map-group-head[aria-expanded='true'] .map-fold { rotate: -90deg; }
+.map-eye { flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border: 1px solid transparent; border-radius: .7rem; background: transparent; cursor: pointer; }
+.ui .map-eye { color: var(--soft); }
+.map-eye svg { width: 1.45rem; height: 1.45rem; }
+.map-eye:hover { background: rgba(255, 255, 255, .13); }
+.ui .map-eye[aria-pressed='true'] { border-color: rgba(242, 182, 50, .55); background: rgba(242, 182, 50, .16); color: var(--bill); }
+.map-group-rows { padding-bottom: .5rem; }
+.map-group-rows h4 { margin-top: .45rem; }
 .map-list > p { padding: .7rem .5rem; }
 .map-row { display: flex; align-items: center; gap: .65rem; width: 100%; min-height: 2.6rem; padding: .3rem .5rem; border: 0; border-radius: .7rem; background: transparent; text-align: left; cursor: pointer; }
 .map-row:hover { background: rgba(255, 255, 255, .13); }
@@ -463,6 +486,8 @@ html { caret-color: transparent; cursor: default; }
 .map-card { position: relative; flex: none; margin-top: auto; padding: .8rem 1rem 1rem; }
 .ui .map-card-close { position: absolute; right: .25rem; top: .25rem; }
 .map-card h3 { margin: 0 2.2rem 0 0; font-size: 1.25rem; line-height: 1.25; }
+.map-card-text { margin-top: .35rem; font-size: .95rem; line-height: 1.4; }
+.map-card .button-row:empty { display: none; }
 .map-card .button-row { margin-top: .7rem; gap: .4rem; }
 .map-card .button { padding-left: .85rem; padding-right: .85rem; }
 .soft { color: var(--soft); }
@@ -676,6 +701,10 @@ html { caret-color: transparent; cursor: default; }
   /* The list covers the map only while the player looks for something. */
   .map:not(.listing) .map-list, .map.listing :is(.map-card, .map-buttons) { display: none; }
   .map-buttons { bottom: auto; top: calc(var(--top) + 3.95rem); }
+  .ui .map-list-button { display: grid; }
+  /* Beside "Back" and the button for the list there is no room for the title. */
+  .panel-map.panel-second > header h2 { display: none; }
+  .ui .map-list-button[aria-expanded='true'] { color: var(--bill); }
 }
 @media (max-width: 40em) and (min-height: 30.0625em) {
   .menu-list { grid-template-columns: 1fr 1fr; }
@@ -739,7 +768,7 @@ html { caret-color: transparent; cursor: default; }
 .touch :is(.map-search, input[type='range']) { height: 2.75rem; }
 .touch .button { min-width: 2.75rem; }
 .touch .told summary { min-height: 2.75rem; padding: .7rem 0; }
-.touch :is(.postcard-close, .postcard-more, .pin)::after { content: ''; position: absolute; inset: 50%; width: 2.75rem; height: 2.75rem; translate: -50% -50%; }
+.touch :is(.postcard-close, .postcard-more)::after { content: ''; position: absolute; inset: 50%; width: 2.75rem; height: 2.75rem; translate: -50% -50%; }
 .touch .postcard-more { position: relative; }
 
 @media (prefers-reduced-motion: reduce) {
