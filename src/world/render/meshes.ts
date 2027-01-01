@@ -1,6 +1,6 @@
 /** Turns the arrays from the workers into geometry and textures for the graphics card. */
 import {
-  BufferAttribute, BufferGeometry, DataTexture, LinearFilter, LinearMipmapLinearFilter, RGBAFormat, Sphere, Vector3, type TypedArray, type WebGLRenderer,
+  BufferAttribute, BufferGeometry, DataTexture, LinearFilter, LinearMipmapLinearFilter, RGBAFormat, RedFormat, Sphere, Vector3, type TypedArray, type WebGLRenderer,
 } from 'three';
 import type { FacadeMesh } from '../build/facade-buffer';
 import { FAR_EDGE, FAR_XZ, FAR_Y, FAR_Y0, type FarMesh } from '../build/far-buildings';
@@ -97,7 +97,9 @@ const PIECE = 1 << 20;
 export function piecesOf(renderer: WebGLRenderer, t: DataTexture): { bytes: number; run: () => void }[] {
   const { width, height } = t.image, data = t.image.data as Uint8Array;
   const gl = renderer.getContext() as WebGL2RenderingContext;
-  const rows = Math.max(1, Math.floor(PIECE / (width * 4)));
+  const depth = data.length / (width * height);
+  const format = depth === 1 ? gl.RED : depth === 2 ? gl.RG : gl.RGBA;
+  const rows = Math.max(1, Math.floor(PIECE / (width * depth)));
   if (rows >= height) return [{ bytes: data.byteLength * 1.25, run: () => renderer.initTexture(t) }];
   const steps = [{ bytes: 0, run: () => {
     // Only the room for the picture.
@@ -106,26 +108,27 @@ export function piecesOf(renderer: WebGLRenderer, t: DataTexture): { bytes: numb
   } }];
   for (let y = 0; y < height; y += rows) {
     const n = Math.min(rows, height - y);
-    steps.push({ bytes: n * width * 4, run: () => {
+    steps.push({ bytes: n * width * depth, run: () => {
       const { __webglTexture: name } = renderer.properties.get(t) as { __webglTexture?: WebGLTexture };
       if (!name) return;
       const { state } = renderer;
       state.bindTexture(gl.TEXTURE_2D, name);
-      for (const [key, value] of [[gl.UNPACK_FLIP_Y_WEBGL, false], [gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false], [gl.UNPACK_ALIGNMENT, 4], [gl.UNPACK_ROW_LENGTH, 0]] as const) state.pixelStorei(key, value);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, width, n, gl.RGBA, gl.UNSIGNED_BYTE, data, y * width * 4);
-      if (y + n === height) gl.generateMipmap(gl.TEXTURE_2D);
+      for (const [key, value] of [[gl.UNPACK_FLIP_Y_WEBGL, false], [gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false], [gl.UNPACK_ALIGNMENT, depth === 4 ? 4 : 1], [gl.UNPACK_ROW_LENGTH, 0]] as const) state.pixelStorei(key, value);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, width, n, format, gl.UNSIGNED_BYTE, data, y * width * depth);
+      if (y + n === height && t.generateMipmaps) gl.generateMipmap(gl.TEXTURE_2D);
     } });
   }
   return steps;
 }
 
-export function picture(data: Uint8Array, w: number, h: number, sharp: number): DataTexture {
-  const t = new DataTexture(data, w, h, RGBAFormat);
+/** Four bytes for each pixel, or one with RedFormat. */
+export function picture(data: Uint8Array, w: number, h: number, sharp: number, format: typeof RGBAFormat | typeof RedFormat = RGBAFormat): DataTexture {
+  const t = new DataTexture(data, w, h, format);
   t.magFilter = LinearFilter;
   t.minFilter = LinearMipmapLinearFilter;
   t.generateMipmaps = true;
   t.anisotropy = sharp;
-  t.unpackAlignment = 4;
+  t.unpackAlignment = format === RGBAFormat ? 4 : 1;
   t.onUpdate = () => void (t.image = { data: null, width: w, height: h } as never);
   t.needsUpdate = true;
   return t;

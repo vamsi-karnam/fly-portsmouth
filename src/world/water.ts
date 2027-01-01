@@ -75,6 +75,7 @@ varying vec3 vWorld;
 uniform sampler2D uNoise;
 uniform sampler2D tPicture;
 uniform vec4 uPicture;
+uniform vec4 uLampPick;
 uniform float uTide;
 uniform float uRain;
 uniform float uLamps;
@@ -206,7 +207,7 @@ void main() {
     float glow = 0.0;
     for ( int i = 1; i <= 4; i ++ ) {
       vec2 at = ( p + dir * float( i ) * float( i ) * 9.0 - uPicture.xy ) * uPicture.zw;
-      glow += texture2D( tPicture, at ).a / ( 1.0 + float( i ) * 0.5 );
+      glow += dot( texture2D( tPicture, at ), uLampPick ) / ( 1.0 + float( i ) * 0.5 );
     }
     c += vec3( 1.0, 0.66, 0.34 ) * glow * uLamps * ( 0.16 + 0.5 * fresnel ) * ( 0.6 + 0.8 * n2.x );
   }
@@ -251,13 +252,14 @@ export class Water {
   private readonly lakes: Mesh<BufferGeometry, ShaderMaterial>;
   private readonly uniforms;
   private readonly light = new Vector3();
+  private ponds: Pick<LakeMesh, 'position' | 'index'> = { position: new Float32Array(0), index: new Uint32Array(0) };
 
   constructor(mask: SeaMask, tide: { value: number }, private detail: number) {
     this.uniforms = {
       ...skyUniforms, ...mask, ...fogForShaders, fogColor: { value: new Color() }, fogNear: { value: 1 }, fogFar: { value: 1e5 },
       uNoise: shared.uNoise, uTime: shared.uTime, uRain: shared.uRain, uWind: shared.uWind, uLamps: shared.uLamps, uKeyDir: shared.uKeyDir, uTide: tide,
       uWaves: { value: packed }, uBody: { value: new Vector3() }, uShallow: { value: new Vector3() }, uFoam: { value: new Vector3() }, uGlint: { value: new Vector3() },
-      uCloudLit: { value: atmosphere.cloudLit }, uCover: { value: 0 }, uRough: { value: 0.2 }, tPicture: { value: null as Texture | null }, uPicture: { value: new Vector4(0, 0, 1, 1) },
+      uCloudLit: { value: atmosphere.cloudLit }, uCover: { value: 0 }, uRough: { value: 0.2 }, uLampPick: shared.uLampPick, tPicture: { value: null as Texture | null }, uPicture: { value: new Vector4(0, 0, 1, 1) },
     };
     // Both meshes exist from the start with their final shaders, so these are compiled together with the others.
     this.sea = new Mesh(seaGrid(detail), this.material(false, detail));
@@ -278,17 +280,25 @@ export class Water {
     return new ShaderMaterial({ defines, uniforms: this.uniforms, vertexShader: vertex, fragmentShader: fragment, transparent: true, toneMapped: false, fog: true });
   }
 
-  /** Picture of the whole city; its alpha is the light of the street lamps. */
+  /** Picture of the whole city with the light of the street lamps in one channel, see uLampPick in atmosphere.ts. */
   setPicture(texture: Texture, x0: number, z0: number, width: number, height2: number): void {
     this.uniforms.tPicture.value = texture;
     this.uniforms.uPicture.value.set(x0, z0, 1 / width, 1 / height2);
   }
 
-  setLakes(lakes: LakeMesh): void {
+  /** The lakes of an area come to the others. */
+  addLakes(lakes: LakeMesh): void {
     if (!lakes.index.length) return;
+    const old = this.ponds, first = old.position.length / 3;
+    const position = new Float32Array(old.position.length + lakes.position.length), index = new Uint32Array(old.index.length + lakes.index.length);
+    position.set(old.position);
+    position.set(lakes.position, old.position.length);
+    index.set(old.index);
+    for (let i = 0; i < lakes.index.length; i++) index[old.index.length + i] = lakes.index[i]! + first;
+    this.ponds = { position, index };
     const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(lakes.position, 3));
-    g.setIndex(new BufferAttribute(lakes.index, 1));
+    g.setAttribute('position', new BufferAttribute(position, 3));
+    g.setIndex(new BufferAttribute(index, 1));
     g.computeBoundingSphere();
     this.lakes.geometry.dispose();
     this.lakes.geometry = g;

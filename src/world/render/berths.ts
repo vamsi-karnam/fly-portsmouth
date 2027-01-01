@@ -50,6 +50,9 @@ export const MARINAS = [
   { name: 'Royal Clarence Marina', x0: -1180, x1: -1030, z0: -880, z1: -520, use: 0.75, motor: 0.2 },
   { name: 'Port Solent', x0: 230, x1: 820, z0: -5340, z1: -4980, use: 0.82, motor: 0.45 },
   { name: 'Southsea Marina', x0: 4940, x1: 5260, z0: 340, z1: 620, use: 0.75, motor: 0.25 },
+  { name: 'Northney Marina', x0: 9500, x1: 10000, z0: -4450, z1: -3950, use: 0.78, motor: 0.3 },
+  { name: 'Mill Rythe', x0: 9500, x1: 9900, z0: -1300, z1: -950, use: 0.7, motor: 0.2 },
+  { name: 'Sparkes Marina', x0: 11450, x1: 11850, z0: 850, z1: 1200, use: 0.78, motor: 0.25 },
 ] as const;
 const marinaAt = (x: number, z: number) => MARINAS.find((m) => x > m.x0 && x < m.x1 && z > m.z0 && z < m.z1) ?? MARINAS[0];
 
@@ -71,7 +74,7 @@ const SHORE = 2.5;
  * No berths here: the marina of Gunwharf Quays, where the landmark brings its own boats, and the pontoons of the
  * ferries (The Hard, Gosport, Hayling). x, z, radius.
  */
-const TAKEN: readonly (readonly [number, number, number])[] = [[-38, 146, 92], [-113, -101, 45], [-605, 161, 60], [5463, -116, 50]];
+const TAKEN: readonly (readonly [number, number, number])[] = [[-38, 146, 92], [-113, -101, 45], [-605, 161, 60], [5463, -116, 50], [5790, -93, 40]];
 const taken = (x: number, z: number): boolean => TAKEN.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r);
 
 /** Colours of the hulls and of the covers: numbers in PAINTS. White comes several times, as in a real marina. */
@@ -678,7 +681,7 @@ export class Berths {
   private readonly finger: Copies;
   private sails = new Float32Array(0) as Float32Array;
   private motors = new Float32Array(0) as Float32Array;
-  private fingers = new Float32Array(0);
+  private fingers = new Float32Array(0) as Float32Array;
   private level: QualityLevel | null = null;
   private readonly from = { x: 0, y: 0, z: 0 };
 
@@ -691,8 +694,21 @@ export class Berths {
     this.group.add(...[...this.sail, ...this.motor, this.finger].map((c) => c.mesh));
   }
 
-  /** Finds the places in small steps between the frames, then shows the boats. */
-  async fill(ground: GroundData, sea: SeaGrid, world: CityQuery): Promise<void> {
+  /** Another area brings its own boats for these places. */
+  drop(gone: (x: number, z: number) => boolean): void {
+    const keep = (all: Float32Array): Float32Array => {
+      const out: number[] = [];
+      for (let i = 0; i < all.length; i += STRIDE) if (!gone(all[i]!, all[i + 1]!)) out.push(...all.subarray(i, i + STRIDE));
+      return Float32Array.from(out);
+    };
+    this.sails = keep(this.sails);
+    this.motors = keep(this.motors);
+    this.fingers = keep(this.fingers);
+    this.level = null;
+  }
+
+  /** Finds the places in small steps between the frames, then shows the boats beside those of the other area. */
+  async fill(ground: GroundData, sea: SeaGrid, world: CityQuery, owns: (x: number, z: number) => boolean = () => true): Promise<void> {
     let since = performance.now();
     const pause = async () => {
       if (performance.now() - since < 4) return;
@@ -705,7 +721,7 @@ export class Berths {
       await pause();
       step = work.next();
     }
-    const { boats, fingers } = step.value;
+    const boats = step.value.boats.filter((b) => owns(b.x, b.z)), fingers = step.value.fingers.filter((f) => owns(f.x, f.z));
     const pack = (list: readonly Berth[]): Float32Array => {
       const out = new Float32Array(list.length * STRIDE);
       list.forEach((b, i) => out.set([b.x, b.z, b.yaw, b.length, b.hull, b.cover, b.floor, ((i * 2.399) % 6.283) + (b.lit ? LIT : 0)], i * STRIDE));
@@ -731,12 +747,18 @@ export class Berths {
       const ux = Math.sin(f.yaw) * f.length * 0.5, uz = -Math.cos(f.yaw) * f.length * 0.5, sx = Math.cos(f.yaw) * 0.45, sz = Math.sin(f.yaw) * 0.45;
       world.addSolid(new Afloat(world, [f.x - ux - sx, f.x + ux - sx, f.x + ux + sx, f.x - ux + sx], [f.z - uz - sz, f.z + uz - sz, f.z + uz + sz, f.z - uz + sz], f.floor, 0.46, 'ground'));
     }
-    for (const c of this.sail) c.room(sails.length / STRIDE);
-    for (const c of this.motor) c.room(motors.length / STRIDE);
-    this.finger.room(fingers.length);
-    this.sails = sails;
-    this.motors = motors;
-    this.fingers = small;
+    const both = (old: Float32Array, more: Float32Array): Float32Array => {
+      const out = new Float32Array(old.length + more.length);
+      out.set(old);
+      out.set(more, old.length);
+      return out;
+    };
+    this.sails = both(this.sails, sails);
+    this.motors = both(this.motors, motors);
+    this.fingers = both(this.fingers, small);
+    for (const c of this.sail) c.room(this.sails.length / STRIDE);
+    for (const c of this.motor) c.room(this.motors.length / STRIDE);
+    this.finger.room(this.fingers.length / STRIDE);
     this.level = null;
   }
 

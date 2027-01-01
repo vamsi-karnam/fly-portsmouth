@@ -465,8 +465,15 @@ export class Trees {
     return this.slots[0]!.mesh;
   }
 
-  add(list: TreeList): void {
-    this.plots.push(...plots(list));
+  /** "owns" keeps only the trees in the squares of one area. */
+  add(list: TreeList, owns: (x: number, z: number) => boolean = () => true): void {
+    this.plots.push(...plots(list).filter((p) => owns(p.x0, p.z0)));
+    this.lastX = this.farX = Infinity;
+  }
+
+  /** Another area brings its own trees for these places. */
+  drop(gone: (x: number, z: number) => boolean): void {
+    for (let i = this.plots.length - 1; i >= 0; i--) if (gone(this.plots[i]!.x0, this.plots[i]!.z0)) this.plots.splice(i, 1);
     this.lastX = this.farX = Infinity;
   }
 

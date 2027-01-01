@@ -10,7 +10,10 @@ interface LineSet {
 // ---------------------------------------------------------------- the view
 
 /** The part of the world that the map shows, metres. It reaches south to the forts in the Solent. */
-export const SHEET = { x0: -5300, z0: -7500, x1: 6500, z1: 6900 } as const;
+export const SHEET = { x0: -5300, z0: -7500, x1: 6500, z1: 6900 };
+
+/** With the data of Hayling Island the sheet grows to the east. */
+export const widen = (): void => void (SHEET.x1 = 13300);
 
 /** x, z = place in the middle, k = pixels for one metre, w, h = size in pixels. */
 export interface View {
@@ -27,12 +30,17 @@ export const toWorld = (v: View, px: number, py: number): [number, number] => [v
 /** The whole sheet fits at the smallest scale. At the largest one a terraced house is about 15 pixels wide. */
 export const scaleRange = (w: number, h: number): [number, number] => [Math.min(w / (SHEET.x1 - SHEET.x0), h / (SHEET.z1 - SHEET.z0)) * 0.94, 3];
 
-/** Keeps the scale in its range and the middle of the screen on the sheet. */
+/** The middle of the screen stays on the sheet. When the whole sheet has room, no side of it leaves the screen. */
+function hold(at: number, from: number, to: number, half: number): number {
+  return to - from < half * 2 ? clamp(at, to - half, from + half) : clamp(at, from, to);
+}
+
+/** Keeps the scale in its range and the view on the sheet. */
 export function settle(v: View): View {
   const [low, high] = scaleRange(v.w, v.h);
   v.k = clamp(v.k, low, high);
-  v.x = clamp(v.x, SHEET.x0, SHEET.x1);
-  v.z = clamp(v.z, SHEET.z0, SHEET.z1);
+  v.x = hold(v.x, SHEET.x0, SHEET.x1, v.w / 2 / v.k);
+  v.z = hold(v.z, SHEET.z0, SHEET.z1, v.h / 2 / v.k);
   return v;
 }
 

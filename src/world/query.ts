@@ -125,7 +125,7 @@ export class CityQuery implements WorldQuery {
   /** Ground class from the fine raster of the loaded chunks, or -1. */
   protected nearTypeAt: ((x: number, z: number) => number) | null = null;
 
-  constructor(private readonly city: CityStore) {}
+  constructor(protected readonly city: CityStore) {}
 
   /** Switches the queries from the raw terrain to the land that is drawn. */
   useGround(model: GroundModel): void {
@@ -235,7 +235,8 @@ export class CityQuery implements WorldQuery {
     }
   }
 
-  addRegion(region: RegionData): void {
+  /** "some" chooses the buildings, by the frame of each. */
+  addRegion(region: RegionData, some: ((x0: number, x1: number, z0: number, z1: number) => boolean) | null = null): void {
     this.built++;
     const { start, xs, zs } = region.rings;
     for (let index = 0; index < region.count; index++) {
@@ -246,6 +247,7 @@ export class CityQuery implements WorldQuery {
         x0 = Math.min(x0, xs[k]!); x1 = Math.max(x1, xs[k]!);
         z0 = Math.min(z0, zs[k]!); z1 = Math.max(z1, zs[k]!);
       }
+      if (some && !some(x0, x1, z0, z1)) continue;
       this.spread(this.cells, x0 - 1, x1 + 1, z0 - 1, z1 + 1, { region, index, parts: null });
     }
   }
@@ -275,6 +277,11 @@ export class CityQuery implements WorldQuery {
       const lamp: Lamp = { x: x + sin * reach, y, z: z - cos * reach, seats, drawn: null };
       this.spread(this.lamps, lamp.x - 1.4, lamp.x + 1.4, lamp.z - 1.4, lamp.z + 1.4, lamp);
     }
+  }
+
+  /** Another area brings its own lamps for these places. */
+  protected loseLamps(gone: (x: number, z: number) => boolean): void {
+    for (const [key, list] of this.lamps) this.lamps.set(key, list.filter((l) => !gone(l.x, l.z)));
   }
 
   private isDrawn(l: Lamp): boolean {
@@ -584,7 +591,7 @@ export class CityQuery implements WorldQuery {
 }
 
 /** Distance to a closed ring: positive inside, negative outside. */
-function ringDistance(xs: ArrayLike<number>, zs: ArrayLike<number>, x: number, z: number): number {
+export function ringDistance(xs: ArrayLike<number>, zs: ArrayLike<number>, x: number, z: number): number {
   let best = Infinity;
   for (let i = 0, j = xs.length - 1; i < xs.length; j = i++) {
     const ax = xs[j]!, az = zs[j]!;

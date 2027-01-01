@@ -1,6 +1,7 @@
 import { ACESFilmicToneMapping, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer, PCFShadowMap } from 'three';
 import { Bird } from './bird';
 import { again } from './core/again';
+import { Areas } from './core/areas';
 import { CityStore } from './core/city';
 import type { GameContext, GameSystem } from './core/contracts';
 import { EventBus } from './core/events';
@@ -46,6 +47,7 @@ async function main(): Promise<void> {
     again(() => import('./life')), again(() => import('./audio')), again(() => import('./landmarks')), city.loadBase((done, total) => progress((done / total) * 0.6)),
   ]);
   markRamps(city.roads, city.terrain);
+  const areas = new Areas((hayling) => markRamps(hayling.roads, hayling.terrain));
   const events = new EventBus();
   const env = new Environment(options);
   const world = new World(city);
@@ -53,7 +55,7 @@ async function main(): Promise<void> {
   const life = new Life();
   const audio = new Audio();
   const ctx: GameContext = {
-    renderer, scene: new Scene(), camera: new PerspectiveCamera(62, 1, 0.1, 30000), city, events, quality, options,
+    renderer, scene: new Scene(), camera: new PerspectiveCamera(62, 1, 0.1, 30000), city, areas, events, quality, options,
     time: 0, paused: true, env, world, player, life, audio,
   };
   const screens = new Screens();

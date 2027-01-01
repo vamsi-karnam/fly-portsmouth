@@ -40,7 +40,7 @@ const ACROSS = REGION_SIZE / CHUNK_SIZE;
  * The chunk of a point, always one of the region. A row of houses can start in one region and end in the next, and the
  * file keeps such a row together. A chunk asks only its own region, so it would never hear of the houses past the border.
  */
-const chunkIn = (region: number, v: number): number => Math.max(region * ACROSS, Math.min(region * ACROSS + ACROSS - 1, Math.floor(v / CHUNK_SIZE)));
+export const chunkIn = (region: number, v: number): number => Math.max(region * ACROSS, Math.min(region * ACROSS + ACROSS - 1, Math.floor(v / CHUNK_SIZE)));
 
 /** Buildings of one region with a cell grid for "which building covers this point". */
 export class RegionIndex {

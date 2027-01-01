@@ -17,19 +17,23 @@ import { readCity } from './city-file';
 
 export const CITY = resolve(import.meta.dirname, '../city');
 export const hasCity = existsSync(resolve(CITY, 'manifest.json'));
-const read = <M>(name: string) => readCity<M>(resolve(CITY, name));
 
-/** The streets, and the houses near some places [name, x, z], or all houses. "solids" are the walls of the landmarks. */
-export function streets(near: readonly (readonly [string, number, number])[] | null, solids: (query: CityQuery) => readonly Solid[] = () => []) {
-  const manifest = JSON.parse(readFileSync(resolve(CITY, 'manifest.json'), 'utf8')) as Manifest;
+/**
+ * The streets, and the houses near some places [name, x, z], or all houses. "solids" are the walls of the landmarks.
+ * "folder" is the place of the files below /city: 'hayling' for Hayling Island. "Query" is the class that answers.
+ */
+export function streets(near: readonly (readonly [string, number, number])[] | null, solids: (query: CityQuery) => readonly Solid[] = () => [], folder = '', Query: new (...args: ConstructorParameters<typeof CityQuery>) => CityQuery = CityQuery) {
+  const files = resolve(CITY, folder);
+  const read = <M>(name: string) => readCity<M>(resolve(files, name));
+  const manifest = JSON.parse(readFileSync(resolve(files, 'manifest.json'), 'utf8')) as Manifest;
   const terrain = decodeTerrain(read('terrain.fpb')), roads = decodeRoads(read('roads.fpb')), ground = decodeGround(read('ground.fpb')), places = decodePlaces(read('places.fpb'));
   markRamps(roads, terrain);
   const base = { manifest, terrain, roads, ground, places } as unknown as Parameters<typeof prepare>[0];
-  const p = prepare(base), query = new CityQuery(base as unknown as ConstructorParameters<typeof CityQuery>[0]);
+  const p = prepare(base), query = new Query(base as unknown as ConstructorParameters<typeof CityQuery>[0]);
   query.useGround({ land: { ...terrain, h: p.land }, bed: p.bed, coast: p.coast, types: typeRaster(base, groundAreas(ground), p.coast), lakes: new Float32Array(0), deck: p.deck } as unknown as Parameters<CityQuery['useGround']>[0]);
   query.seaLevel = 0.5;
   const regions: RegionData[] = [];
-  for (const file of readdirSync(CITY)) {
+  for (const file of readdirSync(files)) {
     if (!/^region_-?\d+_-?\d+\.fpb$/.test(file)) continue;
     const region: RegionData = clearWays(decodeRegion(read(file)));
     const { start, xs, zs } = region.rings;

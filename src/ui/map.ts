@@ -1,5 +1,7 @@
 /** The city map: the sheet, the icons of the landmarks, the search and the card of the chosen place. */
+import { inHayling } from '../core/areas';
 import { CATALOGUE, type LandmarkInfo } from '../landmarks/catalogue';
+import { CityQuery } from '../world/query';
 import { AREAS, areaAt } from './areas';
 import { button, calm, clamp, distanceText, h, icon, iconButton, link } from './dom';
 import { fontsHere, fontsReady } from './fonts';
@@ -41,12 +43,15 @@ export function mapPanel(ui: Ui): Panel {
   const pins = h('div', { class: 'map-pins' });
   const gull = h('div', { class: 'map-gull', html: '<svg viewBox="-26 -26 52 52"><circle r="25"/><path d="M0-15 11 11 0 5-11 11z"/></svg>' });
   const mark = h('div', { class: 'map-mark', hidden: true, html: '<svg viewBox="0 0 24 24"><path d="M12 22.500c-5-6-7.500-9.500-7.500-13a7.500 7.500 0 0 1 15 0c0 3.500-2.500 7-7.500 13z"/><circle cx="12" cy="9.500" r="2.800"/></svg>' });
-  const stage = h('div', { class: 'map-stage', tabindex: '0', role: 'group', 'aria-label': 'Map of Portsmouth. Arrow keys move the map, plus and minus change the size, Enter sets a marker in the middle.' }, sheet.small, sheet.canvas, over, pins, mark, gull);
+  const stage = h('div', { class: 'map-stage', tabindex: '0', role: 'group', 'aria-label': 'Map of Portsmouth and Hayling Island. Arrow keys move the map, plus and minus change the size, Enter sets a marker in the middle.' }, sheet.small, sheet.canvas, over, pins, mark, gull);
   const o = over.getContext('2d')!;
 
   const names = new MapNames(ctx.city);
   // The names keep their measured widths, so they start again when the fonts are there.
   if (!fontsHere('display', 'italic', 'plain')) void fontsReady('display', 'italic', 'plain').then(() => (names.forget(), ordered && paint()));
+  /** Answers for Hayling Island on the map before the island is in the world. */
+  let island: CityQuery | null = null;
+  const groundOf = (x: number, z: number) => (island && !ctx.areas.open && inHayling(x, z) ? island : ctx.world);
   let view: View = { x: 0, z: 0, k: 0, w: 1, h: 1 };
   /** The view of the last order to paint. */
   let ordered: View | null = null;
@@ -341,8 +346,9 @@ export function mapPanel(ui: Ui): Panel {
 
   /** A marker on any spot of the map. */
   function freePlace(x: number, z: number): Place {
-    const water = ctx.world.isWater(x, z);
-    if (ctx.world.boundaryDistance(x, z) + (water ? SEA_REACH : 0) < 0) return { name: 'This area is coming soon', x, z, outside: true };
+    const ground = groundOf(x, z);
+    const water = ground.isWater(x, z);
+    if (ground.boundaryDistance(x, z) + (water ? SEA_REACH : 0) < 0) return { name: 'This area is coming soon', x, z, outside: true };
     return { name: 'Your marker', x, z, note: areaAt(x, z, water) };
   }
 
@@ -350,7 +356,7 @@ export function mapPanel(ui: Ui): Panel {
   const jump = (place: Place) => {
     ui.panels.close(true);
     ui.challenges.stop();
-    flyTo(ctx, place.landmark ?? { x: place.x, z: place.z, radius: 100 });
+    flyTo(ui, place.landmark ?? { x: place.x, z: place.z, radius: 100 });
   };
 
   function choose(place: Place | null): void {
@@ -361,6 +367,8 @@ export function mapPanel(ui: Ui): Panel {
     if (!place) return;
     const { landmark } = place;
     const has = landmark !== undefined && found(landmark);
+    // Who looks at a place on the island may want to go there: a good moment to begin.
+    if (!place.outside && inHayling(place.x, place.z)) void ctx.areas.wake().catch((error: unknown) => console.warn(error));
     const { marker } = ui.hud;
     const marked = marker !== null && marker.x === place.x && marker.z === place.z;
     const dx = place.x - player.position.x;
@@ -478,6 +486,14 @@ export function mapPanel(ui: Ui): Panel {
   }
   new ResizeObserver(fit).observe(stage);
 
+  ctx.areas.whenHere((hayling) => {
+    island = new CityQuery(hayling);
+    sheet.addHayling(hayling);
+    names.addHayling(hayling);
+    if (ordered) layout();
+    dirty = true;
+  });
+
   return {
     title: 'Map',
     className: 'panel-map',
@@ -501,6 +517,8 @@ export function mapPanel(ui: Ui): Panel {
         view.z = place.z;
         settle(view);
       }
+      // Hayling Island comes with the first look at the map. Without a connection the map shows Portsmouth alone.
+      void ctx.areas.load().catch((error: unknown) => console.warn(error));
       // The sheet hides the city, so the city needs no picture now.
       ctx.scene.visible = false;
       paint();

@@ -7,6 +7,7 @@
  * Yaw 0 looks north (-z). Positive yaw turns clockwise when seen from above (towards east).
  */
 import type { Camera, Object3D, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import type { Areas } from './areas';
 import type { CityStore } from './city';
 import type { EventBus } from './events';
 import type { Quality } from './quality';
@@ -26,7 +27,10 @@ export interface GameContext {
   readonly renderer: WebGLRenderer;
   readonly scene: Scene;
   readonly camera: PerspectiveCamera;
+  /** The files of Portsmouth. */
   readonly city: CityStore;
+  /** Hayling Island, which comes later with files of its own. */
+  readonly areas: Areas;
   readonly events: EventBus;
   readonly quality: Quality;
   readonly options: GameOptions;

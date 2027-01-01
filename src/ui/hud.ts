@@ -109,6 +109,12 @@ export class Hud {
     this.toastLeft = seconds;
   }
 
+  /** Takes the message away. */
+  hush(): void {
+    this.toastLeft = 0;
+    this.status.classList.remove('on');
+  }
+
   /** A message is on the screen. */
   get telling(): boolean {
     return this.toastLeft > 0;

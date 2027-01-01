@@ -1,8 +1,9 @@
 /** The names on the map: which ones fit, where they stand, and how they look. */
+import { inHayling } from '../core/areas';
 import { ROAD, type CityStore } from '../core/city';
 import { AREAS, WATERS } from './areas';
 import { DISPLAY, PLAIN } from './fonts';
-import { pointAt, streets, toScreen, type Street, type View } from './map-data';
+import { pointAt, SHEET, streets, toScreen, type Street, type View } from './map-data';
 
 export interface Box {
   x: number;
@@ -39,12 +40,24 @@ export class Boxes {
   }
 }
 
+/** A street with its name in words. */
+type Named = Street & { text: string };
+
+const named = ({ roads, places }: CityStore): Named[] => streets(roads, ROAD.pedestrian).map((s) => ({ ...s, text: places.names[s.name]! }));
+
 export class MapNames {
-  private readonly streets: Street[];
+  /** Longest first. */
+  private streets: Named[];
   private readonly widths = new Map<string, number>();
 
-  constructor(private readonly city: CityStore) {
-    this.streets = streets(city.roads, ROAD.pedestrian);
+  constructor(city: CityStore) {
+    this.streets = named(city);
+  }
+
+  /** The streets of Hayling Island. Each street comes from the area that owns its middle. */
+  addHayling(city: CityStore): void {
+    const there = (s: Named) => inHayling(...pointAt(s.line, s.length / 2));
+    this.streets = [...this.streets.filter((s) => !there(s)), ...named(city).filter(there)].sort((p, q) => q.length - p.length);
   }
 
   /** Measures all names again. */
@@ -81,6 +94,7 @@ export class MapNames {
     const out: Label[] = [];
     const inside = (px: number, py: number, m: number) => px > -m && py > -m && px < v.w + m && py < v.h + m;
     const put = (text: string, x: number, z: number, style: 'area' | 'water', size: number) => {
+      if (x > SHEET.x1) return;
       const [px, py] = toScreen(v, x, z);
       const w = this.width(g, text, style, size) + 12;
       if (inside(px, py, w) && boxes.claim({ x: px, y: py, w, h: size + 8 })) out.push({ text, x, z, dy: 0, angle: 0, style, size });
@@ -96,11 +110,11 @@ export class MapNames {
     const size = 11;
     const halfW = v.w / 2 / v.k;
     const halfH = v.h / 2 / v.k;
-    const seen = new Map<number, [number, number][]>();
+    const seen = new Map<string, [number, number][]>();
     for (const s of this.streets) {
       if (s.length * v.k < 40) break;
       if (v.k < 0.6 && s.cls > ROAD.tertiary && s.length < 420) continue;
-      const text = this.city.places.names[s.name]!;
+      const { text } = s;
       const w = this.width(g, text, 'street', size);
       const reach = (w / 2 + 6) / v.k;
       if (s.length < reach * 2) continue;
@@ -116,7 +130,7 @@ export class MapNames {
         // Only where the street is nearly straight.
         if (Math.hypot((ax + bx) / 2 - x, (az + bz) / 2 - z) * v.k > 2.5) continue;
         const [sx, sy] = toScreen(v, x, z);
-        const near = seen.get(s.name) ?? [];
+        const near = seen.get(text) ?? [];
         if (near.some(([nx, ny]) => Math.hypot(nx - sx, ny - sy) < 260)) continue;
         let angle = Math.atan2(bz - az, bx - ax);
         if (angle > Math.PI / 2) angle -= Math.PI;
@@ -131,7 +145,7 @@ export class MapNames {
         if (!parts.every((b) => boxes.free(b))) continue;
         for (const b of parts) boxes.add(b);
         near.push([sx, sy]);
-        seen.set(s.name, near);
+        seen.set(text, near);
         out.push({ text, x, z, dy: 0, angle, style: 'street', size });
       }
     }
@@ -160,16 +174,16 @@ export class MapNames {
 
   /** Streets whose name fits the search. Streets with the same name in different parts of the city come as separate places. */
   findStreets(fits: (name: string) => boolean): { name: string; x: number; z: number }[] {
-    const out = new Map<number, { name: string; x: number; z: number }[]>();
+    const out = new Map<string, { name: string; x: number; z: number }[]>();
     // The longest piece of each street comes first, so its middle stands for the pieces near it.
     for (const s of this.streets) {
-      const name = this.city.places.names[s.name]!;
-      const same = out.get(s.name) ?? [];
+      const name = s.text;
+      const same = out.get(name) ?? [];
       if (!same.length && !fits(name)) continue;
       const [x, z] = pointAt(s.line, s.length / 2);
       if (same.some((o) => Math.hypot(o.x - x, o.z - z) < 900)) continue;
       same.push({ name, x, z });
-      out.set(s.name, same);
+      out.set(name, same);
     }
     return [...out.values()].flat();
   }

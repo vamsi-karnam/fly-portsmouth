@@ -2,6 +2,7 @@
  * The small clock panel. The player picks a time and the world runs to it. The game goes on meanwhile, so the panel stays
  * small and leaves the sky free.
  */
+import { livesInHayling } from '../core/areas';
 import { clockText, h, iconButton } from './dom';
 import { did } from './hints';
 import { sunTimes, type SunTimes } from './sun-times';
@@ -131,10 +132,13 @@ export class ClockPanel {
     if (this.wait > 0) return;
     this.wait = 0.25;
     if (env.now.getDate() !== this.day) this.newDay();
-    const text = env.clock.warping ? 'Time flies' : env.clock.visiting ? 'Another day' : env.clock.live ? 'Live in Portsmouth' : 'Your own time';
+    const { x, z } = this.ui.ctx.player.position;
+    // The weather is the one of the place, so the words name it.
+    const here = livesInHayling(x, z) ? 'Live on Hayling Island' : 'Live in Portsmouth';
+    const text = env.clock.warping ? 'Time flies' : env.clock.visiting ? 'Another day' : env.clock.live ? here : 'Your own time';
     if (text !== this.stateText) {
       this.stateText = this.state.textContent = text;
-      this.state.classList.toggle('live', text === 'Live in Portsmouth');
+      this.state.classList.toggle('live', text === here);
     }
     const sky = skyText(env);
     if (sky !== this.sky.textContent) this.sky.textContent = sky;

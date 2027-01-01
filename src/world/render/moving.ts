@@ -96,9 +96,16 @@ export class Buoys {
   private readonly slope = new Vector3();
   private readonly size = new Vector3(1, 1, 1);
 
-  constructor(places: PlaceData, material: Material) {
+  /** "like" are the buoys of the area that was here first: one that both areas know keeps its colour. */
+  constructor(places: PlaceData, material: Material, owns: (x: number, z: number) => boolean = () => true, like: PlaceData | null = null) {
     const sides: [number, number][][] = [[], []];
-    for (let i = 0; i < places.count; i++) if (places.type[i] === PLACE.buoy) sides[i & 1]!.push([places.x[i]!, places.z[i]!]);
+    for (let i = 0; i < places.count; i++) {
+      const x = places.x[i]!, z = places.z[i]!;
+      if (places.type[i] !== PLACE.buoy || !owns(x, z)) continue;
+      let side = i;
+      for (let k = 0; like && k < like.count; k++) if (like.type[k] === PLACE.buoy && Math.hypot(like.x[k]! - x, like.z[k]! - z) < 5) side = k;
+      sides[side & 1]!.push([x, z]);
+    }
     for (const [k, at] of sides.entries()) {
       if (!at.length) continue;
       const out = new SolidBuffer();
@@ -118,6 +125,11 @@ export class Buoys {
       this.meshes.push({ mesh, at });
       this.group.add(mesh);
     }
+  }
+
+  /** Another area brings its own buoys for these places. */
+  drop(gone: (x: number, z: number) => boolean): void {
+    for (const m of this.meshes) m.at = m.at.filter(([x, z]) => !gone(x, z));
   }
 
   update(tide: number, eye: Vector3): void {

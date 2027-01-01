@@ -9,7 +9,7 @@ import { CHUNK_SIZE, GROUND, REGION_SIZE, ROAD, ROAD_FLAG, type RoadData } from 
 import type { Building } from './city-index';
 import { isMotor } from './city-index';
 import { BLOCK } from './far-buildings';
-import { groundColour, NATURAL } from './ground-colours';
+import { areaColour, groundColour, NATURAL } from './ground-colours';
 import { bilinearRow, triangleHeight, type HeightGrid } from './heights';
 import { paintPlots, paintEdges } from './plot-paint';
 import { pavementWidth, type Plot } from './plots';
@@ -116,9 +116,10 @@ function paint(g: Grid, s: ChunkSources): { paint: Uint8Array; field: Uint8Array
   const cut = new Float32Array(n);
   for (const a of s.areas) {
     if (a.x1 < g.x0 || a.x0 > x1 || a.z1 < g.z0 || a.z0 > z1) continue;
-    const [r, gr, b] = groundColour(a.type);
+    const [r, gr, b] = areaColour(a);
     const natural = 128 + 127 * (NATURAL[a.type] ?? 0.2);
     const allotment = a.type === GROUND.allotment;
+    const rows = a.type === GROUND.field ? along(a.rings[0]!) : null;
     const lake = a.type === GROUND.lake;
     fillPolygon(g, a.rings, mpp > 1 ? 2 : 3, (y, xa, xb, cover) => {
       for (let x = xa; x <= xb; x++) {
@@ -132,6 +133,14 @@ function paint(g: Grid, s: ChunkSources): { paint: Uint8Array; field: Uint8Array
           if (v > 0.74) [cr, cg, cb, cn] = [130, 130, 108, 175];
           else if (v > 0.68) [cr, cg, cb, cn] = [116, 113, 82, 230];
           else if (v < 0.3) [cr, cg, cb, cn] = [110, 124, 76, 250];
+        }
+        if (rows) {
+          // Rows of the crop, and the tracks of the tractor every 24 metres.
+          const across = (g.x0 + (x + 0.5) * mpp) * rows[1] - (g.z0 + (y + 0.5) * mpp) * rows[0], lane = Math.abs(across - Math.round(across / 24) * 24);
+          const shade = Math.abs(lane - 0.9) < Math.max(0.3, mpp / 2) ? 1 - 0.16 * Math.min(1, 0.6 / mpp) : mpp < 1 ? 1 + 0.045 * Math.sin(across * 2.6) : 1;
+          cr *= shade;
+          cg *= shade;
+          cb *= shade;
         }
         pixels[q]! += (cr - pixels[q]!) * k;
         pixels[q + 1]! += (cg - pixels[q + 1]!) * k;
@@ -237,6 +246,16 @@ function paint(g: Grid, s: ChunkSources): { paint: Uint8Array; field: Uint8Array
 }
 
 const clamp = (d: number) => (d < -FIELD_RANGE ? -FIELD_RANGE : d > FIELD_RANGE ? FIELD_RANGE : d);
+
+/** Direction of the longest side of a field. The farmer works along it. */
+function along(ring: ArrayLike<number>): readonly [number, number] {
+  let best = 0, ux = 1, uz = 0;
+  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+    const dx = ring[i]! - ring[j]!, dz = ring[i + 1]! - ring[j + 1]!, l = Math.hypot(dx, dz);
+    if (l > best) [best, ux, uz] = [l, dx / l, dz / l];
+  }
+  return [ux, uz];
+}
 
 /** Beds of an allotment: small blocks with a stable random value. */
 function patch(east: number, south: number): number {

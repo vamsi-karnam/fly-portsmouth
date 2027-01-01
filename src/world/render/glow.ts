@@ -136,6 +136,20 @@ export function lampGlow(lamps: LampList): Points {
   return points;
 }
 
+/** Takes the points at some places out, for an area that has its own lamps. */
+export function dropPoints(points: Points, gone: (x: number, z: number) => boolean): void {
+  const g = points.geometry, { position } = g.attributes as { position: BufferAttribute };
+  const all = Object.values(g.attributes) as BufferAttribute[];
+  let kept = 0;
+  for (let i = 0; i < Math.min(position.count, g.drawRange.count); i++) {
+    if (gone(position.getX(i), position.getZ(i))) continue;
+    for (const a of all) for (let k = 0; k < a.itemSize; k++) a.array[kept * a.itemSize + k] = a.array[i * a.itemSize + k]!;
+    kept++;
+  }
+  g.setDrawRange(0, kept);
+  for (const a of all) a.needsUpdate = true;
+}
+
 export const bulbMaterial = new ShaderMaterial({
   uniforms, transparent: true, depthWrite: false, toneMapped: false, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
   vertexShader: /* glsl */ `

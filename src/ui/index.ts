@@ -2,6 +2,7 @@
  * The interface: start screen, HUD, panels, postcards, challenges, posters and photo mode. This class joins the parts, owns the
  * keyboard shortcuts and decides when the city stands still.
  */
+import { toHayling } from '../core/areas';
 import { preferences } from '../bird/input';
 import type { GameContext, GameSystem } from '../core/contracts';
 import { applyLevel, detectQuality, type QualityLevel } from '../core/quality';
@@ -40,6 +41,8 @@ const PANEL_KEYS: Record<string, PanelName> = { KeyM: 'map', KeyH: 'help' };
 const FLIGHT_KEYS = /^(Key[WASDXVQC]|Space|Arrow(Up|Down|Left|Right))$/;
 /** The four buttons of the cross on a gamepad, from number 12. */
 const CROSS = ['up', 'down', 'left', 'right'] as const;
+/** So near to the squares of Hayling Island the gull is on its way there, metres. */
+const NEAR_ISLAND = 500;
 /** The least time between two messages about a snatch without a target, seconds. */
 const TELL_AGAIN = 25;
 
@@ -168,6 +171,7 @@ export class Screens implements GameSystem {
       // After a jump over water the wind pushes for a second although the gull is far from the edge. No words for that.
       if (ctx.time - warned < 20 || ctx.world.boundaryDistance(x, z) + (ctx.world.isWater(x, z) ? SEA_ROOM : 0) > EDGE) return;
       warned = ctx.time;
+      if (!ctx.areas.open && toHayling(x, z) < NEAR_ISLAND) return ui.hud.toast('Fly a circle and try again in a moment.', 6, 'Hayling Island is still loading');
       ui.hud.toast('The wind turns you back to the city here.', 6, 'This area is coming soon');
     });
     events.on('speech', ({ text, at, who, by }) => this.bubbles.say(text, at, who, by));

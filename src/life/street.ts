@@ -270,9 +270,13 @@ export class Street {
 
   private isStatue(x: number, z: number, label: string | undefined): boolean {
     if (label && /statue|monument|memorial/i.test(label)) return true;
-    const { places } = this.ctx.city;
-    for (let i = 0; i < places.count; i++) if (places.type[i] === PLACE.statue && (places.x[i]! - x) ** 2 + (places.z[i]! - z) ** 2 < 9) return true;
-    return false;
+    const { city, areas } = this.ctx;
+    return [city, areas.hayling].some((area) => {
+      if (!area) return false;
+      const { places } = area;
+      for (let i = 0; i < places.count; i++) if (places.type[i] === PLACE.statue && (places.x[i]! - x) ** 2 + (places.z[i]! - z) ** 2 < 9) return true;
+      return false;
+    });
   }
 
   private emitSplat(x: number, y: number, z: number, on: 'person' | 'vehicle' | 'statue' | 'ground', heat: number): void {
