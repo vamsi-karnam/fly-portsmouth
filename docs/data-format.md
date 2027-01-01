@@ -1,6 +1,7 @@
 # City data format
 
-The game loads the city from `/city`. All files are made by `tools/citydata/build_city.py` from open data. The build
+The game loads the city from `/city`, and Hayling Island from `/city/hayling` when the gull flies there. Both have the same kinds of
+files in the same frame. All files are made by `tools/citydata/build_city.py` from open data. The build
 writes to `data/cache/city-build`; `publish.py` then packs the finished files for the game, swaps them into `/city` and
 compares their hashes.
 
@@ -50,7 +51,8 @@ gzip looks for repeated bytes, but the city is numbers. The coder in `src/core/s
 - `tools/citydata/squeeze.ts` packs. It runs the same functions, unpacks each result and compares it with the source.
 - `tools/citydata/apply_footprints.ts` frees the plots of new landmark models in the packed files, without a new build.
 
-All files together: 1.63 MB with gzip, 1.07 MB with the coder. Terrain needs about 0.2 s on a laptop, a full region less than
+All files of Portsmouth together: 1.63 MB with gzip, 1.07 MB with the coder. Hayling Island: 0.63 MB and 0.40 MB. The build refuses
+more than 1.8 MB for all areas. Terrain needs about 0.2 s on a laptop, a full region less than
 0.1 s, in workers (`src/core/unpack.ts`). The arithmetic is the same in every browser because it uses only integers, `+ - * /`
 and tables made from them. Do not use `Math.exp`, `Math.log`, `Math.pow` or `Math.hypot` there: their last digits differ.
 

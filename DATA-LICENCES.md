@@ -1,7 +1,7 @@
 # Data, credits and licences
 
 Fly Portsmouth is built on open data. Thank you to everybody who collects it, above all the OpenStreetMap mappers of
-Portsmouth.
+Portsmouth and Hayling Island.
 
 ## Data in the game files
 
@@ -12,7 +12,11 @@ Portsmouth.
 | [Department for Transport, road traffic statistics 2025](https://roadtraffic.dft.gov.uk/) | Number and types of vehicles | [OGL v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) |
 | Published timetables, read on 30 December 2026: [Gosport Ferry](https://gosportferry.co.uk/ferry-service/timetables/), [Wightlink](https://www.wightlink.co.uk/plan-your-journey/timetables), [Hayling Ferry](https://www.haylingferry.net/), the hovercraft to Ryde ([National Express](https://timetables.nationalexpress.com/)) and the ferries to France, Spain and the Channel Islands ([Direct Ferries](https://www.directferries.com/)) | Times of the boats | Facts only |
 | Published train timetable: [table 18, "Fareham and Havant to Portsmouth"](https://www.southwesternrailway.com/-/media/files/plan-my-journey/timetables/december-2026/ptt18-december-2026.pdf), 13 December 2026 to 15 May 2027, of South Western Railway, with its page on [Christmas travel](https://www.southwesternrailway.com/plan-my-journey/christmas-travel) and its carriage working notices for September to December 2026 | Times of the trains, their lengths and platforms. No text, layout, logo or picture was copied | Facts only |
-| Bus timetables: [bustimes.org](https://bustimes.org) and the operator's public notice for route 3, read in December 2026 | Route numbers, end points and intervals of six routes. No text, map or picture was copied | bustimes.org ([its sources](https://bustimes.org/data)): contains public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Route 3: facts only |
+| Bus timetables: [bustimes.org](https://bustimes.org) and the operator's public notice for route 3, read in December 2026, and routes 30 and 31 on Hayling Island, read on 1 January 2027 | Route numbers, end points and intervals of eight routes. No text, map or picture was copied | bustimes.org ([its sources](https://bustimes.org/data)): contains public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Route 3: facts only |
+
+| Seal counts in the Solent, 2009 to 2019: Marley, S., Castles, R., Woods, F., Hughes, P., Arnott, J. and MacCallum, L. (2022), "Increasing numbers of harbour seals and grey seals in the Solent", Dryad, [doi:10.5061/dryad.5tb2rbp4v](https://doi.org/10.5061/dryad.5tb2rbp4v) | Mean number of seals in each month in Chichester Harbour and Langstone Harbour. The means are our own calculation | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| [Timetable of the seafront railway on Hayling Island](https://haylinglightrailway.wixsite.com/ehlr/times-n-fares), read on 1 January 2027 | Days and departures of the small train. The game does not show the name or the colours of the railway | Facts only |
+| [CAMRA pub listings](https://camra.org.uk/pubs), read on 1 January 2027 | Food hours of seven pubs on Hayling Island, without their names | Facts only |
 
 The files in `city/` are a database derived from OpenStreetMap and are under the ODbL 1.0, see [city/LICENSE.md](city/LICENSE.md).
 
@@ -25,6 +29,11 @@ too. The code around it is under the GPL-3.0.
 | `src/rail/tables/track.ts` | Lines of the railway |
 | `src/life/sim/boats.ts` | Lines of the ferries |
 | `src/life/sim/parking.ts` | Bus bays at The Hard Interchange |
+| `src/landmarks/footprints-hayling.json` | The same for the landmarks of Hayling Island |
+| `src/landmarks/hayling-places.ts` | Places of the trail stops on Hayling Island |
+| `hayling-harbour.ts`, `hayling-north.ts` and `hayling-south.ts` in `src/landmarks/models/` | Outlines of the caisson, the gun site, the bridges, the mill, the church and the memorial |
+| `src/life/sim/routes.ts` | Streets of bus routes 30 and 31 |
+| `src/rail/seafront-line.ts` | Stops of the small seafront railway |
 | `src/landmarks/police-place.ts` | Place of the police station |
 | `src/landmarks/models/stations.ts` | Place and length of the platforms |
 | `fratton.ts`, `gunwharf.ts`, `north.ts`, `shore.ts` and `solent.ts` in `src/landmarks/models/` | Outlines of landmarks. A comment at each one names its source |
@@ -34,6 +43,14 @@ The same applies to any other landmark model that follows an outline of the map.
 Photographs and web pages were used only to learn how the places look and to check facts. The models of the landmarks, trains
 and stations are made in code.
 
+The stories on Hayling Island were checked on 1 January 2027 against the public pages of the
+[heritage trail](https://www.discoverhayling.co.uk/heritage-trail), [Havant Borough Council](https://www.havant.gov.uk/),
+[Chichester Harbour Conservancy](https://www.conservancy.co.uk/), [War Memorials Online](https://www.warmemorialsonline.org.uk/memorial/150699),
+[Liberation Route](https://www.liberationroute.com/pois/1631/sinah-heavy-anti-aircraft-battery), the
+[Mulberry 70 dive report](https://www.bsac.com/document/mulberry-70/2015-mulberry-70.pdf), the
+[Southern Railway E-Group](https://sremg.org.uk/location/hayling.shtml) and Wikipedia. Only facts were used. No text, map, board or
+picture was copied.
+
 The statue of Charles Dickens in Guildhall Square is by [Martin Jennings](https://martinjennings.com/projects/charlesdickens)
 (2014). The statue of Nelson in Grand Parade is by F. Brook Hitch. The game shows simple models of both.
 
@@ -41,7 +58,7 @@ The statue of Charles Dickens in Guildhall Square is by [Martin Jennings](https:
 
 | Source | Used for | Licence |
 |---|---|---|
-| [Weather data by Open-Meteo.com](https://open-meteo.com/) | Weather now and in the next hours | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Weather data by Open-Meteo.com](https://open-meteo.com/) | Weather now and in the next hours, in Portsmouth and at three places on Hayling Island | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [Environment Agency real-time data API](https://environment.data.gov.uk/flood-monitoring/doc/reference) | Tide gauge at Portsmouth | [OGL v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) |
 
 This uses Environment Agency flood and river level data from the real-time data API (Beta).

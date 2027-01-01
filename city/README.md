@@ -1,7 +1,11 @@
-# City of Portsmouth: map data for the game
+# Portsmouth and Hayling Island: map data for the game
 
 This folder holds the whole city that the game loads: terrain, roads, ground areas, places, buildings and trees of
 Portsmouth, with a simple background for Gosport, Portchester, Hayling Island and the Isle of Wight.
+
+The folder [hayling](hayling) holds the same kinds of files for Hayling Island, its two harbours and the waterfront of
+Langstone. The game loads them when the gull flies there. Squares of 500 m in both areas have one owner, see
+[areas.ts](../src/core/areas.ts), so the files of the city did not change when the island came.
 
 The data is a derivative database of OpenStreetMap. It has its own licence, see [LICENSE.md](LICENSE.md). The licence of
 the game code does not cover this folder.
@@ -10,10 +14,10 @@ the game code does not cover this folder.
 
 | Source | Used for | Date | Licence |
 |---|---|---|---|
-| OpenStreetMap, through the Overpass API | Roads, building outlines, ground areas, coast, places, mapped trees | 30 December 2026, 09:31:34 UTC | ODbL 1.0 |
+| OpenStreetMap, through the Overpass API | Roads, building outlines, ground areas, coast, places, mapped trees | 30 December 2026, 09:31:34 UTC; Hayling Island 1 January 2027, 09:01 to 09:04 UTC | ODbL 1.0 |
 | Environment Agency LiDAR Composite, 1 m (terrain and last-return surface model) | Terrain, building heights, roof shapes, missing buildings | 2022 edition | OGL v3.0 |
 | Environment Agency National LiDAR Programme, 1 m (vegetation model, intensity) | Tree tops, roof darkness | 2020 edition | OGL v3.0 |
-| Department for Transport, road traffic statistics | Traffic on main roads, 57 count points | 2025 | OGL v3.0 |
+| Department for Transport, road traffic statistics | Traffic on main roads, 57 count points in the city and 17 around Hayling Island | 2025 | OGL v3.0 |
 
 Attribution text to show with the data:
 
@@ -53,7 +57,8 @@ Businesses have no names in the data, so that the game shows no real brands.
 ## Files
 
 `manifest.json` lists the files, the number of buildings by source and the attribution. The binary format is described in
-[docs/data-format.md](../docs/data-format.md). The total download is 1.1 MB.
+[docs/data-format.md](../docs/data-format.md). The total download is 1.1 MB, and 0.4 MB more for Hayling Island. All areas together may not be
+larger than 1.8 MB: the build stops above that.
 
 ## How to build it again
 
@@ -79,6 +84,23 @@ The numbers of the buildings change with each build, and the game keeps three sh
 survey outlines that stand on a railway track or on a street, and crowns of trees that the survey took for houses. Afterwards run `npx vitest run tests/misread.test.ts tests/rail.test.ts`.
 Where the first two lists do not fit any more, the tests show the numbers that are missing or not needed. The third list was made by looking at
 the survey heights of each outline; the comment beside it has the rule.
+
+### Hayling Island
+
+The same scripts build the island when `FP_AREA` names it. They read the finished terrain of Portsmouth, so build the city first.
+In PowerShell, write `$env:FP_AREA = 'hayling'` once instead of the word in front of each line.
+
+```
+FP_AREA=hayling .venv/Scripts/python tools/citydata/download_osm.py
+FP_AREA=hayling .venv/Scripts/python tools/citydata/download_survey.py hayling
+FP_AREA=hayling .venv/Scripts/python tools/citydata/download_counts.py
+FP_AREA=hayling .venv/Scripts/python tools/citydata/build_city.py
+npx vitest run tests/areas.test.ts tests/towns.test.ts tests/shore.test.ts
+```
+
+What is different there: the country has fields, holiday parks and boat parks of its own, land without any use on the map is grass
+and not paving, and the survey of 2020 has no trees and no roof brightness east of Black Point. All of this is in
+`tools/citydata/areas.py` and in the rules for `rural` areas.
 
 To look at the result, draw maps to `test-output/citydata`:
 

@@ -4,6 +4,8 @@ Fly Portsmouth is a game about a hungry gull, but the city below the gull is a c
 
 A copy of a real place that follows the real clock is often called a digital twin. This one is a modest example. It has two live connections, the weather and the sea level. It calculates the sun, the moon and the tide. It follows published boat, train and bus timetables and official traffic counts. The rest is mapped, measured from the air, or estimated by rules.
 
+Since January 2027 the map goes on to the east: [Hayling Island](#hayling-island), its two harbours and the waterfront of Langstone follow the same rules. That part has a section of its own.
+
 Please do not use it for navigation, to catch a ferry, or to plan anything that matters.
 
 > **People and traffic are aggregated trends, not an emulation of real life.** The number of people, joggers, cars and buses follows what is known in general: official yearly traffic counts, published timetables, regular events such as match days or the Saturday morning run, and typical patterns for the hour, the season and the weather. Rules turn these into a believable street. The game does not observe the city while you play, apart from the weather and the sea level. Nobody in it stands for a real person, no car for a real car, and a crowd in the game does not show that a real place is busy at that moment.
@@ -21,18 +23,18 @@ The third column uses six words:
 
 | Thing | Source | Kind |
 |---|---|---|
-| Streets, parks, coast, crossings, bus stops | OpenStreetMap, 30 December 2026 | Measured |
+| Streets, parks, coast, crossings, bus stops | OpenStreetMap, 30 December 2026; Hayling Island 1 January 2027 | Measured |
 | Building outlines | OpenStreetMap; laser survey where the map has none | Measured, and modelled |
 | Heights of ground, roofs and trees | Environment Agency laser surveys | Measured |
 | Building types, colours, windows, shop fronts | Rules based on the map and the survey | Modelled |
 | Sea bed below low water | Simple depth model | Modelled |
 | Clock, sun, moon, sunrise, sunset | Astronomical formulas for Portsmouth | Calculated |
-| Weather, temperature, wind, visibility | Open-Meteo | Live |
+| Weather, temperature, wind, visibility | Open-Meteo, for four places between Portsmouth and Chichester Harbour | Live |
 | Weather when the live feed is missing | Ten-year monthly averages | Modelled from measurements |
 | Sea level | Portsmouth tide gauge and a tide model fitted to it | Live, and calculated |
 | Waves | Formula driven by the wind | Modelled |
 | Number and mix of vehicles on main roads | Department for Transport counts, 2025 | Published |
-| Buses: routes, end points, hours and intervals of six routes | Timetables of December 2026 | Published, and modelled |
+| Buses: routes, end points, hours and intervals of eight routes | Timetables of December 2026 and January 2027 | Published, and modelled |
 | Traffic by hour of the day | Typical UK city pattern | Modelled |
 | Traffic signal positions | OpenStreetMap | Measured |
 | Traffic signal timings | None | Invented |
@@ -41,9 +43,13 @@ The third column uses six words:
 | Large ferries to France, Spain and the Channel Islands | A typical January week | Published, simplified |
 | Trains: which ones run, where they call and when | Timetable of the railway, 13 December 2026 to 15 May 2027 | Published |
 | Trains: platforms, number of cars, seconds between the stations | Working notices where they fit, rules where they do not | Published, and modelled |
+| Small seafront railway on Hayling Island: days and departures | Timetable of the railway | Published |
+| Food hours of seven pubs on Hayling Island | Public pub listings, 1 January 2027 | Published |
 | Naval ships, cargo ships, tugs, fishing boats, yachts | Typical habits of the harbour | Invented |
 | Yachts in the marinas | Mapped pontoons, filled by rule | Modelled |
 | Birds and fish | Typical places and seasons | Modelled |
+| Seals | Public counts by month, 2009 to 2019, and the tide | Modelled from counts |
+| Porpoises, dolphins and windsurfers | Real seasons and real weather limits; who comes and when is our own | Invented |
 | Landmarks | Built by hand from maps, surveys and public facts | Measured, and modelled |
 | Christmas lights, trees and market, 18 November to 5 January | Public reports and pictures of the real ones | Modelled |
 | Bonfire Night fireworks on Southsea Common | Date, time and length announced by the council; the show itself is our own | Published, and invented |
@@ -66,7 +72,7 @@ The third column uses six words:
 | Streets | 881 km, with mapped one-way directions, lanes and speed limits where they are tagged. |
 | Road markings | Zebra crossings with their beacons, crossings with lights, and the stop lines at signals stand where they are mapped. Centre lines, give way lines, zigzag lines and yellow lines follow rules. They are guesses, so do not park by them. |
 | Street furniture | Bus stops, benches, post boxes, bike bays, flagpoles and similar items stand where they are mapped. |
-| Neighbours | Gosport, Portchester and the edge of Hayling Island are 9,614 plain boxes with heights from the survey. The Isle of Wight is a smooth shape through a few known hills. |
+| Neighbours | Gosport and Portchester are plain boxes with heights from the survey, and so is the edge of Hayling Island until the real island has loaded: 9,614 in all. The Isle of Wight is a smooth shape through a few known hills. |
 
 **What is estimated.** Nobody checked single houses. The type of a building, its colour, windows, doors and shop front follow rules: map tags first, then size, height, neighbours, nearby shops and district. Dark roofs are dark because the laser saw less light come back. Old Portsmouth, the Owen villas, the white sea front and the red Victorian terraces have their own colours.
 
@@ -118,7 +124,7 @@ Everything here follows from the height of the sun above or below the horizon.
 
 ## Weather and temperature
 
-**Live weather.** Your browser asks [Open-Meteo](https://open-meteo.com/), a free weather service, for the conditions in Portsmouth. It asks when the game starts and every 15 minutes after that. The answer has the current values, an hourly forecast of three days, and the day before.
+**Live weather.** Your browser asks [Open-Meteo](https://open-meteo.com/), a free weather service, for the conditions in Portsmouth, on the south shore of Hayling Island, at Langstone and at Sandy Point. It asks when the game starts and every 15 minutes after that. The answer has the current values, an hourly forecast of three days, and the day before.
 
 | Value | What it does in the game |
 |---|---|
@@ -149,9 +155,11 @@ The typical weather changes in blocks of three hours, and it is warmest at about
 
 **Seasons.** Leaves turn from late September, fall in November and return in April, on the same dates each year. In winter the grass is duller. Lying snow appears only when live weather reports snow.
 
+**From place to place.** The weather service gives different answers for the two sides of Langstone Harbour. In the city the values of Portsmouth count alone. On the way to the east, between Eastney and the middle of Hayling Island, the values of the three places there take over little by little: temperature, cloud, rain, sight, and the wind as a direction with a strength. So a shower over the island starts softly when you fly into it, and there is no line in the sky. The sea level is the same everywhere.
+
 **What is simplified.** One value counts for the whole city. Lightning strikes at random during a thunderstorm and does not follow real strikes.
 
-**Where to look:** [live.ts](src/env/live.ts), [climate.ts](src/env/climate.ts), [weather.ts](src/world/render/weather.ts), [lift.ts](src/bird/lift.ts)
+**Where to look:** [live.ts](src/env/live.ts), [field.ts](src/env/field.ts), [climate.ts](src/env/climate.ts), [weather.ts](src/world/render/weather.ts), [lift.ts](src/bird/lift.ts)
 
 ## Sea level, tides and waves
 
@@ -172,7 +180,7 @@ Without the gauge the model works alone, so the times of high and low water stay
 
 ## Traffic
 
-**What is real.** The Department for Transport (DfT) publishes how many vehicles pass certain points on an average day. The game uses all 57 points in Portsmouth for 2025. The DfT counted 15 of them that year and estimated the other 42 from earlier counts and trends. The busiest is on the A27, with about 134,000 vehicles a day.
+**What is real.** The Department for Transport (DfT) publishes how many vehicles pass certain points on an average day. The game uses all 57 points in Portsmouth for 2025. The DfT counted 15 of them that year and estimated the other 42 from earlier counts and trends. The busiest is on the A27, with about 134,000 vehicles a day. Hayling Island has 17 points of its own.
 
 **From counts to streets.** Each class of road has a usual daily flow. The nearby count points then move it up or down.
 
@@ -226,7 +234,7 @@ Side streets have more bicycles and scooters and no lorries or buses. This part 
 
 **Parked cars** fill 74 % of the street spaces by day and 94 % at night. Car parks work the other way: 20 % at night and 70 % by day. These shares are estimates.
 
-**Buses.** Routes 1, 2, 3, 7, 8 and 21 drive on their real streets and show their number and destination. Their end points and intervals come from the timetables of December 2026. The exact streets between the main points are worked out on the OpenStreetMap network, so a detail may differ. The evening intervals of routes 3 and 7 are estimates, and so are the colours and the choice of single or double deck. The game runs about twice as many buses as the timetable by day, because you stay for minutes and not for hours. Other routes are missing, no bus shows where a real one is now, and no company is named. At The Hard Interchange buses stand in five of the ten mapped bays by day and in two at night.
+**Buses.** Routes 1, 2, 3, 7, 8 and 21 drive on their real streets and show their number and destination. Their end points and intervals come from the timetables of December 2026. The exact streets between the main points are worked out on the OpenStreetMap network, so a detail may differ. The evening intervals of routes 3 and 7 are estimates, and so are the colours and the choice of single or double deck. The game runs about twice as many buses as the timetable by day, because you stay for minutes and not for hours. Routes 30 and 31 go round [Hayling Island](#hayling-island). Other routes are missing, no bus shows where a real one is now, and no company is named. At The Hard Interchange buses stand in five of the ten mapped bays by day and in two at night.
 
 **What is simplified.** No car has a destination: at each junction it picks a road, and busy roads are more likely. There are no live jams, roadworks or closures.
 
@@ -326,7 +334,7 @@ The return trips have their own published times. None of these boats runs on 25 
 - **Catamaran:** 21 departures on Saturdays and Sundays from 24 July to 29 August, and a Christmas timetable from 21 December to 3 January.
 - **Car ferry:** 24 departures on Mondays and Fridays from 22 March to 26 September, and 19 a day from 29 December to 3 January.
 - **Hovercraft:** 13 departures on working days from 26 to 31 December, and none on 1 January. The winter times are used all year, see the known limits below.
-- **Hayling ferry:** the winter times are used all year.
+- **Hayling ferry:** the winter times are used all year. On bank holidays it runs as on a Sunday.
 - **Not included:** the extra catamaran trips on bank holidays, and the holiday hours of the Gosport ferry, see below.
 
 **Known limits, accepted for this version.** Two parts of the timetables differ from reality. They are recorded here on purpose and are not open faults:
@@ -356,7 +364,7 @@ Anyone with reliable times for these days can add them in [timetable.ts](src/lif
 
 ## Marinas and moorings
 
-The pontoons are mapped, the boats are not. A program goes along each pontoon and puts a boat wherever there is room, with enough water and a free way out. About three quarters of the places are in use, a little more in Port Solent. This gives about 2,300 moored boats between 6 and 19 metres long:
+The pontoons are mapped, the boats are not. A program goes along each pontoon and puts a boat wherever there is room, with enough water and a free way out. About three quarters of the places are in use, a little more in Port Solent. This gives about 2,600 moored boats between 6 and 19 metres long:
 
 | Marina | Boats in the game |
 |---|---|
@@ -365,6 +373,9 @@ The pontoons are mapped, the boats are not. A program goes along each pontoon an
 | Port Solent | 411 |
 | Royal Clarence Marina | 264 |
 | Southsea Marina | 203 |
+| Northney Marina, Hayling Island | 154 |
+| Mill Rythe, Hayling Island | 90 |
+| Sparkes Marina, Hayling Island | 71 |
 
 The numbers come from the game, not from the marinas. Port Solent has more motor boats, the others mostly sailing yachts. About one boat in sixteen has a light on at night. The boats float with the tide and stand on the mud where it dries out. Another 48 yachts lie on moorings in the upper harbour and in Langstone Harbour, and they swing with the wind.
 
@@ -374,7 +385,7 @@ The small jetties in Port Solent are on no map, so their places are estimates.
 
 ## Wildlife
 
-The animals are placed by habit and season. No bird counts or survey data are used.
+The animals are placed by habit and season. No bird counts are used. The seals of the two harbours follow public counts, see [Hayling Island](#hayling-island).
 
 | Animal | Where and when |
 |---|---|
@@ -395,7 +406,7 @@ The trained hawk that comes for a very naughty gull is a joke. It circles in fro
 
 ## Landmarks and lights
 
-The game has 56 landmarks, each with a postcard, a fact and a link to an official or informative page. The facts were checked on 30 and 31 December 2026. The models are made by hand in code, with positions and outlines from the map and heights from the survey.
+The game has 60 landmarks, each with a postcard, a fact and a link to an official or informative page. Four of them are on [Hayling Island](#hayling-island). The facts were checked between 30 December 2026 and 1 January 2027. The models are made by hand in code, with positions and outlines from the map and heights from the survey.
 
 - **The Spinnaker Tower** is 170 metres high. Its shape follows the three-dimensional parts that mappers measured. At night the game always lights it in purple.
 - **The Guildhall** changes its colours after dark, as its real lamps can. The game goes through purple, magenta, blue, teal and amber in just under seven minutes. The order and the timing are invented.
@@ -407,6 +418,63 @@ The game has 56 landmarks, each with a postcard, a fact and a link to an officia
 - **The police station at 259 Highland Road** is open in the game. The real one was built in 1932 as the office of the Eastney bus and tram depot, was a police station from 1994 to 2016, and is now flats. Its stone porch follows a photograph; the sign, the blue lamp and the officer are invented. The local team works from the fire station in Somers Road.
 
 **Where to look:** [catalogue.ts](src/landmarks/catalogue.ts), [models/](src/landmarks/models), [glow.ts](src/landmarks/glow.ts), [hues.ts](src/landmarks/hues.ts)
+
+## Hayling Island
+
+Hayling Island is the second part of the map. It is made with the same sources, the same rules and the same scale as Portsmouth, and it has files of its own. They load when the gull flies towards the island, so the first visit to the city is no larger than before. From then on both are one world: one sea, one clock, one map, and streets that go on across the bridge.
+
+The area has the whole island, Langstone Harbour, the western side of Chichester Harbour and the waterfront of Langstone. Thorney Island, East Head and the streets of Havant behind the motorway are only a background.
+
+**What is measured or mapped**
+
+| Part | How it is made |
+|---|---|
+| Ground | One height every 10 metres from the laser survey of 2022, with the mud flats and the sand banks at low water |
+| Buildings | 5,601 outlines from OpenStreetMap and 6,092 from the survey, where the map has none. About 3,400 more, outside the area, are plain boxes. |
+| Trees | 18,000, chosen in the same way as in the city. East of Black Point the survey of 2020 has no tree heights, so there are only a few. |
+| Streets and paths | 344 km. The fields, holiday parks and allotments are where the map has them. |
+| Traffic | 17 official count points for 2025. At Langstone, on the only road to the island, about 26,000 vehicles pass on a day, in West Town about 6,800. |
+
+**Buses, ferry and railway**
+
+- **Buses 30 and 31** go round the island in both directions, from Havant over the bridge. Their streets come from OpenStreetMap and their intervals from the timetable of January 2027. In the evening they come less often, and on Sundays once an hour. Havant itself is outside the map, so they turn at the large roundabout north of Langstone.
+- **The ferry from Eastney** keeps to its published times, as before. On bank holidays it now runs at its Sunday times. The gull can ride across on its roof.
+- **The small seafront railway** runs on the days and at the times of its published timetable: Wednesdays, Saturdays and Sundays, and every day in the Hampshire school holidays, every 45 minutes from 10:00. Its track, its stops and the outline of its shed are mapped, and its narrow gauge of 61 centimetres is real. The trip of 12 minutes, the stop of 40 seconds, the way in and out of the shed and the rule that it stays in during a gale are estimates, and so are the school holidays after the summer of 2027. The engine, the carriages, their colours and the guard are invented.
+
+**Pubs and the beach**
+
+- **Seven pubs serve food at their published hours**, read on 1 January 2027. Guests outside have a plate only while the kitchen is open. The pubs have no names in the game. One that has been shut for a long time has no guests.
+- **On warm days people lie on the beach**, and on cold days nobody does. How many there are is an estimate.
+- **From May to September no dog walks along the main beach.** That is an order of the council. It ends on 30 April 2027 and the next one was not published when we looked, so the game goes on with the same dates.
+
+**Animals on the shore**
+
+| Animal | Where the game gets it from | What is a guess |
+|---|---|---|
+| Harbour seals and grey seals | Their number for each month is the mean of public counts from 2009 to 2019 in both harbours. Pups in June and July and the change of the coat in August follow reports. | There are more seals today than in those years. They lie on the mud from about two hours before low water to three hours after it: that is our reading of counts from other places. |
+| The place of the seals | In Langstone Harbour the sand bank that older reports name | In Chichester Harbour the place is invented on purpose. Nobody publishes the real one, so that the seals have their peace, and neither do we. |
+| Porpoises and dolphins | Their months, their group sizes and the calm sea that one needs to see a fin | How often they come. In real life they are rare, a few reports in a year. In the game they come much more often, or nobody would ever meet one. |
+| Brent geese, curlews, oystercatchers, terns | Season, tide and the kind of shore | Their numbers |
+
+In real life everybody is asked to stay 100 metres away from seals on the mud. In the game they lift their heads when the gull comes low, and they go into the water when it comes too close. The panel of the sea mammal watch shows the next low water. It comes from the tide model.
+
+**Windsurfers** go out off West Beach by day when a real one could: wind between about 3.5 and 14 metres per second from the sea or along the beach, good sight and no thunder. Who goes out on which day, how many they are and when they fall is invented. So is a gull that stays on the board.
+
+**The trails.** The Hayling Billy Trail follows the real line of the old railway, which closed in 1963, and its four short stories are true. The Second World War trail has the subjects of six real information boards. The places of most of the boards in the game are estimates, and we do not know if all six still stand.
+
+**The four postcard places and what belongs to them**
+
+| Place | Measured or mapped | Modelled |
+|---|---|---|
+| Sinah Common Battery | Position and size of the gun rings in the survey | The plaque, the wear of the concrete |
+| Mulberry Caisson | Its place, direction, walls and heights in the survey | The broken edges and the lean of the three pieces |
+| Chichester Harbour, at Black Point | The coast, the sailing club, the landing posts | The ground of the boat park |
+| Langstone Bridge | The line of the road, 29 spans, and nearly 50 concrete feet of the old railway bridge | The shape of the columns, the wear of the feet |
+| The old signal, the halt, the mill, the church with its yew, the memorial to the beach scouts | Position and outline | Small parts: the arm and the ladder of the signal, windows, headstones, benches, the limbs of the yew |
+
+**What is not there:** the summer boat to East Head, kite surfers, the inside of the seafront theatre, and a tide gauge for Langstone. The gauge of Portsmouth counts for both harbours. In reality the tide at the head of a harbour comes a little later than at its mouth.
+
+**Where to look:** [areas.py](tools/citydata/areas.py), [areas.ts](src/core/areas.ts), [town.ts](src/life/town.ts), [kitchens.ts](src/life/sim/kitchens.ts), [routes.ts](src/life/sim/routes.ts), [seafront-times.ts](src/rail/seafront-times.ts), [src/life/shore/](src/life/shore), [hayling-places.ts](src/landmarks/hayling-places.ts), [outing-rules.ts](src/ui/outing-rules.ts)
 
 ## Christmas, New Year and Bonfire Night
 
@@ -472,10 +540,10 @@ In short, these things are invented or missing:
 - **No live positions.** No boat, bus, train, aircraft or car in the game shows where a real one is now.
 - **No real people.** Nobody is counted, tracked or copied.
 - **No other events.** Apart from Christmas, New Year and Bonfire Night, the game knows nothing about football fixtures, concerts, races, road closures or ship visits.
-- **Traffic signal timings, opening hours and bell times** are plausible but made up.
+- **Traffic signal timings, opening hours and bell times** are plausible but made up. Only the food hours of the pubs on Hayling Island are real.
 - **House fronts** are guesses. Your own front door probably has the wrong colour.
 - **Inside** of buildings there is nothing.
-- **Outside the city boundary** there is only scenery for now, and a strong wind turns the gull back. The one exception is the Solent: the gull can fly out to the three sea forts.
+- **Outside Portsmouth, Hayling Island and their harbours** there is only scenery for now, and a strong wind turns the gull back. In the Solent the gull can fly out to the three sea forts.
 - **The gull** flies too fast, never gets tired and has a very good digestion. Its name and its posters are made up.
 
 ## How fresh the data is, and how to update it
@@ -485,14 +553,18 @@ In short, these things are invented or missing:
 | Weather | Live, every 15 minutes | By itself |
 | Tide gauge | Live, every 15 minutes | By itself |
 | Sun, moon, tide model | Calculated for any date | Never needs an update. A longer series of gauge readings would improve the tide model ([sky-maths.ts](src/env/sky-maths.ts)). |
-| Map | 30 December 2026 | Download it again and rebuild the city |
+| Map | 30 December 2026, Hayling Island 1 January 2027 | Download it again and rebuild the city |
 | Laser survey | 2022, and 2020 for trees | Rebuild when a new edition appears. Newer buildings have a usual height for their type. |
 | Traffic counts | 2025 | Change the year in [download_counts.py](tools/citydata/download_counts.py) and rebuild |
 | Boat timetables | Read on 30 December 2026 | Edit the tables in [timetable.ts](src/life/sim/timetable.ts) by hand. This is the part that ages fastest. |
 | Train timetable | Valid from 13 December 2026 to 15 May 2027 | Build the table again from the next printed one with [tools/rail](tools/rail) |
-| Bus timetables | Read in December 2026 | Edit the table in [routes.ts](src/life/sim/routes.ts) by hand |
+| Bus timetables | Read in December 2026 and on 1 January 2027 | Edit the table in [routes.ts](src/life/sim/routes.ts) by hand |
+| Small seafront railway | Timetable read on 1 January 2027 | Edit [seafront-times.ts](src/rail/seafront-times.ts) by hand |
+| Food hours of the pubs on Hayling Island | Read on 1 January 2027 | Edit [kitchens.ts](src/life/sim/kitchens.ts) by hand |
+| Months without dogs on the main beach of Hayling Island | Order of the council until 30 April 2027 | Edit [part.ts](src/life/sim/part.ts) when the next order is out |
+| Seal counts | 2009 to 2019 | Edit [almanac.ts](src/life/shore/almanac.ts) when newer counts are open |
 | Average weather | 2016 to 2025 | Edit the table in [climate.ts](src/env/climate.ts) |
-| Landmark facts | 30 and 31 December 2026 | Edit [catalogue.ts](src/landmarks/catalogue.ts) |
+| Landmark facts | 30 December 2026 to 1 January 2027 | Edit [catalogue.ts](src/landmarks/catalogue.ts) |
 | Dates of the fireworks | Known for 2022 to 2026 | Edit the table in [calendar.ts](src/festive/calendar.ts) when the council announces a new date |
 
 The commands for a rebuild of the city are in [city/README.md](city/README.md#how-to-build-it-again). A rebuild needs Python, about 5 GB of disk space and up to half an hour. If you improve the map in [OpenStreetMap](https://www.openstreetmap.org/), your change can reach the game with the next rebuild, and every other user of the map gets it too.
@@ -501,6 +573,6 @@ Local knowledge is very welcome. If a street, a boat or an accent is wrong, plea
 
 ## Sources and licences
 
-The main sources are OpenStreetMap contributors, the Environment Agency, the Department for Transport, Open-Meteo, the Copernicus Climate Change Service and the timetables of the boat, train and bus operators. The full list, with the required credits and licences, is in [DATA-LICENCES.md](DATA-LICENCES.md). The sound credits are in [CREDITS.md](public/audio/CREDITS.md).
+The main sources are OpenStreetMap contributors, the Environment Agency, the Department for Transport, Open-Meteo, the Copernicus Climate Change Service, the seal counts of the Solent and the timetables of the boat, train and bus operators. The full list, with the required credits and licences, is in [DATA-LICENCES.md](DATA-LICENCES.md). The sound credits are in [CREDITS.md](public/audio/CREDITS.md).
 
 This project is not official. No organisation that it shows or names has made, approved or supported it.
