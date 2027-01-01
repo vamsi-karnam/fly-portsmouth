@@ -6,7 +6,7 @@ import { edgeWall } from './build/facade';
 import { bilinear as smoothAt, inGrid, triangleHeight, type HeightGrid } from './build/heights';
 import { insideRing as insideFlat, ringOf, signedArea } from './build/polygon';
 import { LAMP_STRIDE, type LampList } from './build/prepare';
-import { TRACK_HALF, TRACK_UP } from './build/markings';
+import { TRACK_HALF, trackSize, trackUp } from './build/markings';
 import { inCrossing } from './build/railway';
 import type { Grid } from './build/raster';
 import { leanOf, roofHeight, roofParts, type RoofPart } from './build/roofs';
@@ -49,6 +49,13 @@ interface Lake {
   ring: Float32Array;
   level: number;
   x0: number; x1: number; z0: number; z1: number;
+}
+
+/** A straight piece of a railway line: the number of its first point in the road data, and its painted bed. */
+interface Track {
+  from: number;
+  half: number;
+  up: number;
 }
 
 interface DeckPart {
@@ -109,8 +116,8 @@ export class CityQuery implements WorldQuery {
   private readonly solids = new Map<number, Solid[]>();
   private readonly edges = new Map<Solid, number>();
   private readonly decks = new Map<number, DeckPart[]>();
-  /** Railway lines on the ground, as numbers of points in the road data. */
-  private readonly tracks = new Map<number, number[]>();
+  /** Railway lines on the ground. */
+  private readonly tracks = new Map<number, Track[]>();
   private readonly lakes: Lake[] = [];
   private readonly lamps = new Map<number, Lamp[]>();
   private model: GroundModel | null = null;
@@ -148,12 +155,13 @@ export class CityQuery implements WorldQuery {
       const rail = roads.cls[e] === ROAD.rail;
       if (Number.isNaN(model.deck[start[e]!]!)) {
         if (!rail || roads.flags[e]! & ROAD_FLAG.tunnel) continue;
+        const half = TRACK_HALF * trackSize(roads.width[e]!), up = trackUp(roads.width[e]!) + 0.02;
         for (let k = start[e]!; k < start[e + 1]! - 1; k++) {
-          this.spread(this.tracks, Math.min(xs[k]!, xs[k + 1]!) - TRACK_HALF, Math.max(xs[k]!, xs[k + 1]!) + TRACK_HALF, Math.min(zs[k]!, zs[k + 1]!) - TRACK_HALF, Math.max(zs[k]!, zs[k + 1]!) + TRACK_HALF, k);
+          this.spread(this.tracks, Math.min(xs[k]!, xs[k + 1]!) - half, Math.max(xs[k]!, xs[k + 1]!) + half, Math.min(zs[k]!, zs[k + 1]!) - half, Math.max(zs[k]!, zs[k + 1]!) + half, { from: k, half, up });
         }
         continue;
       }
-      const half = deckHalf(roads, e), up = rail ? TRACK_UP : 0;
+      const half = deckHalf(roads, e), up = rail ? trackUp(roads.width[e]!) : 0;
       for (let k = start[e]!; k < start[e + 1]! - 1; k++) {
         const part: DeckPart = { ax: xs[k]!, ay: model.deck[k]!, az: zs[k]!, bx: xs[k + 1]!, by: model.deck[k + 1]!, bz: zs[k + 1]!, half, up };
         // Most of a ramp road lies on the ground.
@@ -180,17 +188,18 @@ export class CityQuery implements WorldQuery {
     return best;
   }
 
-  /** Is the stone bed of a railway line painted on the ground here? In the road of a level crossing there is none. */
-  private onTrack(x: number, z: number): boolean {
+  /** Height of the stone bed of a railway line that is painted on the ground here, or 0. In the road of a level crossing there is none. */
+  private onTrack(x: number, z: number): number {
     const list = this.tracks.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
-    if (!list || inCrossing(x, z)) return false;
+    if (!list || inCrossing(x, z)) return 0;
     const { xs, zs } = this.city.roads.lines;
-    for (const k of list) {
+    let best = 0;
+    for (const { from: k, half, up } of list) {
       const ex = xs[k + 1]! - xs[k]!, ez = zs[k + 1]! - zs[k]!;
       const t = Math.min(1, Math.max(0, ((x - xs[k]!) * ex + (z - zs[k]!) * ez) / (ex * ex + ez * ez || 1)));
-      if ((x - xs[k]! - ex * t) ** 2 + (z - zs[k]! - ez * t) ** 2 <= TRACK_HALF * TRACK_HALF) return true;
+      if ((x - xs[k]! - ex * t) ** 2 + (z - zs[k]! - ez * t) ** 2 <= half * half) best = Math.max(best, up);
     }
-    return false;
+    return best;
   }
 
   /**
@@ -456,7 +465,7 @@ export class CityQuery implements WorldQuery {
       hit.y = water;
       hit.kind = 'water';
     } else {
-      if (this.onTrack(x, z)) hit.line = TRACK_UP + 0.02;
+      hit.line = this.onTrack(x, z);
       hit.y = ground + hit.line;
       hit.kind = 'ground';
     }

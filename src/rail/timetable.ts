@@ -5,6 +5,7 @@
  * Exact: the trains, their calls and the minutes. Between two calls a train speeds up, runs at the speed that fits the
  * minutes, and brakes; so the running speed is worked out, not measured.
  */
+import { easter } from '../core/holidays';
 import { CROSSING } from '../world/build/railway';
 import { DAYS, RUNS } from './tables/trains';
 import { lines, unpack, type Route } from './line';
@@ -88,12 +89,6 @@ export function serviceOf(date: Date): Service {
   const e = easter(y), day = Date.UTC(y, m - 1, d);
   if (day === e - 2 * 864e5 || day === e + 864e5) return 'su';
   return 'wk';
-}
-
-function easter(y: number): number {
-  const a = y % 19, b = Math.floor(y / 100), c = y % 100, h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
-  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), n = h + l - 7 * m + 114;
-  return Date.UTC(y, Math.floor(n / 31) - 1, (n % 31) + 1);
 }
 
 let runs: Run[] | null = null;

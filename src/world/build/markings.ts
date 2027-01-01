@@ -163,6 +163,8 @@ class Strips {
   readonly position: number[] = [];
   readonly mark: number[] = [];
   readonly index: number[] = [];
+  /** The pattern of the next strips is drawn in this size. */
+  size = 1;
 
   constructor(private readonly height: Height) {}
 
@@ -207,7 +209,8 @@ class Strips {
   private pair(lx: number, lz: number, rx: number, rz: number, half: number, s: number, kind: number, height: Height): number {
     const k = this.position.length / 3;
     this.position.push(lx, height(lx, lz) + 0.02, lz, rx, height(rx, rz) + 0.02, rz);
-    this.mark.push(-half, s, half, kind, half, s, half, kind);
+    const wide = half / this.size, long = s / this.size;
+    this.mark.push(-wide, long, wide, kind, wide, long, wide, kind);
     return k;
   }
 }
@@ -226,6 +229,15 @@ function bend(line: ArrayLike<number>, i: number, nx: number, nz: number): [numb
 export const TRACK_UP = 0.16;
 /** Half of its width. */
 export const TRACK_HALF = 1.6;
+/** A line that is narrower than this in the map has a small gauge: the seafront railway of Hayling Island. Metres. */
+const SMALL = 2;
+/** Its gauge of 0.61 m as a part of the painted one. The sleepers and the stones get smaller with it. */
+export const SMALL_GAUGE = 0.44;
+/** Its rails lie in the shingle and the grass, almost without a bed. */
+export const SMALL_UP = 0.06;
+/** Size of the painted bed of a railway line, as a part of the one of the main line, and its height. */
+export const trackSize = (width: number): number => (width < SMALL ? SMALL_GAUGE : 1);
+export const trackUp = (width: number): number => (width < SMALL ? SMALL_UP : TRACK_UP);
 
 export interface MarkingSources {
   roads: RoadData;
@@ -270,7 +282,10 @@ export function markings(edges: readonly number[], controls: ReadonlyMap<number,
     if (cls === ROAD.rail) {
       // The ballast lies on top of the ground. This also keeps the wide strip free of the humps of the terrain below it.
       // At a level crossing the rails lie in the road (src/rail).
-      for (const [a, b] of outside(line, length)) out.along(line, a, b, 0, TRACK_HALF, MARK.rail, 0, (x, z) => height(x, z) + TRACK_UP);
+      const size = trackSize(roads.width[e]!), up = trackUp(roads.width[e]!);
+      out.size = size;
+      for (const [a, b] of outside(line, length)) out.along(line, a, b, 0, TRACK_HALF * size, MARK.rail, 0, (x, z) => height(x, z) + up);
+      out.size = 1;
       continue;
     }
     if (!isMotor(cls)) continue;
