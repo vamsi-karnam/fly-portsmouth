@@ -9,10 +9,11 @@ from __future__ import annotations
 import numpy as np
 from scipy import ndimage
 from scipy.interpolate import RBFInterpolator
-from shapely.geometry import Polygon
+from shapely.geometry import Polygon, box
 
+from areas import AREA
 from common import Lidar, raster, sea_area
-from terrain import FAR
+from terrain import FAR, join, neighbour
 
 # Outlines in British National Grid, hundreds of metres (easting without its first digit 4, northing), read from the general shape of the coast.
 WIGHT = [(445, 966), (495, 965), (503, 958), (513, 962), (523, 957), (536, 950), (541, 940), (551, 933), (557, 929), (566, 928), (576, 929),
@@ -24,6 +25,8 @@ HAYLING = [(713, 1038), (709, 1026), (712, 1015), (705, 1005), (697, 1003), (688
 MAINLAND_EAST = [(696, 1130), (696, 1052), (706, 1049), (716, 1050), (727, 1052), (739, 1050), (748, 1046), (752, 1030), (770, 1030), (770, 1130)]
 MAINLAND_WEST = [(445, 1130), (445, 1052), (480, 1050), (497, 1042), (520, 1032), (536, 1023), (548, 1013), (560, 1003), (572, 993), (580, 990), (580, 1130)]
 MAINLAND_NORTH = [(440, 1130), (440, 1098), (770, 1098), (770, 1130)]
+# The land south of Chichester, and the downs behind it.
+MANHOOD = [(769, 1130), (769, 1000), (781, 980), (797, 967), (808, 959), (826, 947), (843, 932), (852, 919), (862, 926), (872, 942), (880, 960), (880, 1130)]
 # Known heights: easting, northing (hundreds of metres), metres above sea level.
 HEIGHTS = [
     # The chalk ridge from Culver to Arreton, and the lower clay country north of it.
@@ -38,6 +41,14 @@ HEIGHTS = [
     (560, 1015, 9), (550, 1030, 10), (535, 1040, 14), (520, 1055, 20), (545, 1060, 16), (500, 1065, 28), (470, 1080, 38), (530, 1085, 35),
     (550, 1090, 32), (520, 1115, 48), (570, 1115, 50), (610, 1115, 48), (650, 1115, 52), (680, 1120, 66), (480, 1120, 42),
 ]
+
+EAST = [
+    (780, 990, 4), (800, 980, 5), (820, 965, 4), (845, 945, 6), (853, 928, 8), (865, 950, 3), (830, 990, 6), (860, 980, 6), (790, 1010, 5), (820, 1015, 7), (850, 1020, 10),
+    (780, 1045, 6), (800, 1048, 8), (830, 1050, 14), (860, 1055, 22), (760, 1075, 14), (790, 1075, 24), (820, 1080, 42), (850, 1085, 60), (735, 1105, 50), (755, 1110, 75),
+    (780, 1110, 95), (807, 1110, 206), (795, 1120, 140), (825, 1115, 165), (850, 1115, 130), (870, 1110, 170),
+]
+if AREA.rural:
+    HEIGHTS += EAST
 
 
 def place(e: float, n: float) -> tuple[float, float]:
@@ -64,9 +75,9 @@ def heights(dtm: Lidar) -> np.ndarray:
         warnings.simplefilter("ignore", RuntimeWarning)
         survey[inside] = np.nanmedian(np.stack(around), axis=0)
 
-    mapped = grid([Polygon([(-6700, -9500), (7300, -9500), (7300, 5900), (-6700, 5900)])])
+    mapped = grid([box(*AREA.frame)])
     sea = grid([sea_area()]) & mapped
-    guess = grid([frame(p) for p in (WIGHT, HAYLING, MAINLAND_EAST, MAINLAND_WEST, MAINLAND_NORTH)])
+    guess = grid([frame(p) for p in (WIGHT, HAYLING, MAINLAND_EAST, MAINLAND_WEST, MAINLAND_NORTH, *([MANHOOD] if AREA.rural else []))])
     known = np.isfinite(survey) & (gz < 4000)
     land = np.where(mapped, ~sea, np.where(known, survey > 0.8, guess))
 
@@ -91,4 +102,10 @@ def heights(dtm: Lidar) -> np.ndarray:
     offshore = ndimage.distance_transform_edt(~land) * step
     # South of the city the survey shows the water of other tides, not banks.
     flats = ~land & known & (survey > -1.4) & ((gz < 1500) | (gx > 4800) & (gz < 3500))
-    return np.where(land, h, np.where(flats, survey, np.maximum(-3.0 - offshore / 60, -14.0)))
+    h = np.where(land, h, np.where(flats, survey, np.maximum(-3.0 - offshore / 60, -14.0)))
+    if not AREA.reach:
+        return h
+    # The far land of Portsmouth goes on around this grid, so its border has the same heights.
+    _, _, grid_there, there = neighbour()
+    border = (gx <= x0) | (gz >= z0 + step * (nz - 1))
+    return join(h, FAR, there, grid_there, border, 900)

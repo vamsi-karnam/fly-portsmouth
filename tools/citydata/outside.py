@@ -14,6 +14,7 @@ import numpy as np
 from scipy import ndimage
 from shapely.geometry import Polygon, box
 
+from areas import AREA
 from common import CACHE, boundary, raster
 from footprints import Surface
 from terrain import FINE
@@ -43,6 +44,9 @@ def _find(surface: Surface, terrain) -> list[tuple[Polygon, float]]:
     x0, z0, step, nx, nz = FINE
     # Not beyond the fine terrain: the buildings need exact ground.
     near, far = city.buffer(NEAR), city.buffer(FAR).intersection(box(x0 + 70, z0 + 70, x0 + step * nx - 80, z0 + step * nz - 80))
+    if AREA.reach:
+        # The area beside this one has its own.
+        near, far = near & box(6000, -9000, 99999, 9000), far & box(6000, -9000, 99999, 9000)
     west, north, east, south = far.bounds
     out = []
     for tx in range(int(west // TILE), int(east // TILE) + 1):

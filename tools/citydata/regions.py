@@ -17,7 +17,9 @@ import classify
 import footprints as fp
 import fpb
 import maprows
+import strays
 from codes import BUILDING, BUILDING_FLAG, ROOF
+from areas import AREA
 from common import BUILD, CACHE, ROOT, Lidar, boundary
 from footprints import Building, Row
 from fpb import morton
@@ -26,7 +28,7 @@ from roofs import Roofs, main_axis, robust_line
 from terrain import Terrain
 
 REGION = 2000
-LANDMARKS = ROOT / "src" / "landmarks" / "footprints.json"
+LANDMARKS = ROOT / "src" / "landmarks" / ("footprints-hayling.json" if AREA.rural else "footprints.json")
 HOUSES = {"terrace", "semi", "detached"}
 # Heights to use when the survey shows nothing, for example for a building that is newer than the flight (2020).
 USUAL = dict(terrace=8.0, semi=7.8, detached=7.5, flats=11.0, tower=36.0, shop=8.0, office=11.0, industrial=8.0, warehouse=9.0,
@@ -76,6 +78,8 @@ class City:
         self.buildings, more = maprows.join(self.buildings, self.roofs, fronts, self.landmarks)
         self.rows += more
         self._clear_models()
+        if AREA.rural:
+            self.buildings, self.rows = strays.drop(self.buildings, self.rows, surface)
         self._heights()
         self._describe()
         self._describe_rows()

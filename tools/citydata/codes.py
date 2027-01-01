@@ -3,7 +3,7 @@
 GROUND = dict(
     sea=0, urban=1, grass=2, pitch=3, garden=4, shingle=5, sand=6, mud=7, lake=8, asphalt=9, paved=10,
     yard=11, wood=12, cemetery=13, allotment=14, rail=15, playground=16, dock=17, saltmarsh=18, promenade=19,
-    pier=20, pontoon=21,
+    pier=20, pontoon=21, field=22,
 )
 ROAD = dict(
     motorway=0, trunk=1, primary=2, secondary=3, tertiary=4, residential=5, service=6, livingStreet=7,

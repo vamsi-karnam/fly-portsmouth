@@ -15,11 +15,13 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-RAW = Path(__file__).resolve().parents[2] / "data" / "raw" / "osm"
+from areas import AREA
+
+RAW = Path(__file__).resolve().parents[2] / "data" / "raw" / AREA.folder / "osm"
 ENDPOINT = "https://overpass-api.de/api/interpreter"
 
-# South, west, north, east. The boundary plus a margin for Gosport, Hayling and Portchester.
-BBOX = "50.742,-1.185,50.868,-1.005"
+# South, west, north, east. For Portsmouth this is the boundary plus a margin for Gosport, Hayling and Portchester.
+BBOX = AREA.bbox
 CITY = 'area["ref:gss"="E06000044"]["boundary"="administrative"]->.city;'
 
 QUERIES = {
@@ -44,6 +46,12 @@ QUERIES = {
     "routes": f'{CITY}(relation["route"~"bus|ferry"](area.city););out geom qt;',
     "ferries": f'way["route"="ferry"]({BBOX});out geom qt;',
 }
+if AREA.name != "portsmouth":
+    # There is no council with the borders of a later area, so its features come from the rectangle. Holiday parks are ground here.
+    del QUERIES["boundary"]
+    QUERIES["areas"] = QUERIES["areas"].replace("(way", f'(way["tourism"~"caravan_site|camp_site|theme_park"]({BBOX});way', 1)
+    QUERIES["named"] = f'(way["tourism"]({BBOX});way["historic"]({BBOX});relation["historic"]({BBOX});way["shop"]({BBOX}););out geom qt;'
+    QUERIES["routes"] = f'relation["route"~"bus|ferry|bicycle|railway"]({BBOX});out geom qt;'
 
 
 def main() -> None:

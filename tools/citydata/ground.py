@@ -10,6 +10,7 @@ from shapely.ops import linemerge, unary_union
 from shapely.strtree import STRtree
 
 import fpb
+from areas import AREA
 from codes import GROUND
 from common import Lidar, area_of, boundary, osm, polygons, sea_area, way_xy
 from terrain import FINE, Terrain, dock_area
@@ -18,17 +19,35 @@ BEACH, WALL, PIER, ROCKS = 0, 1, 2, 3
 
 # Later groups lie on top of earlier groups. Inside a group large areas come first.
 ORDER = [
-    {"garden", "allotment"}, {"yard", "paved", "rail"}, {"grass", "wood", "cemetery"}, {"mud", "saltmarsh"},
+    {"open"}, {"garden", "allotment", "field"}, {"yard", "paved", "rail"}, {"grass", "wood", "cemetery"}, {"mud", "saltmarsh"},
     {"sand", "shingle"}, {"promenade"}, {"asphalt"}, {"pitch", "playground"}, {"lake", "dock"}, {"pier", "pontoon"},
 ]
 RANK = {kind: k for k, group in enumerate(ORDER) for kind in group}
 # Smallest useful area (m2) and outline tolerance (m) for each kind.
-SMALLEST = dict(garden=400, grass=60, wood=80, asphalt=60, paved=60, pitch=60, playground=40, yard=200, lake=25, mud=300, saltmarsh=200)
-SHAPE = dict(garden=1.6, wood=1.6, grass=0.8, mud=2.0, saltmarsh=2.0, allotment=1.4, yard=1.2, cemetery=1.0, asphalt=0.6, lake=0.7,
+SMALLEST = dict(open=300, field=400, garden=400, grass=60, wood=80, asphalt=60, paved=60, pitch=60, playground=40, yard=200, lake=25, mud=300, saltmarsh=200)
+SHAPE = dict(open=2.0, field=1.6, garden=1.6, wood=1.6, grass=0.8, mud=2.0, saltmarsh=2.0, allotment=1.4, yard=1.2, cemetery=1.0, asphalt=0.6, lake=0.7,
              shingle=1.0, sand=1.0, rail=1.2, paved=0.8, dock=0.4, pier=0.3, pontoon=0.4, promenade=0.6)
 
 
+def country(t: dict) -> str | None:
+    """Rules that only an area with farms needs. Portsmouth has a few fields, which its files show as allotments."""
+    landuse, tourism = t.get("landuse"), t.get("tourism")
+    if landuse == "farmland":
+        return "field"
+    if t.get("natural") == "shoal":
+        return "sand"
+    if tourism in ("caravan_site", "camp_site") or t.get("wetland") == "wet_meadow" or landuse in ("military", "religious"):
+        return "grass"  # the barracks of Thorney Island are an old airfield
+    if landuse == "fairground" or tourism == "theme_park":
+        return "paved"
+    if landuse in ("greenhouse_horticulture", "farmyard") or t.get("amenity") == "boat_storage":
+        return "yard"
+    return None
+
+
 def rule(t: dict) -> str | None:
+    if AREA.rural and (kind := country(t)):
+        return kind
     natural, landuse, leisure, amenity = t.get("natural"), t.get("landuse"), t.get("leisure"), t.get("amenity")
     if natural == "wetland":
         return "mud" if t.get("wetland") in ("tidalflat", "mud") else "saltmarsh"
@@ -66,6 +85,11 @@ def rule(t: dict) -> str | None:
     return None
 
 
+def country_side():
+    """Where the country begins: not at Eastney Point, and north of Langstone Harbour east of the last streets of Farlington."""
+    return box(5735, -3000, 20000, 9000).union(box(6900, -9000, 20000, -3000))
+
+
 def polygons_by_kind(zone: Polygon) -> list[tuple[str, Polygon]]:
     items: list[tuple[str, Polygon]] = []
     docks = dock_area()
@@ -85,6 +109,9 @@ def polygons_by_kind(zone: Polygon) -> list[tuple[str, Polygon]]:
                 continue
         if kind and "building" not in t:
             add(kind, area_of(e))
+    if AREA.rural:
+        # Land without any use on the map is paved in the city. In the country it is grass.
+        add("open", (country_side().difference(sea_area())).buffer(-1.0))
     for p in polygons(docks):
         add("dock", p.buffer(-0.9))
     add_piers(add, docks)
@@ -120,7 +147,8 @@ def add_promenade(add) -> None:
         if t.get("highway") not in ("pedestrian", "footway", "cycleway", "path"):
             continue
         line = way_xy(e)
-        if len(line) < 2 or line[:, 1].mean() < 700 or not -200 < line[:, 0].mean() < 5600:
+        west, east, north = AREA.promenade
+        if len(line) < 2 or line[:, 1].mean() < north or not west < line[:, 0].mean() < east:
             continue
         if t.get("area") == "yes":
             add("paved", area_of(e))
@@ -216,7 +244,9 @@ def _between(line: LineString, a: float, b: float) -> LineString | None:
 def build(land: Terrain, dtm: Lidar) -> dict[str, np.ndarray]:
     city = boundary()
     items = []
+    reach = box(*AREA.reach) if AREA.reach else None
     for zone, coarse in ((city.buffer(250), False), (city.buffer(1600).difference(city.buffer(250)), True)):
+        zone = zone & reach if reach else zone
         for kind, p in polygons_by_kind(zone):
             if coarse:
                 # Outside the city only the large shapes matter.
@@ -231,10 +261,10 @@ def build(land: Terrain, dtm: Lidar) -> dict[str, np.ndarray]:
         p = orient(p)
         for k, r in enumerate([p.exterior, *(h for h in p.interiors if Polygon(h).area > 20)]):
             rings.append(np.array(r.coords)[:-1])
-            types.append(GROUND[kind])
+            types.append(GROUND["grass" if kind == "open" else kind])
             holes.append(min(k, 1))
     coast = coast_lines(land, dtm)
     out = fpb.pack_lines(rings) | dict(type=np.array(types, np.uint8), ring=np.array(holes, np.uint8))
     out |= fpb.pack_lines([line for _, line in coast], "c") | dict(ckind=np.array([k for k, _ in coast], np.uint8))
-    edge = np.round(np.array(city.simplify(3).exterior.coords) * 10).astype(np.int64)
+    edge = np.round(np.array((Polygon(AREA.edge) if AREA.edge else city.simplify(3)).exterior.coords) * 10).astype(np.int64)
     return out | dict(bx=edge[:, 0].astype(np.int32), bz=edge[:, 1].astype(np.int32))

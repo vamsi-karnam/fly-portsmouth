@@ -17,14 +17,15 @@ import cv2
 import numpy as np
 
 from codes import BUILDING, ROOF
+from areas import AREA
 from common import BUILD, ROOT
 
-TARGET = ROOT / "test-output" / "citydata"
+TARGET = ROOT / "test-output" / "citydata" / AREA.folder
 TYPES = {"i8": "<i1", "u8": "<u1", "i16": "<i2", "u16": "<u2", "i32": "<i4", "u32": "<u4", "f32": "<f4"}
 WALLS = [0x9C5A45, 0xB27A5C, 0xC9A877, 0x7D4A3C, 0xE9E3D5, 0xF3F1EA, 0xD9CBB4, 0xB9B6AE, 0x8F979C, 0x9FB4C4, 0xCFD6D8, 0x6D6F70, 0xC8D9D3, 0xE8D3C3, 0x5F7A8C, 0xA38C6D]
 ROOFS = [0x4D5157, 0x64666A, 0x8A5344, 0x73564A, 0x9A6B52, 0x8D8F8E, 0xB4B6B3, 0x6F7D80, 0x7FA394, 0xA7A08F]
 GROUNDS = [0x3A6E8C, 0x9A968C, 0x86A860, 0x6FA050, 0x9DB07A, 0xC9B48C, 0xE0D0A0, 0x8C8068, 0x4F8FB0, 0x707070, 0xB8B4AC, 0xA0988C, 0x4F7F45,
-           0x7FA070, 0xA8A060, 0x7A7068, 0xD09060, 0x3F7896, 0x909A70, 0xD8CDB8, 0x8A6F52, 0xC0B8A8]
+           0x7FA070, 0xA8A060, 0x7A7068, 0xD09060, 0x3F7896, 0x909A70, 0xD8CDB8, 0x8A6F52, 0xC0B8A8, 0xB9B36A]
 
 
 def bgr(value: int) -> tuple[int, int, int]:
@@ -159,7 +160,7 @@ def legend(image: np.ndarray, names: list[str], colours: list) -> None:
 
 def main() -> None:
     kinds = (sys.argv[1] if len(sys.argv) > 1 else "height,type,roof,wall,ground").split(",")
-    x0, z0, x1, z1 = map(float, sys.argv[2].split(",")) if len(sys.argv) > 2 else (-5000, -7200, 6400, 2200)
+    x0, z0, x1, z1 = map(float, sys.argv[2].split(",")) if len(sys.argv) > 2 else (5300, -7000, 13200, 3300) if AREA.rural else (-5000, -7200, 6400, 2200)
     s = float(sys.argv[3]) if len(sys.argv) > 3 else 0.17
     size = (int((z1 - z0) * s), int((x1 - x0) * s), 3)
     TARGET.mkdir(parents=True, exist_ok=True)

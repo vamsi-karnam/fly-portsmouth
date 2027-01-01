@@ -7,6 +7,9 @@ shores and is deep right up to quay walls.
 
 from __future__ import annotations
 
+import subprocess
+from functools import lru_cache
+
 import numpy as np
 import shapely
 from scipy import ndimage
@@ -14,11 +17,11 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 import fpb
-from common import GRID_X0, GRID_Z0, Lidar, area_of, boundary, osm, polygons, raster, sea_area, way_xy
+from areas import AREA
+from common import CACHE, GRID_X0, GRID_Z0, ROOT, Lidar, area_of, boundary, osm, polygons, raster, sea_area, way_xy
 
 # x0, z0, step, nx, nz
-FINE = (-5200, -7600, 10, 1161, 1321)
-FAR = (-12000, -12000, 100, 241, 291)
+FINE, FAR = AREA.fine, AREA.far
 WORK = 5  # metres between the nodes of the working grid
 
 # The sea level in the game goes up to +2.6 m. Land behind the coast line is never lower than this.
@@ -36,6 +39,38 @@ STREETS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassifie
 def soft_floor(h: np.ndarray) -> np.ndarray:
     """Lift low land gently above the highest tide. Heights above 3.2 m stay exact."""
     return np.where(h >= 3.2, h, DRY_LAND + 0.5 * np.exp((np.minimum(h, 3.2) - 3.2) / 0.5))
+
+
+@lru_cache(maxsize=1)
+def neighbour() -> tuple[tuple, np.ndarray, tuple, np.ndarray]:
+    """Fine and far heights of Portsmouth, exactly as the game reads them from /city."""
+    plain = CACHE / "portsmouth-terrain.bin"
+    subprocess.run(["node", str(ROOT / "tools/citydata/seam.ts"), str(ROOT / "city/terrain.fpb"), str(plain)], check=True)
+    meta, columns = fpb.read_plain(plain)
+    return meta["fine"], fpb.unpack_grid(columns, "h", *meta["fine"][3:]), meta["far"], fpb.unpack_grid(columns, "far", *meta["far"][3:])
+
+
+def join(own: np.ndarray, grid, other: np.ndarray, other_grid, theirs: np.ndarray, width: float) -> np.ndarray:
+    """Take the heights of the neighbour where the ground is his, and change over to the own ones within a short way.
+
+    The two grids have the same nodes where both exist.
+    """
+    x0, z0, step, nx, nz = grid
+    px, pz, _, pnx, pnz = other_grid
+    i, j = np.meshgrid((x0 - px) // step + np.arange(nx), (z0 - pz) // step + np.arange(nz))
+    have = (i >= 0) & (j >= 0) & (i < pnx) & (j < pnz)
+    values = np.where(have, other[np.clip(j, 0, pnz - 1), np.clip(i, 0, pnx - 1)], own)
+    away = ndimage.distance_transform_edt(~(theirs & have)) * step
+    share = np.where(have, np.clip(1 - away / width, 0, 1), 0)
+    return own + (values - own) * share
+
+
+def join_fine(fine: np.ndarray) -> np.ndarray:
+    grid, heights, _, _ = neighbour()
+    x0, z0, step, nx, nz = FINE
+    gx, gz = np.meshgrid(x0 + step * np.arange(nx), z0 + step * np.arange(nz))
+    # The line between the files of the two areas, see src/core/areas.ts.
+    return join(fine, FINE, heights, grid, (gx <= 5500) | (gx <= 6000) & (gz <= -3000), 120)
 
 
 def dock_area():
@@ -86,7 +121,8 @@ class Terrain:
         self._banks(dtm)
         s = FINE[2] // WORK
         self.fine_tidal = self.tidal[::s, ::s]
-        self.columns, self.fine = fpb.pack_grid("h", self._outside(self.h[::s, ::s]), DRY_LAND)
+        fine = self._outside(self.h[::s, ::s])
+        self.columns, self.fine = fpb.pack_grid("h", join_fine(fine) if AREA.reach else fine, DRY_LAND)
 
     def _outside(self, fine: np.ndarray) -> np.ndarray:
         """Outside the council boundary nobody lands. Slightly smoother land there halves its size in the file."""
@@ -152,12 +188,16 @@ class Terrain:
         offshore = ndimage.distance_transform_edt(self.tidal | self.shore) * WORK
         wet = np.isnan(sea) | (sea < SURVEY_WATER)
         # In the Solent some flight strips were flown at a higher tide. Away from the beach that is water, not a bank.
-        wet |= (gz > 1500) & (gx < 4800) & (offshore > 130)
-        wet |= (gz > 2600) & (offshore > 600)
+        # Off Hayling Island the banks at the two harbour mouths are real.
+        if not AREA.rural:
+            wet |= (gz > 1500) & (gx < 4800) & (offshore > 130)
+            wet |= (gz > 2600) & (offshore > 600)
         wet = (wet | self.docks) & self.tidal
-        # A map line that is 2 m off leaves slices of quay on the water side. They are not a shore.
+        # A map line that is 2 m off leaves slices of quay on the water side. They are not a shore. A salt marsh in front of
+        # a sea wall is lower than a quay: it reaches up to the highest tides.
+        quay = 2.2 if AREA.rural else 0.8
         wall = ndimage.distance_transform_edt(~(~self.tidal & ~self.shore & (self.h > 2.4))) * WORK
-        wet |= self.tidal & ~self.shore & (wall <= 7.5) & (np.nan_to_num(sea, nan=9) > 0.8)
+        wet |= self.tidal & ~self.shore & (wall <= 7.5) & (np.nan_to_num(sea, nan=9) > quay)
         # Boats and pontoons leave small bumps in the water surface.
         wet = (wet | ndimage.binary_closing(wet, iterations=2)) & self.tidal
         dry = self.tidal & ~wet

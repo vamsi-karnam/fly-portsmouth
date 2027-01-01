@@ -9,10 +9,11 @@ from __future__ import annotations
 from collections import Counter
 
 import numpy as np
-from shapely.geometry import LineString, Point, Polygon
+from shapely.geometry import LineString, Point, box
 from shapely.strtree import STRtree
 
 import fpb
+from areas import AREA
 from codes import PLACE
 from common import area_of, boundary, osm, project, sea_area, way_xy
 from roads import CLASS, MOTOR, base_width
@@ -138,8 +139,8 @@ def beach_huts() -> list[tuple[str, np.ndarray, str, float]]:
     for e in osm("buildings"):
         if not is_hut_row(e.get("tags", {})):
             continue
-        box = area_of(e).minimum_rotated_rectangle
-        c = np.array(box.exterior.coords)[:4]
+        outline = area_of(e).minimum_rotated_rectangle
+        c = np.array(outline.exterior.coords)[:4]
         a, b = c[1] - c[0], c[2] - c[1]
         long, short = (a, b) if np.hypot(*a) > np.hypot(*b) else (b, a)
         length = np.hypot(*long)
@@ -155,7 +156,7 @@ def beach_huts() -> list[tuple[str, np.ndarray, str, float]]:
 
 def build(names) -> dict[str, np.ndarray]:
     zone = boundary().buffer(50)
-    harbour = Polygon([(-5200, -7200), (6300, -7200), (6300, 4200), (-5200, 4200)])
+    harbour = box(*AREA.water)
     streets, shore = Streets(), sea_area()
     rows = []
     for kind, p, name, given in collect():

@@ -15,6 +15,7 @@ from scipy.spatial import cKDTree
 from shapely.geometry import LineString, Point, Polygon
 from shapely.strtree import STRtree
 
+from areas import AREA
 from common import area_of, osm, polygons, project, way_xy
 from footprints import Building, Row, sides
 
@@ -27,6 +28,8 @@ SHOP_STREETS = {
     "Copnor Road", "Winter Road", "Eastney Road", "Highland Road", "Queen Street", "The Hard", "Castle Road", "Tangier Road",
     "Allaway Avenue", "Havant Road", "Gunwharf Quays", "Portland Road", "New Road", "Milton Road", "Spur Road", "Lake Road",
 }
+if AREA.rural:
+    SHOP_STREETS |= {"Mengham Road", "Station Road", "Rails Lane", "Creek Road", "Sea Front", "Southwood Road", "Langstone Road"}
 FOOD = {"cafe", "fast_food", "restaurant", "pub", "bar", "ice_cream", "bank", "pharmacy", "post_office", "nightclub", "bureau_de_change"}
 
 TAG_TYPE = {
@@ -43,6 +46,8 @@ TAG_TYPE = {
     "historic": "military", "gatehouse": "fort", "service": "shed", "substation": "shed", "bus_shelter": "canopy", "tower": "generic",
     "barn": "warehouse", "farm": "detached", "clubhouse": "civic", "museum": "civic", "air-supported": "civic", "atrium": "generic",
 }
+if AREA.rural:
+    TAG_TYPE |= {"static_caravan": "detached", "houseboat": "shed", "tower": "fort"}
 HOUSES = {"terrace", "semi", "detached"}
 
 
@@ -167,6 +172,9 @@ def building_type(b: Building, ctx: Context, touching: int) -> str:
     known = TAG_TYPE.get(tag)
     if known == "flats" and tag == "residential" and area < 110:
         known = "terrace" if touching >= 1 else "detached"
+    if AREA.rural and known == "flats" and tag == "residential" and area <= 450 and height < 9.5:
+        # One outline for a pair of houses, as in the estates of West Hayling.
+        known = "semi" if touching else "detached"
     if known == "terrace" and tag == "house" and touching == 0 and area > 25:
         known = "detached"
     if known == "terrace" and height > 14:
@@ -205,6 +213,9 @@ def building_type(b: Building, ctx: Context, touching: int) -> str:
         return "shed"
     if area <= 200 and height < 13:
         return "terrace" if touching >= 2 else "semi" if touching == 1 else "detached" if height > 3.6 else "garage"
+    if AREA.rural and area <= 450 and height < 9.5 and use in ("residential", ""):
+        # Large bungalows and villas on large plots. A block of flats of this size is rare in the country.
+        return "semi" if touching else "detached"
     if height > 9.5 or (area < 1100 and height > 5.5 and use in ("residential", "")):
         return "flats"
     if area > 700:
@@ -229,7 +240,23 @@ def owen_villas(x: float, z: float) -> bool:
     return 1080 < x < 1950 and 880 < z < 1420
 
 
+def island_colour(kind: str, area: float, height: float, key) -> int | None:
+    """Bungalows and houses from 1920 to 1970: brick, a lot of painted render, and white holiday homes."""
+    if kind == "detached" and area < 52 and height < 4.6:
+        return pick([(WHITE, 4), (CREAM, 5), (GREEN, 0.5), (PANEL, 1)], key, "w")
+    if kind in HOUSES:
+        return pick([(RED, 3.4), (ORANGE, 1.4), (BUFF, 1.5), (DARK_RED, 0.8), (CREAM, 2.0), (WHITE, 2.6)], key, "w")
+    if kind == "flats":
+        return pick([(RED, 3), (BUFF, 2), (ORANGE, 1.5), (WHITE, 2), (CREAM, 1.5)], key, "w")
+    return None
+
+
 def wall_colour(kind: str, sector: str, x: float, z: float, area: float, height: float, key) -> int:
+    if AREA.rural:
+        own = island_colour(kind, area, height, key)
+        if own is not None:
+            return own
+        sector, x, z = "", 0.0, 0.0
     old_town = sector == "PO1 2" and x < 620
     if kind in ("terrace", "semi", "detached"):
         if old_town:

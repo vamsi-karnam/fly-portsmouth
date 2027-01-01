@@ -18,9 +18,13 @@ from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
 from shapely.ops import polygonize, unary_union
 from shapely.strtree import STRtree
 
+from areas import AREA
+
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "data" / "raw"
-CACHE = ROOT / "data" / "cache"
+# The survey tiles are shared by all areas. The map, the counts and the caches have a folder for each area.
+SOURCE = RAW / AREA.folder
+CACHE = ROOT / "data" / "cache" / AREA.folder
 # The build writes here. publish.py then moves the finished files to /city.
 BUILD = Path(os.environ.get("FP_CITY_OUT", CACHE / "city-build"))
 ORIGIN_E, ORIGIN_N = 463000.0, 100000.0
@@ -40,7 +44,7 @@ def project(lon, lat) -> np.ndarray:
 
 @lru_cache(maxsize=None)
 def osm(name: str) -> list[dict]:
-    return json.loads((RAW / "osm" / f"{name}.json").read_text("utf-8"))["elements"]
+    return json.loads((SOURCE / "osm" / f"{name}.json").read_text("utf-8"))["elements"]
 
 
 def way_xy(element: dict) -> np.ndarray:
@@ -82,7 +86,9 @@ def polygons(shape) -> list[Polygon]:
 
 @lru_cache(maxsize=1)
 def boundary() -> Polygon:
-    """The council boundary (the largest part)."""
+    """The edge of the area that is built in full: the council boundary (the largest part), or the squares of a later area."""
+    if AREA.zone:
+        return Polygon(AREA.zone)
     return max(polygons(area_of(osm("boundary")[0])), key=lambda p: p.area)
 
 
@@ -93,10 +99,10 @@ class Lidar:
     The cache key holds the names and sizes of the tiles: a new tile makes a new cache by itself.
     """
 
-    E0, N0, E1, N1 = 455000, 95000, 470000, 110000
+    E0, N0, E1, N1 = AREA.lidar
 
     def __init__(self, product: str) -> None:
-        paths = sorted((RAW / "lidar").glob(f"{product}_*.zip"))
+        paths = sorted(p for p in (RAW / "lidar").glob(f"{product}_*.zip") if p.stem.split("_")[1] in AREA.tiles[product])
         self.tiles = [p.stem for p in paths]
         key = ["v2"] + [[p.name, p.stat().st_size] for p in paths]
         CACHE.mkdir(parents=True, exist_ok=True)
@@ -168,7 +174,7 @@ def sea_area():
     OpenStreetMap draws the coast with the land on the left, which tells the two sides apart.
     """
     coast = [LineString(way_xy(e)) for e in osm("areas") if e.get("tags", {}).get("natural") == "coastline"]
-    frame = box(-6700, -9500, 7300, 5900)
+    frame = box(*AREA.frame)
     faces = polygonize(unary_union(coast + [frame.exterior]).intersection(frame))
     parts = [LineString(p) for line in coast for p in zip(line.coords[:-1], line.coords[1:])]
     tree, sea = STRtree(parts), []
