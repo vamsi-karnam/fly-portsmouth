@@ -212,7 +212,8 @@ export function* rotating(departures: readonly Departure[], boats: number, cross
  * operators, read on 30 December 2026; the names of the companies do not appear in the game.
  *
  * Harbour ferry: gosportferry.co.uk/ferry-service/timetables. Hovercraft: timetables.nationalexpress.com, route H1.
- * Catamaran and car ferry: wightlink.co.uk/plan-your-journey/timetables. Hayling: haylingferry.net (winter sheet).
+ * Catamaran and car ferry: wightlink.co.uk/plan-your-journey/timetables. Hayling: haylingferry.net (winter sheet, and the
+ * notice for Christmas 2026, which stays in use for later years until there is a new one).
  * Large ferries: a typical week in January from directferries.com and the board of portsmouth-port.co.uk.
  */
 export const HARBOUR_FERRY: Table = {
@@ -258,10 +259,13 @@ export const HAYLING: Table = {
   days: [
     { out: [755, 825, 900, [955, 1425, 45], 1515, [1600, 1800, 60]], back: [740, 805, 845, [935, 1450, 45], [1540, 1740, 60]] },
     { out: [900, [955, 1510, 45], 1600, 1640, 1740, 1800], back: [845, [935, 1450, 45], 1540, 1620, 1710, 1750] },
+    // Christmas Eve: the last boats leave the island at 16:40 and Eastney at 17:00.
+    { out: [755, 825, 900, [955, 1425, 45], 1515, [1600, 1700, 60]], back: [740, 805, 845, [935, 1450, 45], [1540, 1640, 60]] },
   ],
   week: [0, 0, 0, 0, 0, 0, 1],
+  seasons: [{ from: 1224, to: 1224, week: [2, 2, 2, 2, 2, 2, 2] }],
   holiday: 1,
-  closed: [1225],
+  closed: [1225, 1226, 1227, 1228, 1229, 1230, 1231, 101, 102, 103],
 };
 /** Large ferries: "back" is the arrival at our berth. We have one berth, so some ships of a busy day are left out. */
 export const SHIPS: Table = {

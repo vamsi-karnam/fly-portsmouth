@@ -233,10 +233,22 @@ export function boardsToday(day: number, month: number, weekday: number, hours: 
   return fair(env, true) ? 'now' : 'weather';
 }
 
+/** Which week of its timetable the ferry uses on a day, or -1 without any boat. */
+function ferryDay(day: number): number {
+  const date = new Date(day * 24 * HOUR);
+  return season(FERRY, (date.getUTCMonth() + 1) * 100 + date.getUTCDate(), false, isBankHoliday(date));
+}
+
+/** The first day with boats again, when none sails on this day. Null = boats sail today. */
+export function boatsAgain(day: number): number | null {
+  let next = day;
+  while (ferryDay(next) < 0) next++;
+  return next === day ? null : next;
+}
+
 /** The next boats of this day from Eastney and from the island, local hours. "day" counts from 1970. */
 export function nextBoats(day: number, hours: number): { out: number | null; back: number | null } {
-  const date = new Date(day * 24 * HOUR), weekday = date.getUTCDay();
-  const kind = season(FERRY, (date.getUTCMonth() + 1) * 100 + date.getUTCDate(), false, isBankHoliday(date));
+  const weekday = new Date(day * 24 * HOUR).getUTCDay(), kind = ferryDay(day);
   if (kind < 0) return { out: null, back: null };
   const start = ((weekday + 6) % 7) * 86400, today = week(FERRY, kind).filter((d) => !d.empty && d.at >= start && d.at < start + 86400);
   const next = (side: 0 | 1) => {

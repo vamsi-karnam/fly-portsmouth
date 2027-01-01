@@ -337,7 +337,7 @@ The return trips have their own published times. None of these boats runs on 25 
 - **Catamaran:** 21 departures on Saturdays and Sundays from 24 July to 29 August, and a Christmas timetable from 21 December to 3 January.
 - **Car ferry:** 24 departures on Mondays and Fridays from 22 March to 26 September, and 19 a day from 29 December to 3 January.
 - **Hovercraft:** 13 departures on working days from 26 to 31 December, and none on 1 January. The winter times are used all year, see the known limits below.
-- **Hayling ferry:** the winter times are used all year. On bank holidays it runs as on a Sunday.
+- **Hayling ferry:** the winter times are used all year. On bank holidays it runs as on a Sunday. On 24 December the last boats leave the island at 16:40 and Eastney at 17:00, and from 25 December to 3 January no boat runs. This comes from the operator's notice for Christmas 2026, and the game uses it for later years too until there is a new one.
 - **Not included:** the extra catamaran trips on bank holidays, and the holiday hours of the Gosport ferry, see below.
 
 **Known limits, accepted for this version.** Two parts of the timetables differ from reality. They are recorded here on purpose and are not open faults:
@@ -441,7 +441,7 @@ The area has the whole island, Langstone Harbour, the western side of Chichester
 **Buses, ferry and railway**
 
 - **Buses 30 and 31** go round the island in both directions, from Havant over the bridge. Their streets come from OpenStreetMap and their intervals from the timetable of January 2027. In the evening they come less often, and on Sundays once an hour. Havant itself is outside the map, so they turn at the large roundabout north of Langstone.
-- **The ferry from Eastney** keeps to its published times, as before. On bank holidays it now runs at its Sunday times. The gull can ride across on its roof.
+- **The ferry from Eastney** keeps to its published times, as before. On bank holidays it now runs at its Sunday times, and it rests from 25 December to 3 January. The gull can ride across on its roof.
 - **The small seafront railway** runs on the days and at the times of its published timetable: Wednesdays, Saturdays and Sundays, and every day in the Hampshire school holidays, every 45 minutes from 10:00. Its track, its stops and the outline of its shed are mapped, and its narrow gauge of 61 centimetres is real. The trip of 12 minutes, the stop of 40 seconds, the way in and out of the shed and the rule that it stays in during a gale are estimates, and so are the school holidays after the summer of 2027. The engine, the carriages, their colours and the guard are invented.
 
 **Pubs and the beach**
@@ -547,6 +547,7 @@ Many sounds still follow real life:
 - **The sea** sounds different on shingle, sand, mud and walls. It is louder on open shores and with wind from the sea.
 - **The Guildhall clock** strikes the quarters and the hours with the Westminster chimes.
 - **Church bells** ring at four churches before Sunday service, from 09:30, and on Saturday at 14:00, as for a wedding. The bells change places in the way English ringers do it. The times are invented.
+- **The wind** gets louder with the speed of the gull, with the gusts and with the height. How loud it is against the sea and the streets is a choice for the listener, not a measurement.
 - **Rigging** taps against the masts in the marinas, faster in more wind.
 - **The hum of the city** is loudest near the roads with the most traffic, and it follows the rush hours.
 

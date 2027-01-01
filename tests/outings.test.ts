@@ -6,7 +6,7 @@ import { dayOf } from '../src/life/shore/almanac';
 import { PLACES as SEALS } from '../src/life/shore/seals';
 import { KITCHENS, mealAt } from '../src/life/sim/kitchens';
 import {
-  boardsToday, doneParts, LANDINGS, mealOfSnatch, medalFor, missingMeals, nextBoats, nextFins, nextFor, nextPlace, outing, OUTINGS, pubNow, SEAL_BANKS, TRAIL_PLACES, Watcher,
+  boardsToday, boatsAgain, doneParts, LANDINGS, mealOfSnatch, medalFor, missingMeals, nextBoats, nextFins, nextFor, nextPlace, outing, OUTINGS, pubNow, SEAL_BANKS, TRAIL_PLACES, Watcher,
   type Done, type Scene,
 } from '../src/ui/outing-rules';
 import { defaultProgress, readSave } from '../src/ui/store';
@@ -166,6 +166,27 @@ describe('the small ferry', () => {
     expect(nextBoats(day('2027-06-20'), 6).back).toBe(8.75);
     expect(nextBoats(day('2027-08-30'), 6).back).toBe(8.75);
     expect(nextBoats(day('2026-12-25'), 6)).toEqual({ out: null, back: null });
+  });
+
+  // The notice of the operator for Christmas 2026.
+  it('rests from Christmas Day to 3 January, and stops early on Christmas Eve', () => {
+    const day = (text: string) => Date.parse(`${text}T00:00Z`) / 86_400_000;
+    const last = (text: string) => {
+      let out = 0, back = 0;
+      for (let h = 0; h < 24; h += 1 / 12) ({ out, back } = { out: nextBoats(day(text), h).out ?? out, back: nextBoats(day(text), h).back ?? back });
+      return [back, out];
+    };
+    expect(last('2026-12-23')).toEqual([17 + 40 / 60, 18]);
+    expect(last('2026-12-24')).toEqual([16 + 40 / 60, 17]);
+    for (let d = day('2026-12-25'); d <= day('2027-01-03'); d++) {
+      expect(nextBoats(d, 0), new Date(d * 864e5).toISOString()).toEqual({ out: null, back: null });
+      expect(boatsAgain(d)).toBe(day('2027-01-04'));
+    }
+    // Monday 4 January: the normal times of a working day.
+    expect(nextBoats(day('2027-01-04'), 0)).toEqual({ out: 7 + 55 / 60, back: 7 + 40 / 60 });
+    expect(last('2027-01-04')).toEqual([17 + 40 / 60, 18]);
+    expect(boatsAgain(day('2027-01-04'))).toBeNull();
+    expect(boatsAgain(day('2026-12-24'))).toBeNull();
   });
 });
 

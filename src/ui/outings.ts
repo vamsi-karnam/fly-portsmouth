@@ -7,7 +7,7 @@ import type { Guide } from './hud';
 import type { IconName } from './icons';
 import { clockText } from './numbers';
 import {
-  boardsToday, doneParts, greyMonth, mealOfSnatch, medalFor, missingMeals, nextBoats, nextFins, nextFor, nextPlace, outing, LANDINGS, pubNow, SEAL_BANKS, WATERS, Watcher,
+  boardsToday, boatsAgain, doneParts, greyMonth, mealOfSnatch, medalFor, missingMeals, nextBoats, nextFins, nextFor, nextPlace, outing, LANDINGS, pubNow, SEAL_BANKS, WATERS, Watcher,
   type Find, type Outing, type OutingId, type Part,
 } from './outing-rules';
 import { MEDALS, type Medal } from './store';
@@ -314,7 +314,8 @@ export class Outings {
         return s === 'now' ? 'Somebody is on the water now.' : s === 'weather' ? 'Nobody goes out in this weather.' : s === 'none' ? 'Nobody goes out any more today.' : `The next one goes out at about ${clockText(s.later)}, if the wind is right.`;
       }
       case 'ferry-crossing': {
-        const { out, back } = nextBoats(day, env.hours);
+        const { out, back } = nextBoats(day, env.hours), again = boatsAgain(day);
+        if (again !== null) return `No boats today. They sail again on ${new Date(again * 864e5).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })}.`;
         return out === null && back === null ? 'No more boats today.' : `Next boat: ${[out === null ? '' : `from Eastney ${clockText(out)}`, back === null ? '' : `from Hayling ${clockText(back)}`].filter(Boolean).join(', ')}.`;
       }
     }
